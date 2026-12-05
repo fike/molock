@@ -1,0 +1,17 @@
+# cargo-audit configuration — https://github.com/rustsec/rustsec/tree/main/cargo-audit
+#
+# Ignored advisories must have a justification and be revisited whenever
+# actix-web is upgraded. Remove each entry as soon as a fixed version is
+# available through `cargo update`.
+
+[advisories]
+ignore = [
+    # h2 0.3.27: unbounded empty DATA frames (HTTP/2 DoS).
+    # Pulled in by actix-http 3.22 (actix-web 4.21, latest release), which
+    # still depends on h2 0.3; no semver-compatible fix exists yet.
+    "RUSTSEC-2026-0258",
+    # cookie 0.16.2: private cookie nonces can repeat in forked processes.
+    # Pulled in by actix-web 4.21. molock does not enable private/signed
+    # cookies (no `secure-cookies` feature), so the affected code is not built.
+    "RUSTSEC-2026-0594",
+]

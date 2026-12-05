@@ -12,6 +12,7 @@ categories = ["web-programming::http-server", "development-tools::testing"]
 exclude = [
     "/.agents/*",
     "/.beads/*",
+    "/.cargo/*",
     "/.claude/*",
     "/.cursorrules",
     "/.pre-commit-config.yaml",
