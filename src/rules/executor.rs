@@ -5,7 +5,7 @@ use crate::config::{Endpoint, Response};
 use crate::rules::state::StateManager;
 use crate::rules::{ExecutionContext, RuleResponse};
 use anyhow::Context;
-use rand::Rng;
+use rand::RngExt;
 use std::sync::Arc;
 use std::time::Duration;
 use tracing::info;
@@ -88,8 +88,9 @@ impl ResponseExecutor {
             if min == max {
                 u64::try_from(min.as_millis()).unwrap_or(u64::MAX)
             } else {
-                let mut rng = rand::thread_rng();
-                u64::try_from(rng.gen_range(min.as_millis()..=max.as_millis())).unwrap_or(u64::MAX)
+                let mut rng = rand::rng();
+                u64::try_from(rng.random_range(min.as_millis()..=max.as_millis()))
+                    .unwrap_or(u64::MAX)
             }
         } else {
             0
@@ -175,8 +176,8 @@ impl ResponseExecutor {
             anyhow::bail!("No responses with probability specified");
         }
 
-        let mut rng = rand::thread_rng();
-        let random_value: f64 = rng.gen_range(0.0..total_probability);
+        let mut rng = rand::rng();
+        let random_value: f64 = rng.random_range(0.0..total_probability);
 
         let mut cumulative = 0.0;
         for response in responses {
