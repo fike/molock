@@ -1,0 +1,5 @@
+# Code owners: their approval is required on pull requests to main
+# (branch protection: "Require review from Code Owners").
+# https://docs.github.com/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners
+
+* @fike
