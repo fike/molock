@@ -331,6 +331,7 @@ impl ResponseExecutor {
             raw_body,
             headers,
             matched_route: endpoint.path.clone(),
+            matched_endpoint: Some(endpoint.name.clone()),
         })
     }
 

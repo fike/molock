@@ -3,7 +3,8 @@
 
 #![allow(clippy::needless_for_each)]
 
-use serde::Serialize;
+use crate::server::journal::{JournalEntry, VerifyRequest, VerifyResponse};
+use serde::{Deserialize, Serialize};
 use utoipa::OpenApi;
 use utoipa::ToSchema;
 
@@ -17,9 +18,24 @@ use utoipa::ToSchema;
     paths(
         request_handler_path,
         crate::server::handlers::health_handler,
-        crate::server::handlers::metrics_handler
+        crate::server::handlers::metrics_handler,
+        crate::server::handlers::list_requests_handler,
+        crate::server::handlers::clear_requests_handler,
+        crate::server::handlers::verify_requests_handler,
+        crate::server::handlers::reset_state_handler
     ),
-    components(schemas(HealthResponse, MetricsResponse, ErrorResponse))
+    components(schemas(
+        HealthResponse,
+        MetricsResponse,
+        ErrorResponse,
+        JournalEntry,
+        JournalListResponse,
+        JournalClearResponse,
+        VerifyRequest,
+        VerifyResponse,
+        StateResetRequest,
+        StateResetResponse
+    ))
 )]
 pub struct ApiDoc;
 
@@ -53,4 +69,27 @@ pub struct ErrorResponse {
     pub error: String,
     #[schema(example = "550e8400-e29b-41d4-a716-446655440000")]
     pub request_id: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct JournalListResponse {
+    pub total: usize,
+    pub requests: Vec<JournalEntry>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct JournalClearResponse {
+    pub cleared: usize,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, ToSchema)]
+pub struct StateResetRequest {
+    #[serde(default)]
+    pub key: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct StateResetResponse {
+    pub reset: bool,
+    pub cleared_keys: usize,
 }

@@ -26,6 +26,12 @@ pub struct ServerConfig {
     pub admin_prefix: String,
     #[serde(default)]
     pub admin_port: Option<u16>,
+    #[serde(default = "default_max_journal_entries")]
+    pub max_journal_entries: usize,
+}
+
+const fn default_max_journal_entries() -> usize {
+    1000
 }
 
 const fn default_port() -> u16 {
@@ -261,6 +267,7 @@ impl Default for ServerConfig {
             max_request_size: default_max_request_size(),
             admin_prefix: default_admin_prefix(),
             admin_port: None,
+            max_journal_entries: default_max_journal_entries(),
         }
     }
 }

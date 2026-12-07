@@ -14,6 +14,7 @@ server:
   max_request_size: 10485760  # 10MB
   admin_prefix: "/__molock"
   # admin_port: 9091
+  max_journal_entries: 1000  # 0 disables request journaling
 ```
 
 ## Telemetry Configuration

@@ -3,9 +3,16 @@
 
 use crate::rules::RuleError;
 use crate::server::app::AppState;
-use crate::server::openapi::{HealthResponse, MetricsResponse};
+use crate::server::journal::{
+    format_body_preview, JournalEntry, JournalFilter, VerifyRequest, VerifyResponse,
+};
+use crate::server::openapi::{
+    HealthResponse, JournalClearResponse, JournalListResponse, MetricsResponse, StateResetRequest,
+    StateResetResponse,
+};
 use crate::telemetry::metrics::{record_error, record_latency, record_request};
 use actix_web::{http::header, web, HttpRequest, HttpResponse, Responder};
+use std::collections::HashMap;
 use std::time::Instant;
 use tracing::{info, Instrument, Span};
 
@@ -37,6 +44,101 @@ pub async fn metrics_handler() -> impl Responder {
         .body("# Metrics endpoint - use OpenTelemetry metrics instead")
 }
 
+/// Queries recorded HTTP requests from the bounded in-memory request journal.
+#[utoipa::path(
+    get,
+    path = "/__molock/requests",
+    params(JournalFilter),
+    responses(
+        (status = 200, description = "Recorded requests matching filters", body = JournalListResponse)
+    )
+)]
+pub async fn list_requests_handler(
+    query: web::Query<JournalFilter>,
+    data: web::Data<AppState>,
+) -> impl Responder {
+    let requests = data.journal.query(&query);
+    HttpResponse::Ok().json(JournalListResponse {
+        total: requests.len(),
+        requests,
+    })
+}
+
+/// Clears all entries currently stored in the request journal.
+#[utoipa::path(
+    delete,
+    path = "/__molock/requests",
+    responses(
+        (status = 200, description = "Journal cleared", body = JournalClearResponse)
+    )
+)]
+pub async fn clear_requests_handler(data: web::Data<AppState>) -> impl Responder {
+    let cleared = data.journal.clear();
+    HttpResponse::Ok().json(JournalClearResponse { cleared })
+}
+
+/// Verifies recorded requests against expected filters and call-count assertions.
+#[utoipa::path(
+    post,
+    path = "/__molock/requests/verify",
+    request_body = VerifyRequest,
+    responses(
+        (status = 200, description = "Verification passed", body = VerifyResponse),
+        (status = 409, description = "Verification assertion failed", body = VerifyResponse),
+        (status = 400, description = "Invalid verification request (e.g., bad path_regex)")
+    )
+)]
+pub async fn verify_requests_handler(
+    payload: web::Json<VerifyRequest>,
+    data: web::Data<AppState>,
+) -> impl Responder {
+    match data.journal.verify(&payload) {
+        Ok(resp) if resp.verified => HttpResponse::Ok().json(resp),
+        Ok(resp) => HttpResponse::Conflict().json(resp),
+        Err(err) => HttpResponse::BadRequest().json(serde_json::json!({
+            "error": err.to_string(),
+        })),
+    }
+}
+
+/// Resets stateful mock counters globally or for a single state key.
+#[utoipa::path(
+    post,
+    path = "/__molock/state/reset",
+    request_body = Option<StateResetRequest>,
+    responses(
+        (status = 200, description = "State counters reset", body = StateResetResponse)
+    )
+)]
+pub async fn reset_state_handler(
+    payload: Option<web::Json<StateResetRequest>>,
+    data: web::Data<AppState>,
+) -> impl Responder {
+    let state_manager = data.rule_engine.load().state_manager();
+    let cleared_keys = match payload.and_then(|p| p.into_inner().key) {
+        Some(key) if !key.trim().is_empty() => usize::from(state_manager.reset_key(&key)),
+        _ => state_manager.reset_all(),
+    };
+
+    HttpResponse::Ok().json(StateResetResponse {
+        reset: true,
+        cleared_keys,
+    })
+}
+
+#[derive(Clone)]
+struct PendingJournalMeta {
+    method: String,
+    path: String,
+    query: String,
+    headers: HashMap<String, String>,
+    body_preview: Option<String>,
+    body_size: usize,
+    client_ip: String,
+    matched: bool,
+    endpoint_name: Option<String>,
+}
+
 #[allow(unused_variables)]
 #[allow(clippy::future_not_send)]
 pub async fn request_handler(
@@ -58,18 +160,37 @@ pub async fn request_handler(
     );
 
     let method = req.method().to_string();
-    let result = process_request(req, body, data, &request_id)
+    let result = process_request(req, body, data.clone(), &request_id)
         .instrument(span.clone())
         .await;
 
     match result {
-        Ok((response, route_label)) => {
+        Ok((response, route_label, journal_meta)) => {
             let latency = start_time.elapsed().as_secs_f64() * 1000.0;
             let status = response.status().as_u16();
 
             span.record("http.route", route_label.as_str());
             record_request(&method, &route_label, status);
             record_latency(&method, &route_label, latency);
+
+            if let Some(meta) = journal_meta {
+                data.journal.record(JournalEntry {
+                    id: request_id.clone(),
+                    timestamp: chrono::Utc::now().to_rfc3339(),
+                    method: meta.method,
+                    path: meta.path,
+                    query: meta.query,
+                    headers: meta.headers,
+                    body_preview: meta.body_preview,
+                    body_size: meta.body_size,
+                    client_ip: meta.client_ip,
+                    matched: meta.matched,
+                    endpoint_name: meta.endpoint_name,
+                    matched_route: route_label.clone(),
+                    status,
+                    latency_ms: latency,
+                });
+            }
 
             info!(
                 request_id = %request_id,
@@ -80,13 +201,32 @@ pub async fn request_handler(
             );
             response
         }
-        Err((e, route_label)) => {
+        Err((e, route_label, journal_meta)) => {
             let latency = start_time.elapsed().as_secs_f64() * 1000.0;
 
             span.record("http.route", route_label.as_str());
             record_request(&method, &route_label, 500);
             record_latency(&method, &route_label, latency);
             record_error(&method, &route_label, "internal_error");
+
+            if let Some(meta) = journal_meta {
+                data.journal.record(JournalEntry {
+                    id: request_id.clone(),
+                    timestamp: chrono::Utc::now().to_rfc3339(),
+                    method: meta.method,
+                    path: meta.path,
+                    query: meta.query,
+                    headers: meta.headers,
+                    body_preview: meta.body_preview,
+                    body_size: meta.body_size,
+                    client_ip: meta.client_ip,
+                    matched: meta.matched,
+                    endpoint_name: meta.endpoint_name,
+                    matched_route: route_label.clone(),
+                    status: 500,
+                    latency_ms: latency,
+                });
+            }
 
             tracing::error!(
                 request_id = %request_id,
@@ -105,19 +245,22 @@ pub async fn request_handler(
 
 /// Processes an incoming HTTP request and executes matching rules.
 ///
-/// Returns `(HttpResponse, route_label)` on completion, or `(anyhow::Error, route_label)` on
-/// internal execution failures so telemetry uses bounded route labels instead of raw URIs.
+/// Returns `(HttpResponse, route_label, optional_journal_meta)` on completion, or
+/// `(anyhow::Error, route_label, optional_journal_meta)` on internal execution failures.
 #[allow(clippy::future_not_send)]
 async fn process_request(
     req: HttpRequest,
     body: web::Bytes,
     data: web::Data<AppState>,
     request_id: &str,
-) -> Result<(HttpResponse, String), (anyhow::Error, String)> {
+) -> Result<
+    (HttpResponse, String, Option<PendingJournalMeta>),
+    (anyhow::Error, String, Option<PendingJournalMeta>),
+> {
     let method = req.method().to_string();
     let path = req.uri().path().to_string();
     let query = req.uri().query().unwrap_or("").to_string();
-    let headers = req
+    let headers: HashMap<String, String> = req
         .headers()
         .iter()
         .map(|(k, v)| (k.to_string(), v.to_str().unwrap_or("").to_string()))
@@ -128,6 +271,18 @@ async fn process_request(
         .realip_remote_addr()
         .unwrap_or("unknown")
         .to_string();
+
+    let mut pending_meta = data.journal.is_enabled().then(|| PendingJournalMeta {
+        method: method.clone(),
+        path: path.clone(),
+        query: query.clone(),
+        headers: headers.clone(),
+        body_preview: format_body_preview(&body),
+        body_size: body.len(),
+        client_ip: client_ip.clone(),
+        matched: false,
+        endpoint_name: None,
+    });
 
     let active_engine = data.rule_engine.load();
     let response = match active_engine
@@ -142,34 +297,56 @@ async fn process_request(
                 "path": p,
                 "request_id": request_id
             }));
-            return Ok((resp, "unmatched".to_string()));
+            return Ok((resp, "unmatched".to_string(), pending_meta));
         }
         Err(RuleError::InvalidJsonBody { route, details }) => {
+            if let Some(ref mut meta) = pending_meta {
+                meta.matched = true;
+            }
             let resp = HttpResponse::BadRequest().json(serde_json::json!({
                 "error": "Invalid JSON body",
                 "details": details,
                 "request_id": request_id
             }));
-            return Ok((resp, route));
+            return Ok((resp, route, pending_meta));
         }
         Err(RuleError::SchemaValidationFailed {
             endpoint,
             route,
             details,
         }) => {
+            if let Some(ref mut meta) = pending_meta {
+                meta.matched = true;
+                meta.endpoint_name = Some(endpoint.clone());
+            }
             let resp = HttpResponse::BadRequest().json(serde_json::json!({
                 "error": "Schema validation failed",
                 "endpoint": endpoint,
                 "details": details,
                 "request_id": request_id
             }));
-            return Ok((resp, route));
+            return Ok((resp, route, pending_meta));
         }
-        Err(RuleError::Execution { route, source }) => return Err((source, route)),
+        Err(RuleError::Execution { route, source }) => {
+            if let Some(ref mut meta) = pending_meta {
+                meta.matched = true;
+            }
+            return Err((source, route, pending_meta));
+        }
     };
 
-    let status_code = actix_web::http::StatusCode::from_u16(response.status)
-        .map_err(|e| (anyhow::Error::from(e), response.matched_route.clone()))?;
+    if let Some(ref mut meta) = pending_meta {
+        meta.matched = true;
+        meta.endpoint_name = response.matched_endpoint.clone();
+    }
+
+    let status_code = actix_web::http::StatusCode::from_u16(response.status).map_err(|e| {
+        (
+            anyhow::Error::from(e),
+            response.matched_route.clone(),
+            pending_meta.clone(),
+        )
+    })?;
     let mut builder = HttpResponse::build(status_code);
 
     for (k, v) in response.headers {
@@ -184,7 +361,7 @@ async fn process_request(
         builder.finish()
     };
 
-    Ok((http_resp, response.matched_route))
+    Ok((http_resp, response.matched_route, pending_meta))
 }
 
 #[cfg(test)]
@@ -397,5 +574,113 @@ mod tests {
         let resp = request_handler(req, body, app_state).await;
         let resp = resp.respond_to(&test::TestRequest::default().to_http_request());
         assert_eq!(resp.status(), 500);
+    }
+
+    #[actix_web::test]
+    async fn test_journal_and_state_reset_handlers_directly() {
+        use crate::config::types::{Endpoint, Response};
+
+        let config = Config {
+            endpoints: vec![Endpoint {
+                name: "RetryHook".to_string(),
+                method: "POST".to_string(),
+                path: "/hook".to_string(),
+                stateful: true,
+                responses: vec![Response {
+                    status: 202,
+                    body: Some("{{request_count}}".to_string()),
+                    default: true,
+                    ..Response::default()
+                }],
+                ..Endpoint::default()
+            }],
+            ..Config::default()
+        };
+        let rule_engine = Arc::new(RuleEngine::new(&config.endpoints));
+        let app_state = web::Data::new(AppState::new(config, rule_engine));
+
+        let req = test::TestRequest::post()
+            .uri("/hook?src=ci")
+            .insert_header(("X-Sig", "sig-1"))
+            .to_http_request();
+        let resp = request_handler(
+            req,
+            web::Bytes::from_static(b"{\"ok\":true}"),
+            app_state.clone(),
+        )
+        .await
+        .respond_to(&test::TestRequest::default().to_http_request());
+        assert_eq!(resp.status(), 202);
+        assert_eq!(
+            app_state
+                .rule_engine
+                .load()
+                .state_manager()
+                .get_count("unknown"),
+            1
+        );
+
+        let list_resp =
+            list_requests_handler(web::Query(JournalFilter::default()), app_state.clone())
+                .await
+                .respond_to(&test::TestRequest::default().to_http_request());
+        assert_eq!(list_resp.status(), 200);
+
+        let ok_verify = verify_requests_handler(
+            web::Json(VerifyRequest {
+                method: Some("POST".to_string()),
+                exact: Some(1),
+                ..VerifyRequest::default()
+            }),
+            app_state.clone(),
+        )
+        .await
+        .respond_to(&test::TestRequest::default().to_http_request());
+        assert_eq!(ok_verify.status(), 200);
+
+        let conflict_verify = verify_requests_handler(
+            web::Json(VerifyRequest {
+                method: Some("POST".to_string()),
+                exact: Some(5),
+                ..VerifyRequest::default()
+            }),
+            app_state.clone(),
+        )
+        .await
+        .respond_to(&test::TestRequest::default().to_http_request());
+        assert_eq!(conflict_verify.status(), 409);
+
+        let bad_verify = verify_requests_handler(
+            web::Json(VerifyRequest {
+                path_regex: Some("[bad".to_string()),
+                ..VerifyRequest::default()
+            }),
+            app_state.clone(),
+        )
+        .await
+        .respond_to(&test::TestRequest::default().to_http_request());
+        assert_eq!(bad_verify.status(), 400);
+
+        let reset_resp = reset_state_handler(
+            Some(web::Json(StateResetRequest { key: None })),
+            app_state.clone(),
+        )
+        .await
+        .respond_to(&test::TestRequest::default().to_http_request());
+        assert_eq!(reset_resp.status(), 200);
+        assert_eq!(
+            app_state
+                .rule_engine
+                .load()
+                .state_manager()
+                .get_count("unknown"),
+            0
+        );
+
+        let clear_resp = clear_requests_handler(app_state.clone())
+            .await
+            .respond_to(&test::TestRequest::default().to_http_request());
+        assert_eq!(clear_resp.status(), 200);
+        assert!(app_state.journal.is_empty());
     }
 }
