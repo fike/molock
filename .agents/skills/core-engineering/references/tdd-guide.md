@@ -188,7 +188,7 @@ cargo clippy -- -D warnings
 make test-coverage
 
 # 5. Verify no untested functions added
-./.agent/scripts/check_test_coverage.sh src/path/to/modified_file.rs
+./.agents/skills/core-engineering/scripts/find_untested_functions.sh src/path/to/modified_file.rs
 ```
 
 ### Coverage Analysis Commands
@@ -279,7 +279,7 @@ mod tests {
 ### Documentation
 - [Rust Testing Guide](https://doc.rust-lang.org/book/ch11-00-testing.html)
 - [TDD by Example](https://www.oreilly.com/library/view/test-driven-development/0321146530/)
-- [Molock Testing Examples](../src/telemetry/attributes.rs) - See comprehensive test patterns
+- [Molock Testing Examples](../../../../src/telemetry/attributes.rs) - See comprehensive test patterns
 
 ### Quick Reference
 ```bash

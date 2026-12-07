@@ -11,7 +11,7 @@ This skill provides guidance and tools for maintaining high code quality in the 
 
 ### 1. Identify Code Smells
 Before refactoring, identify specific "smells" (e.g., long functions, large structs, excessive cloning).
-- **Tool**: Use `scripts/find_code_smells.sh` to run `clippy --pedantic` and identify potential improvements.
+- **Tool**: Run [find_code_smells.sh](./scripts/find_code_smells.sh) to run `clippy::pedantic`, `clippy::style`, and `clippy::nursery` checks.
 
 ### 2. Safe Refactoring
 Refactoring must never change the observable behavior of the code.
@@ -23,7 +23,7 @@ Refactoring must never change the observable behavior of the code.
 
 ### 3. Apply Rust Idioms
 Ensure the code follows idiomatic Rust patterns to improve safety and performance.
-- **Reference**: See [references/rust-idioms.md](references/rust-idioms.md) for specific patterns like avoiding `.clone()`, using `anyhow`/`thiserror`, and leveraging the Trait system.
+- **Reference**: See [rust-idioms.md](./references/rust-idioms.md) for specific patterns like avoiding `.clone()`, using `anyhow`/`thiserror`, and leveraging the Trait system.
 
 ## Principles
 - **Clarity over Cleverness**: Write code that is easy to read and understand.
@@ -32,4 +32,4 @@ Ensure the code follows idiomatic Rust patterns to improve safety and performanc
 - **DRY (Don't Repeat Yourself)**: Eliminate duplication while avoiding premature abstraction.
 
 ## Supporting Tools
-- `scripts/find_code_smells.sh`: Runs clippy with pedantic checks to find quality issues.
+- [find_code_smells.sh](./scripts/find_code_smells.sh): Runs clippy with pedantic checks to find quality issues.

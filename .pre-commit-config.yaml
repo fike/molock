@@ -35,7 +35,7 @@ repos:
 
       - id: pedantic-lint
         name: Pedantic Lint (Clean Code)
-        entry: ./.agents/code-quality/scripts/find_code_smells.sh
+        entry: ./.agents/skills/code-quality/scripts/find_code_smells.sh
         language: system
         types: [rust]
         pass_filenames: false
