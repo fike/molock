@@ -5,35 +5,104 @@ use crate::config::types::Config;
 use anyhow::Context;
 use serde_yaml;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 pub struct ConfigLoader;
 
 impl ConfigLoader {
     /// Loads configuration from a YAML file.
     ///
+    /// Resolves relative `schema_file` paths against the configuration file's parent
+    /// directory (falling back to the current working directory) and validates all
+    /// schemas, regex patterns, and rules.
+    ///
     /// # Errors
     ///
-    /// Returns an error if the file cannot be read, or if the YAML content is invalid or fails validation.
+    /// Returns an error if the file cannot be read, if a referenced `schema_file` cannot
+    /// be loaded, or if the YAML content is invalid or fails validation.
     pub fn from_file<P: AsRef<Path>>(path: P) -> anyhow::Result<Config> {
         let content = fs::read_to_string(&path)
             .with_context(|| format!("Failed to read config file: {}", path.as_ref().display()))?;
 
-        Self::parse_str(&content)
+        Self::parse_with_base_dir(&content, path.as_ref().parent())
     }
 
     /// Parses configuration from a YAML string.
     ///
     /// # Errors
     ///
-    /// Returns an error if the YAML content is invalid or fails validation.
+    /// Returns an error if the YAML content is invalid, a referenced `schema_file` cannot
+    /// be loaded, or configuration validation fails.
     pub fn parse_str(content: &str) -> anyhow::Result<Config> {
-        let config: Config =
+        Self::parse_with_base_dir(content, None)
+    }
+
+    fn parse_with_base_dir(content: &str, base_dir: Option<&Path>) -> anyhow::Result<Config> {
+        let mut config: Config =
             serde_yaml::from_str(content).with_context(|| "Failed to parse YAML configuration")?;
 
+        Self::resolve_external_schemas(&mut config, base_dir)?;
         Self::validate(&config)?;
 
         Ok(config)
+    }
+
+    fn resolve_external_schemas(
+        config: &mut Config,
+        base_dir: Option<&Path>,
+    ) -> anyhow::Result<()> {
+        for endpoint in &mut config.endpoints {
+            if endpoint.schema.is_some() && endpoint.schema_file.is_some() {
+                anyhow::bail!(
+                    "Endpoint '{}' cannot specify both 'schema' and 'schema_file'",
+                    endpoint.name
+                );
+            }
+
+            if let Some(ref rel_or_abs) = endpoint.schema_file {
+                if rel_or_abs.trim().is_empty() {
+                    anyhow::bail!(
+                        "Endpoint '{}' has an empty 'schema_file' path",
+                        endpoint.name
+                    );
+                }
+
+                let candidate = Path::new(rel_or_abs);
+                let resolved_path: PathBuf = if candidate.is_absolute() {
+                    candidate.to_path_buf()
+                } else if let Some(dir) = base_dir {
+                    let relative_to_config = dir.join(candidate);
+                    if relative_to_config.exists() {
+                        relative_to_config
+                    } else {
+                        candidate.to_path_buf()
+                    }
+                } else {
+                    candidate.to_path_buf()
+                };
+
+                let raw_schema = fs::read_to_string(&resolved_path).with_context(|| {
+                    format!(
+                        "Failed to read schema_file '{}' for endpoint '{}'",
+                        resolved_path.display(),
+                        endpoint.name
+                    )
+                })?;
+
+                let parsed_schema: serde_json::Value = serde_json::from_str(&raw_schema)
+                    .with_context(|| {
+                        format!(
+                            "Invalid JSON in schema_file '{}' for endpoint '{}'",
+                            resolved_path.display(),
+                            endpoint.name
+                        )
+                    })?;
+
+                endpoint.schema = Some(parsed_schema);
+            }
+        }
+
+        Ok(())
     }
 
     fn validate(config: &Config) -> anyhow::Result<()> {
@@ -139,6 +208,43 @@ impl ConfigLoader {
 
         if endpoint.responses.iter().filter(|r| r.default).count() > 1 {
             anyhow::bail!("Endpoint can have at most one default response");
+        }
+
+        if let Some(ref path_re_str) = endpoint.path_regex {
+            regex::Regex::new(path_re_str).with_context(|| {
+                format!(
+                    "Invalid path_regex '{}' for endpoint '{}'",
+                    path_re_str, endpoint.name
+                )
+            })?;
+        }
+
+        if let Some(ref headers_regex) = endpoint.headers_regex {
+            for (header, re_str) in headers_regex {
+                regex::Regex::new(re_str).with_context(|| {
+                    format!(
+                        "Invalid headers_regex '{}' for header '{header}' on endpoint '{}'",
+                        re_str, endpoint.name
+                    )
+                })?;
+            }
+        }
+
+        if let Some(ref query_regex) = endpoint.query_regex {
+            for (param, re_str) in query_regex {
+                regex::Regex::new(re_str).with_context(|| {
+                    format!(
+                        "Invalid query_regex '{}' for param '{param}' on endpoint '{}'",
+                        re_str, endpoint.name
+                    )
+                })?;
+            }
+        }
+
+        if let Some(ref schema_val) = endpoint.schema {
+            jsonschema::validator_for(schema_val).map_err(|e| {
+                anyhow::anyhow!("Invalid JSON schema for endpoint '{}': {e}", endpoint.name)
+            })?;
         }
 
         for response in &endpoint.responses {
@@ -632,5 +738,157 @@ endpoints:
     responses: [{status: 200, probability: 1.1}]
         "#;
         assert!(ConfigLoader::parse_str(config_str).is_err());
+    }
+
+    #[test]
+    fn test_invalid_path_regex_rejected() {
+        let config_str = r#"
+server:
+  port: 8080
+telemetry:
+  enabled: false
+endpoints:
+  - name: "bad-path-regex"
+    method: "GET"
+    path: "/users/:id"
+    path_regex: "[unclosed"
+    responses: [{status: 200}]
+        "#;
+        let err = ConfigLoader::parse_str(config_str).unwrap_err();
+        assert!(err.to_string().contains("path_regex"));
+    }
+
+    #[test]
+    fn test_invalid_headers_regex_rejected() {
+        let config_str = r#"
+server:
+  port: 8080
+telemetry:
+  enabled: false
+endpoints:
+  - name: "bad-headers-regex"
+    method: "GET"
+    path: "/users"
+    headers_regex:
+      X-Token: "[unclosed"
+    responses: [{status: 200}]
+        "#;
+        let err = ConfigLoader::parse_str(config_str).unwrap_err();
+        assert!(err.to_string().contains("headers_regex"));
+    }
+
+    #[test]
+    fn test_invalid_query_regex_rejected() {
+        let config_str = r#"
+server:
+  port: 8080
+telemetry:
+  enabled: false
+endpoints:
+  - name: "bad-query-regex"
+    method: "GET"
+    path: "/users"
+    query_regex:
+      page: "(unclosed"
+    responses: [{status: 200}]
+        "#;
+        let err = ConfigLoader::parse_str(config_str).unwrap_err();
+        assert!(err.to_string().contains("query_regex"));
+    }
+
+    #[test]
+    fn test_invalid_inline_schema_rejected() {
+        let config_str = r#"
+server:
+  port: 8080
+telemetry:
+  enabled: false
+endpoints:
+  - name: "bad-schema"
+    method: "POST"
+    path: "/orders"
+    schema:
+      type: "not-a-valid-json-schema-type"
+    responses: [{status: 201}]
+        "#;
+        let err = ConfigLoader::parse_str(config_str).unwrap_err();
+        assert!(err.to_string().to_lowercase().contains("schema"));
+    }
+
+    #[test]
+    fn test_schema_and_schema_file_mutually_exclusive() {
+        let config_str = r#"
+server:
+  port: 8080
+telemetry:
+  enabled: false
+endpoints:
+  - name: "both-schemas"
+    method: "POST"
+    path: "/orders"
+    schema:
+      type: "object"
+    schema_file: "schemas/order.json"
+    responses: [{status: 201}]
+        "#;
+        let err = ConfigLoader::parse_str(config_str).unwrap_err();
+        assert!(err.to_string().contains("schema"));
+    }
+
+    #[test]
+    fn test_missing_schema_file_rejected() {
+        let config_str = r#"
+server:
+  port: 8080
+telemetry:
+  enabled: false
+endpoints:
+  - name: "missing-schema-file"
+    method: "POST"
+    path: "/orders"
+    schema_file: "does-not-exist-anywhere.json"
+    responses: [{status: 201}]
+        "#;
+        let err = ConfigLoader::parse_str(config_str).unwrap_err();
+        assert!(
+            err.to_string().contains("schema_file") || err.to_string().contains("does-not-exist")
+        );
+    }
+
+    #[test]
+    fn test_load_from_file_resolves_relative_schema_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let schemas_dir = dir.path().join("schemas");
+        std::fs::create_dir_all(&schemas_dir).unwrap();
+        std::fs::write(
+            schemas_dir.join("order.json"),
+            r#"{"type":"object","properties":{"id":{"type":"integer"}},"required":["id"]}"#,
+        )
+        .unwrap();
+
+        let config_path = dir.path().join("molock.yaml");
+        std::fs::write(
+            &config_path,
+            r#"
+server:
+  port: 8080
+telemetry:
+  enabled: false
+endpoints:
+  - name: "create-order"
+    method: "POST"
+    path: "/orders"
+    schema_file: "schemas/order.json"
+    responses: [{status: 201}]
+"#,
+        )
+        .unwrap();
+
+        let config = ConfigLoader::from_file(&config_path).unwrap();
+        assert!(config.endpoints[0].schema.is_some());
+        assert_eq!(
+            config.endpoints[0].schema.as_ref().unwrap()["properties"]["id"]["type"],
+            "integer"
+        );
     }
 }

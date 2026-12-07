@@ -186,3 +186,254 @@ async fn test_integration_invalid_utf8_body() {
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 400);
 }
+
+#[actix_web::test]
+async fn test_integration_unmatched_route_returns_404() {
+    let config = Config::default();
+    let rule_engine = Arc::new(RuleEngine::new(&config.endpoints));
+    let app_state = web::Data::new(AppState {
+        config,
+        rule_engine,
+    });
+
+    let app = test::init_service(
+        App::new()
+            .app_data(app_state.clone())
+            .default_service(web::to(molock::server::request_handler)),
+    )
+    .await;
+
+    let req = test::TestRequest::get().uri("/does-not-exist").to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 404);
+
+    let body: serde_json::Value = test::read_body_json(resp).await;
+    assert_eq!(body["error"], "Route not found");
+    assert_eq!(body["method"], "GET");
+    assert_eq!(body["path"], "/does-not-exist");
+}
+
+#[actix_web::test]
+async fn test_integration_invalid_json_body_returns_400() {
+    let config = Config {
+        endpoints: vec![Endpoint {
+            name: "CreateOrder".to_string(),
+            method: "POST".to_string(),
+            path: "/orders".to_string(),
+            stateful: false,
+            state_key: None,
+            schema: Some(serde_json::json!({
+                "type": "object",
+                "properties": { "id": { "type": "integer" } },
+                "required": ["id"]
+            })),
+            schema_file: None,
+            path_regex: None,
+            headers_regex: None,
+            query_regex: None,
+            responses: vec![Response {
+                status: 201,
+                delay: None,
+                body: Some(r#"{"created":true}"#.to_string()),
+                headers: HashMap::new(),
+                condition: None,
+                probability: None,
+                default: true,
+            }],
+        }],
+        ..Config::default()
+    };
+
+    let rule_engine = Arc::new(RuleEngine::new(&config.endpoints));
+    let app_state = web::Data::new(AppState {
+        config,
+        rule_engine,
+    });
+
+    let app = test::init_service(
+        App::new()
+            .app_data(app_state.clone())
+            .default_service(web::to(molock::server::request_handler)),
+    )
+    .await;
+
+    let req = test::TestRequest::post()
+        .uri("/orders")
+        .set_payload("{broken json")
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 400);
+
+    let body: serde_json::Value = test::read_body_json(resp).await;
+    assert_eq!(body["error"], "Invalid JSON body");
+}
+
+#[actix_web::test]
+async fn test_integration_schema_validation_failure_returns_400() {
+    let config = Config {
+        endpoints: vec![Endpoint {
+            name: "CreateOrder".to_string(),
+            method: "POST".to_string(),
+            path: "/orders".to_string(),
+            stateful: false,
+            state_key: None,
+            schema: Some(serde_json::json!({
+                "type": "object",
+                "properties": { "id": { "type": "integer" } },
+                "required": ["id"]
+            })),
+            schema_file: None,
+            path_regex: None,
+            headers_regex: None,
+            query_regex: None,
+            responses: vec![Response {
+                status: 201,
+                delay: None,
+                body: Some(r#"{"created":true}"#.to_string()),
+                headers: HashMap::new(),
+                condition: None,
+                probability: None,
+                default: true,
+            }],
+        }],
+        ..Config::default()
+    };
+
+    let rule_engine = Arc::new(RuleEngine::new(&config.endpoints));
+    let app_state = web::Data::new(AppState {
+        config,
+        rule_engine,
+    });
+
+    let app = test::init_service(
+        App::new()
+            .app_data(app_state.clone())
+            .default_service(web::to(molock::server::request_handler)),
+    )
+    .await;
+
+    let req = test::TestRequest::post()
+        .uri("/orders")
+        .set_payload(r#"{"id": "not-an-int"}"#)
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 400);
+
+    let body: serde_json::Value = test::read_body_json(resp).await;
+    assert_eq!(body["error"], "Schema validation failed");
+    assert_eq!(body["endpoint"], "CreateOrder");
+    assert!(!body["details"].as_str().unwrap_or("").is_empty());
+}
+
+#[actix_web::test]
+async fn test_integration_missing_body_for_schema_returns_400() {
+    let config = Config {
+        endpoints: vec![Endpoint {
+            name: "CreateOrder".to_string(),
+            method: "POST".to_string(),
+            path: "/orders".to_string(),
+            stateful: false,
+            state_key: None,
+            schema: Some(serde_json::json!({
+                "type": "object",
+                "properties": { "id": { "type": "integer" } },
+                "required": ["id"]
+            })),
+            schema_file: None,
+            path_regex: None,
+            headers_regex: None,
+            query_regex: None,
+            responses: vec![Response {
+                status: 201,
+                delay: None,
+                body: Some(r#"{"created":true}"#.to_string()),
+                headers: HashMap::new(),
+                condition: None,
+                probability: None,
+                default: true,
+            }],
+        }],
+        ..Config::default()
+    };
+
+    let rule_engine = Arc::new(RuleEngine::new(&config.endpoints));
+    let app_state = web::Data::new(AppState {
+        config,
+        rule_engine,
+    });
+
+    let app = test::init_service(
+        App::new()
+            .app_data(app_state.clone())
+            .default_service(web::to(molock::server::request_handler)),
+    )
+    .await;
+
+    let req = test::TestRequest::post().uri("/orders").to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 400);
+
+    let body: serde_json::Value = test::read_body_json(resp).await;
+    assert_eq!(body["error"], "Schema validation failed");
+}
+
+#[actix_web::test]
+async fn test_integration_schema_file_end_to_end() {
+    let dir = tempfile::tempdir().unwrap();
+    let schema_path = dir.path().join("user.schema.json");
+    std::fs::write(
+        &schema_path,
+        r#"{"type":"object","properties":{"id":{"type":"integer"}},"required":["id"]}"#,
+    )
+    .unwrap();
+
+    let config_path = dir.path().join("molock.yaml");
+    std::fs::write(
+        &config_path,
+        r#"
+server:
+  port: 8080
+  workers: 1
+telemetry:
+  enabled: false
+endpoints:
+  - name: "CreateUser"
+    method: POST
+    path: "/users"
+    schema_file: "user.schema.json"
+    responses:
+      - status: 201
+        body: '{"ok":true}'
+        default: true
+"#,
+    )
+    .unwrap();
+
+    let config = molock::config::ConfigLoader::from_file(&config_path).unwrap();
+    let rule_engine = Arc::new(RuleEngine::new(&config.endpoints));
+    let app_state = web::Data::new(AppState {
+        config,
+        rule_engine,
+    });
+
+    let app = test::init_service(
+        App::new()
+            .app_data(app_state.clone())
+            .default_service(web::to(molock::server::request_handler)),
+    )
+    .await;
+
+    let ok_req = test::TestRequest::post()
+        .uri("/users")
+        .set_payload(r#"{"id": 42}"#)
+        .to_request();
+    let ok_resp = test::call_service(&app, ok_req).await;
+    assert_eq!(ok_resp.status(), 201);
+
+    let bad_req = test::TestRequest::post()
+        .uri("/users")
+        .set_payload(r#"{"id": "wrong"}"#)
+        .to_request();
+    let bad_resp = test::call_service(&app, bad_req).await;
+    assert_eq!(bad_resp.status(), 400);
+}

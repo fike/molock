@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Molock Team
 // SPDX-License-Identifier: Apache-2.0
 
+use crate::rules::RuleError;
 use crate::server::app::AppState;
 use crate::server::openapi::{HealthResponse, MetricsResponse};
 use crate::telemetry::metrics::{record_error, record_latency, record_request};
@@ -58,7 +59,9 @@ pub async fn request_handler(
 
     let method = req.method().to_string();
     let path = req.uri().path().to_string();
-    let result = process_request(req, body, data).instrument(span).await;
+    let result = process_request(req, body, data, &request_id)
+        .instrument(span)
+        .await;
 
     match result {
         Ok(response) => {
@@ -107,6 +110,7 @@ async fn process_request(
     req: HttpRequest,
     body: web::Bytes,
     data: web::Data<AppState>,
+    request_id: &str,
 ) -> anyhow::Result<HttpResponse> {
     let method = req.method().to_string();
     let path = req.uri().path().to_string();
@@ -124,7 +128,8 @@ async fn process_request(
             Ok(s) => Some(s),
             Err(_) => {
                 return Ok(HttpResponse::BadRequest().json(serde_json::json!({
-                    "error": "Body must be valid UTF-8"
+                    "error": "Body must be valid UTF-8",
+                    "request_id": request_id
                 })));
             }
         }
@@ -136,7 +141,7 @@ async fn process_request(
         .unwrap_or("unknown")
         .to_string();
 
-    let response = data
+    let response = match data
         .rule_engine
         .execute(
             &method,
@@ -146,7 +151,34 @@ async fn process_request(
             body_str.as_deref(),
             &client_ip,
         )
-        .await?;
+        .await
+    {
+        Ok(resp) => resp,
+        Err(RuleError::RouteNotFound { method: m, path: p }) => {
+            return Ok(HttpResponse::NotFound().json(serde_json::json!({
+                "error": "Route not found",
+                "method": m,
+                "path": p,
+                "request_id": request_id
+            })));
+        }
+        Err(RuleError::InvalidJsonBody(details)) => {
+            return Ok(HttpResponse::BadRequest().json(serde_json::json!({
+                "error": "Invalid JSON body",
+                "details": details,
+                "request_id": request_id
+            })));
+        }
+        Err(RuleError::SchemaValidationFailed { endpoint, details }) => {
+            return Ok(HttpResponse::BadRequest().json(serde_json::json!({
+                "error": "Schema validation failed",
+                "endpoint": endpoint,
+                "details": details,
+                "request_id": request_id
+            })));
+        }
+        Err(RuleError::Execution(err)) => return Err(err),
+    };
 
     let mut builder = HttpResponse::build(actix_web::http::StatusCode::from_u16(response.status)?);
 
@@ -208,7 +240,33 @@ mod tests {
 
     #[actix_web::test]
     async fn test_request_handler_success() {
-        let config = Config::default();
+        use crate::config::types::{Endpoint, Response};
+        use std::collections::HashMap;
+
+        let config = Config {
+            endpoints: vec![Endpoint {
+                name: "Health".to_string(),
+                method: "GET".to_string(),
+                path: "/health".to_string(),
+                stateful: false,
+                state_key: None,
+                schema: None,
+                schema_file: None,
+                path_regex: None,
+                headers_regex: None,
+                query_regex: None,
+                responses: vec![Response {
+                    status: 200,
+                    delay: None,
+                    body: Some(r#"{"status":"ok"}"#.to_string()),
+                    headers: HashMap::new(),
+                    condition: None,
+                    probability: None,
+                    default: true,
+                }],
+            }],
+            ..Config::default()
+        };
         let rule_engine = Arc::new(RuleEngine::new(&config.endpoints));
         let app_state = web::Data::new(AppState {
             config,
@@ -220,12 +278,115 @@ mod tests {
 
         let resp = request_handler(req, body, app_state).await;
         let resp = resp.respond_to(&test::TestRequest::default().to_http_request());
-        assert_eq!(resp.status(), 500);
+        assert_eq!(resp.status(), 200);
+    }
+
+    #[actix_web::test]
+    async fn test_request_handler_not_found() {
+        let config = Config::default();
+        let rule_engine = Arc::new(RuleEngine::new(&config.endpoints));
+        let app_state = web::Data::new(AppState {
+            config,
+            rule_engine,
+        });
+
+        let req = test::TestRequest::get().uri("/missing").to_http_request();
+        let body = web::Bytes::new();
+
+        let resp = request_handler(req, body, app_state).await;
+        let resp = resp.respond_to(&test::TestRequest::default().to_http_request());
+        assert_eq!(resp.status(), 404);
+    }
+
+    #[actix_web::test]
+    async fn test_request_handler_schema_validation_bad_request() {
+        use crate::config::types::{Endpoint, Response};
+        use std::collections::HashMap;
+
+        let config = Config {
+            endpoints: vec![Endpoint {
+                name: "ValidateUser".to_string(),
+                method: "POST".to_string(),
+                path: "/users".to_string(),
+                stateful: false,
+                state_key: None,
+                schema: Some(serde_json::json!({
+                    "type": "object",
+                    "properties": { "id": { "type": "integer" } },
+                    "required": ["id"]
+                })),
+                schema_file: None,
+                path_regex: None,
+                headers_regex: None,
+                query_regex: None,
+                responses: vec![Response {
+                    status: 201,
+                    delay: None,
+                    body: Some("created".to_string()),
+                    headers: HashMap::new(),
+                    condition: None,
+                    probability: None,
+                    default: true,
+                }],
+            }],
+            ..Config::default()
+        };
+        let rule_engine = Arc::new(RuleEngine::new(&config.endpoints));
+        let app_state = web::Data::new(AppState {
+            config,
+            rule_engine,
+        });
+
+        let req_bad_json = test::TestRequest::post().uri("/users").to_http_request();
+        let resp = request_handler(
+            req_bad_json,
+            web::Bytes::from_static(b"{bad"),
+            app_state.clone(),
+        )
+        .await
+        .respond_to(&test::TestRequest::default().to_http_request());
+        assert_eq!(resp.status(), 400);
+
+        let req_bad_schema = test::TestRequest::post().uri("/users").to_http_request();
+        let resp = request_handler(
+            req_bad_schema,
+            web::Bytes::from_static(br#"{"id":"abc"}"#),
+            app_state,
+        )
+        .await
+        .respond_to(&test::TestRequest::default().to_http_request());
+        assert_eq!(resp.status(), 400);
     }
 
     #[actix_web::test]
     async fn test_request_handler_rule_error() {
-        let config = Config::default();
+        use crate::config::types::{Endpoint, Response};
+        use std::collections::HashMap;
+
+        let config = Config {
+            endpoints: vec![Endpoint {
+                name: "NoFallback".to_string(),
+                method: "GET".to_string(),
+                path: "/error".to_string(),
+                stateful: false,
+                state_key: None,
+                schema: None,
+                schema_file: None,
+                path_regex: None,
+                headers_regex: None,
+                query_regex: None,
+                responses: vec![Response {
+                    status: 200,
+                    delay: None,
+                    body: Some("OK".to_string()),
+                    headers: HashMap::new(),
+                    condition: Some("request_count > 5".to_string()),
+                    probability: None,
+                    default: false,
+                }],
+            }],
+            ..Config::default()
+        };
         let rule_engine = Arc::new(RuleEngine::new(&config.endpoints));
         let app_state = web::Data::new(AppState {
             config,
@@ -236,6 +397,7 @@ mod tests {
         let body = web::Bytes::new();
 
         let resp = request_handler(req, body, app_state).await;
-        let _resp = resp.respond_to(&test::TestRequest::default().to_http_request());
+        let resp = resp.respond_to(&test::TestRequest::default().to_http_request());
+        assert_eq!(resp.status(), 500);
     }
 }
