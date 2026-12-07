@@ -11,14 +11,16 @@ WORKDIR /app
 
 # Copy manifests and pre-compile dependencies for layer caching
 COPY Cargo.toml Cargo.lock ./
-RUN mkdir -p src \
+RUN mkdir -p src benches \
     && echo "pub fn _dummy() {}" > src/lib.rs \
     && echo "fn main() {}" > src/main.rs \
+    && echo "fn main() {}" > benches/matcher_bench.rs \
     && cargo build --release --features otel \
-    && rm -rf src target/release/.fingerprint/molock-* target/release/deps/molock* target/release/deps/libmolock* target/release/molock
+    && rm -rf src benches target/release/.fingerprint/molock-* target/release/deps/molock* target/release/deps/libmolock* target/release/molock
 
 # Copy source code, configs, and tests, then build and strip binary
 COPY src ./src
+COPY benches ./benches
 COPY config ./config
 COPY tests ./tests
 RUN touch src/lib.rs src/main.rs \
