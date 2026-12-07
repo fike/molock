@@ -42,6 +42,43 @@ pub enum RuleError {
     },
 }
 
+/// Pre-formatted Server-Sent Event frame with optional inter-event emission delay.
+#[derive(Debug, Clone)]
+pub struct PreparedSseEvent {
+    pub frame: actix_web::web::Bytes,
+    pub delay: Option<std::time::Duration>,
+}
+
+/// Formats a single Server-Sent Event (`text/event-stream`) frame ending in a blank line.
+#[must_use]
+pub fn format_sse_frame(
+    event: Option<&str>,
+    id: Option<&str>,
+    retry: Option<u64>,
+    data: &str,
+) -> String {
+    use std::fmt::Write;
+
+    let mut out = String::new();
+    if let Some(ev) = event {
+        let clean = ev.replace(['\r', '\n'], "");
+        let _ = writeln!(out, "event: {clean}");
+    }
+    if let Some(ev_id) = id {
+        let clean = ev_id.replace(['\r', '\n'], "");
+        let _ = writeln!(out, "id: {clean}");
+    }
+    if let Some(ms) = retry {
+        let _ = writeln!(out, "retry: {ms}");
+    }
+    for line in data.split('\n') {
+        let clean_line = line.strip_suffix('\r').unwrap_or(line);
+        let _ = writeln!(out, "data: {clean_line}");
+    }
+    out.push('\n');
+    out
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RuleResponse {
     pub status: u16,
@@ -52,6 +89,10 @@ pub struct RuleResponse {
     pub matched_route: String,
     #[serde(default)]
     pub matched_endpoint: Option<String>,
+    #[serde(default)]
+    pub fault: Option<crate::config::types::FaultConfig>,
+    #[serde(skip)]
+    pub sse_events: Option<Vec<PreparedSseEvent>>,
 }
 
 #[derive(Debug, Clone)]

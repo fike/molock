@@ -412,14 +412,11 @@ impl TrafficRecorder {
         let sanitized_headers = Self::sanitize_headers(&response.headers, redact_headers);
         let new_response = Response {
             status: response.status,
-            delay: None,
             body,
             body_file,
-            template: false,
             headers: sanitized_headers,
-            condition: None,
-            probability: None,
             default: true,
+            ..Response::default()
         };
 
         let upper_method = method.to_uppercase();

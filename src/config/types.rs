@@ -226,6 +226,64 @@ pub struct Endpoint {
     pub responses: Vec<Response>,
 }
 
+/// Synthetic TCP/HTTP transport fault injection modes for a [`Response`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum FaultConfig {
+    /// Drop the TCP connection before writing HTTP response headers or body.
+    #[serde(alias = "EmptyResponse")]
+    EmptyResponse,
+    /// Send HTTP chunked transfer framing and reset the connection without the `0\r\n\r\n` terminator.
+    #[serde(alias = "MalformedChunk")]
+    MalformedChunk,
+    /// Advertise a full `Content-Length` header and drop the socket midway through the body.
+    #[serde(alias = "TruncatedBody")]
+    TruncatedBody,
+    /// Trickle fixed-size byte chunks separated by `chunk_delay` intervals (slowloris/read-timeout simulation).
+    #[serde(alias = "SlowDrip")]
+    SlowDrip {
+        #[serde(default = "default_drip_chunk_bytes")]
+        chunk_bytes: usize,
+        #[serde(default = "default_drip_chunk_delay")]
+        chunk_delay: String,
+    },
+}
+
+const fn default_drip_chunk_bytes() -> usize {
+    16
+}
+
+fn default_drip_chunk_delay() -> String {
+    "100ms".to_string()
+}
+
+impl FaultConfig {
+    /// Returns the stable `snake_case` fault identifier used in telemetry and logs.
+    #[must_use]
+    pub const fn kind_label(&self) -> &'static str {
+        match self {
+            Self::EmptyResponse => "empty_response",
+            Self::MalformedChunk => "malformed_chunk",
+            Self::TruncatedBody => "truncated_body",
+            Self::SlowDrip { .. } => "slow_drip",
+        }
+    }
+}
+
+/// Single Server-Sent Event (`text/event-stream`) item streamed incrementally to clients.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct SseEvent {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub event: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    pub data: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retry: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delay: Option<Delay>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Response {
     pub status: u16,
@@ -245,6 +303,10 @@ pub struct Response {
     pub probability: Option<f64>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub default: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fault: Option<FaultConfig>,
+    #[serde(default, alias = "stream", skip_serializing_if = "Option::is_none")]
+    pub sse: Option<Vec<SseEvent>>,
 }
 
 impl Default for Response {
@@ -259,11 +321,13 @@ impl Default for Response {
             condition: None,
             probability: None,
             default: false,
+            fault: None,
+            sse: None,
         }
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum Delay {
     Fixed(String),

@@ -341,6 +341,32 @@ impl ConfigLoader {
                     )
                 })?;
             }
+            if let Some(ref events) = response.sse {
+                for (ev_idx, ev) in events.iter().enumerate() {
+                    crate::rules::template::validate_template(&ev.data).with_context(|| {
+                        format!(
+                            "Invalid SSE event #{ev_idx} data template on endpoint '{}'",
+                            endpoint.name
+                        )
+                    })?;
+                    if let Some(ref ev_name) = ev.event {
+                        crate::rules::template::validate_template(ev_name).with_context(|| {
+                            format!(
+                                "Invalid SSE event #{ev_idx} event name template on endpoint '{}'",
+                                endpoint.name
+                            )
+                        })?;
+                    }
+                    if let Some(ref ev_id) = ev.id {
+                        crate::rules::template::validate_template(ev_id).with_context(|| {
+                            format!(
+                                "Invalid SSE event #{ev_idx} id template on endpoint '{}'",
+                                endpoint.name
+                            )
+                        })?;
+                    }
+                }
+            }
         }
 
         Ok(())
@@ -384,6 +410,36 @@ impl ConfigLoader {
                 })?;
                 crate::rules::template::validate_template(text)
                     .with_context(|| format!("Invalid template in body_file '{body_file}'"))?;
+            }
+        }
+
+        if let Some(crate::config::types::FaultConfig::SlowDrip {
+            chunk_bytes,
+            chunk_delay,
+        }) = &response.fault
+        {
+            if *chunk_bytes == 0 {
+                anyhow::bail!("SlowDrip chunk_bytes must be greater than 0");
+            }
+            crate::config::types::Delay::Fixed(chunk_delay.clone())
+                .parse_duration()
+                .with_context(|| format!("Invalid SlowDrip chunk_delay '{chunk_delay}'"))?;
+        }
+
+        if let Some(ref events) = response.sse {
+            if events.is_empty() {
+                anyhow::bail!("Response sse event list cannot be empty");
+            }
+            if response.body.is_some() || response.body_file.is_some() || response.fault.is_some() {
+                anyhow::bail!(
+                    "Response with 'sse' cannot also define 'body', 'body_file', or 'fault'"
+                );
+            }
+            for ev in events {
+                if let Some(ref d) = ev.delay {
+                    d.parse_duration()
+                        .with_context(|| "Invalid SSE event delay format")?;
+                }
             }
         }
 
@@ -1239,6 +1295,138 @@ endpoints:
             assert!(
                 ConfigLoader::parse_str(bad_cfg).is_err(),
                 "Expected error for bad config: {bad_cfg}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_fault_and_sse_validation() {
+        let valid_yaml = r#"
+server:
+  port: 8080
+telemetry:
+  enabled: false
+endpoints:
+  - name: "FaultEmpty"
+    method: GET
+    path: "/fault/empty"
+    responses:
+      - status: 200
+        fault:
+          type: empty_response
+  - name: "FaultPascal"
+    method: GET
+    path: "/fault/pascal"
+    responses:
+      - status: 200
+        fault:
+          type: EmptyResponse
+  - name: "FaultMalformed"
+    method: GET
+    path: "/fault/malformed"
+    responses:
+      - status: 200
+        fault:
+          type: malformed_chunk
+        body: "partial"
+  - name: "FaultTruncated"
+    method: GET
+    path: "/fault/truncated"
+    responses:
+      - status: 200
+        fault:
+          type: truncated_body
+        body: "0123456789"
+  - name: "FaultSlowDrip"
+    method: GET
+    path: "/fault/slow"
+    responses:
+      - status: 200
+        fault:
+          type: slow_drip
+          chunk_bytes: 8
+          chunk_delay: "25ms"
+        body: "abcdefghijklmnop"
+  - name: "SseEvents"
+    method: GET
+    path: "/events"
+    responses:
+      - status: 200
+        sse:
+          - event: "open"
+            id: "1"
+            retry: 1500
+            data: "connected {{method}}"
+          - data: "tick"
+            delay: "50ms"
+  - name: "StreamAlias"
+    method: GET
+    path: "/stream"
+    responses:
+      - status: 200
+        stream:
+          - data: "chunk-1"
+"#;
+        let parsed = ConfigLoader::parse_str(valid_yaml).unwrap();
+        assert_eq!(parsed.endpoints.len(), 7);
+        assert_eq!(
+            parsed.endpoints[0].responses[0]
+                .fault
+                .as_ref()
+                .unwrap()
+                .kind_label(),
+            "empty_response"
+        );
+        assert_eq!(
+            parsed.endpoints[1].responses[0]
+                .fault
+                .as_ref()
+                .unwrap()
+                .kind_label(),
+            "empty_response"
+        );
+        assert_eq!(
+            parsed.endpoints[4].responses[0]
+                .fault
+                .as_ref()
+                .unwrap()
+                .kind_label(),
+            "slow_drip"
+        );
+        assert_eq!(
+            parsed.endpoints[5].responses[0].sse.as_ref().unwrap().len(),
+            2
+        );
+        assert_eq!(
+            parsed.endpoints[6].responses[0].sse.as_ref().unwrap().len(),
+            1
+        );
+
+        let invalid_cases = [
+            // slow_drip chunk_bytes: 0
+            "server:\n  port: 8080\ntelemetry:\n  enabled: false\nendpoints:\n  - name: Bad1\n    method: GET\n    path: /b1\n    responses:\n      - status: 200\n        fault:\n          type: slow_drip\n          chunk_bytes: 0\n",
+            // slow_drip bad chunk_delay
+            "server:\n  port: 8080\ntelemetry:\n  enabled: false\nendpoints:\n  - name: Bad2\n    method: GET\n    path: /b2\n    responses:\n      - status: 200\n        fault:\n          type: slow_drip\n          chunk_bytes: 8\n          chunk_delay: \"abc\"\n",
+            // empty sse list
+            "server:\n  port: 8080\ntelemetry:\n  enabled: false\nendpoints:\n  - name: Bad3\n    method: GET\n    path: /b3\n    responses:\n      - status: 200\n        sse: []\n",
+            // sse combined with body
+            "server:\n  port: 8080\ntelemetry:\n  enabled: false\nendpoints:\n  - name: Bad4\n    method: GET\n    path: /b4\n    responses:\n      - status: 200\n        body: \"hi\"\n        sse:\n          - data: \"ok\"\n",
+            // sse combined with fault
+            "server:\n  port: 8080\ntelemetry:\n  enabled: false\nendpoints:\n  - name: Bad5\n    method: GET\n    path: /b5\n    responses:\n      - status: 200\n        fault:\n          type: empty_response\n        sse:\n          - data: \"ok\"\n",
+            // bad template in sse data
+            "server:\n  port: 8080\ntelemetry:\n  enabled: false\nendpoints:\n  - name: Bad6\n    method: GET\n    path: /b6\n    responses:\n      - status: 200\n        sse:\n          - data: \"{{ unclosed\"\n",
+            // bad template in sse event
+            "server:\n  port: 8080\ntelemetry:\n  enabled: false\nendpoints:\n  - name: Bad7\n    method: GET\n    path: /b7\n    responses:\n      - status: 200\n        sse:\n          - event: \"{{ bad\"\n            data: \"ok\"\n",
+            // bad template in sse id
+            "server:\n  port: 8080\ntelemetry:\n  enabled: false\nendpoints:\n  - name: Bad8\n    method: GET\n    path: /b8\n    responses:\n      - status: 200\n        sse:\n          - id: \"{{ bad\"\n            data: \"ok\"\n",
+            // bad delay on sse event
+            "server:\n  port: 8080\ntelemetry:\n  enabled: false\nendpoints:\n  - name: Bad9\n    method: GET\n    path: /b9\n    responses:\n      - status: 200\n        sse:\n          - data: \"ok\"\n            delay: \"invalid\"\n",
+        ];
+
+        for bad in invalid_cases {
+            assert!(
+                ConfigLoader::parse_str(bad).is_err(),
+                "Expected error for invalid fault/sse config:\n{bad}"
             );
         }
     }

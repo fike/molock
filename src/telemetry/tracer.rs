@@ -334,6 +334,8 @@ where
                     http.method = %method,
                     http.target = %path,
                     http.route = %path,
+                    molock.fault.type = tracing::field::Empty,
+                    molock.sse.event_count = tracing::field::Empty,
                 );
                 let response = service.call(req).instrument(span).await?;
                 log_response_status(response.status().as_u16());
@@ -398,6 +400,8 @@ where
         http.method = %method,
         http.target = %path,
         http.route = %path,
+        molock.fault.type = tracing::field::Empty,
+        molock.sse.event_count = tracing::field::Empty,
     );
     let _ = tracing_span.set_parent(cx.clone());
 
@@ -440,6 +444,8 @@ where
         http.target = %path,
         http.route = %path,
         span.kind = "server",
+        molock.fault.type = tracing::field::Empty,
+        molock.sse.event_count = tracing::field::Empty,
     );
     let _ = span.set_parent(parent_cx.clone());
 

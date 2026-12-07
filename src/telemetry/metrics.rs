@@ -21,6 +21,8 @@ struct MetricsInstruments {
     request_count: opentelemetry::metrics::Counter<u64>,
     request_duration: opentelemetry::metrics::Histogram<f64>,
     request_errors: opentelemetry::metrics::Counter<u64>,
+    fault_injections: opentelemetry::metrics::Counter<u64>,
+    sse_events: opentelemetry::metrics::Counter<u64>,
 }
 
 #[cfg(feature = "otel")]
@@ -40,6 +42,8 @@ fn build_instruments() -> MetricsInstruments {
             .with_unit("ms")
             .build(),
         request_errors: meter.u64_counter("http.server.request.errors").build(),
+        fault_injections: meter.u64_counter("molock.fault.injections").build(),
+        sse_events: meter.u64_counter("molock.sse.events").build(),
     }
 }
 
@@ -213,6 +217,38 @@ pub fn record_error(method: &str, route: &str, error_type: &str) {
 #[cfg(not(feature = "otel"))]
 pub fn record_error(_method: &str, _route: &str, _error_type: &str) {}
 
+/// Records a fault injection event using the cached counter instrument.
+#[cfg(feature = "otel")]
+pub fn record_fault_injection(method: &str, route: &str, fault_type: &str) {
+    let instruments = get_instruments();
+    let attrs = [
+        attributes::kv::http_method(method),
+        attributes::kv::http_route(route),
+        attributes::kv::fault_type(fault_type),
+    ];
+    instruments.fault_injections.add(1, &attrs);
+}
+
+/// Records a fault injection event (no-op when OpenTelemetry is disabled).
+#[cfg(not(feature = "otel"))]
+pub fn record_fault_injection(_method: &str, _route: &str, _fault_type: &str) {}
+
+/// Records the number of SSE events streamed for a request.
+#[cfg(feature = "otel")]
+pub fn record_sse_events(method: &str, route: &str, count: u64) {
+    let instruments = get_instruments();
+    let attrs = [
+        attributes::kv::http_method(method),
+        attributes::kv::http_route(route),
+        attributes::kv::sse_event_count(count),
+    ];
+    instruments.sse_events.add(count, &attrs);
+}
+
+/// Records the number of SSE events streamed for a request (no-op when OpenTelemetry is disabled).
+#[cfg(not(feature = "otel"))]
+pub fn record_sse_events(_method: &str, _route: &str, _count: u64) {}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -230,6 +266,12 @@ mod tests {
     #[test]
     fn test_record_error() {
         record_error("GET", "/test", "not_found");
+    }
+
+    #[test]
+    fn test_record_fault_and_sse_metrics() {
+        record_fault_injection("GET", "/fault", "truncated_body");
+        record_sse_events("GET", "/events", 3);
     }
 
     #[test]

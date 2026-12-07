@@ -109,6 +109,26 @@ impl TemplateEngine {
                             })?;
                     }
                 }
+
+                if let Some(ref events) = response.sse {
+                    for (ev_idx, ev) in events.iter().enumerate() {
+                        for (field, src) in [
+                            ("data", Some(ev.data.as_str())),
+                            ("event", ev.event.as_deref()),
+                            ("id", ev.id.as_deref()),
+                        ] {
+                            if let Some(raw) = src.filter(|s| is_dynamic_template(s)) {
+                                let key = sse_template_key(&endpoint.name, resp_idx, ev_idx, field);
+                                env.add_template_owned(key, raw.to_string()).with_context(|| {
+                                    format!(
+                                        "Invalid SSE event #{ev_idx} {field} template on endpoint '{}' response #{resp_idx}",
+                                        endpoint.name
+                                    )
+                                })?;
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -154,6 +174,27 @@ impl TemplateEngine {
         self.render_key_or_fallback(&key, source, ctx)
     }
 
+    /// Renders an SSE event field (`data`, `event`, or `id`), bypassing MiniJinja for static text.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if template evaluation fails.
+    pub fn render_sse_field(
+        &self,
+        endpoint_name: &str,
+        response_idx: usize,
+        event_idx: usize,
+        field: &str,
+        source: &str,
+        ctx: &Value,
+    ) -> anyhow::Result<String> {
+        if !is_dynamic_template(source) {
+            return Ok(source.to_string());
+        }
+        let key = sse_template_key(endpoint_name, response_idx, event_idx, field);
+        self.render_key_or_fallback(&key, source, ctx)
+    }
+
     /// Renders an ad-hoc template string directly against `ctx`.
     ///
     /// # Errors
@@ -191,6 +232,10 @@ fn body_template_key(endpoint_name: &str, resp_idx: usize) -> String {
 
 fn header_template_key(endpoint_name: &str, resp_idx: usize, hdr_name: &str) -> String {
     format!("h\0{endpoint_name}\0{resp_idx}\0{hdr_name}")
+}
+
+fn sse_template_key(endpoint_name: &str, resp_idx: usize, event_idx: usize, field: &str) -> String {
+    format!("s\0{endpoint_name}\0{resp_idx}\0{event_idx}\0{field}")
 }
 
 fn build_base_environment() -> Environment<'static> {

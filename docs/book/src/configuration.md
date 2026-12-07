@@ -148,3 +148,51 @@ proxy:
 ```
 
 Endpoints may also define an endpoint-level `proxy:` block (and omit `responses` when delegating directly). Pass `--record <yaml-file-or-dir>` to capture proxied exchanges into a replayable YAML configuration with redacted sensitive headers and external binary fixtures.
+
+### TCP/HTTP Fault Injection
+
+Simulate client transport and read failures directly from a `Response` using `fault`:
+
+```yaml
+  - name: "Truncated Body Fault"
+    method: GET
+    path: "/api/corrupt"
+    responses:
+      - status: 200
+        fault:
+          type: truncated_body   # empty_response | malformed_chunk | truncated_body | slow_drip
+        body: '{"data":"payload truncated halfway"}'
+
+  - name: "Slow Drip Read Timeout"
+    method: GET
+    path: "/api/slow"
+    responses:
+      - status: 200
+        fault:
+          type: slow_drip
+          chunk_bytes: 8
+          chunk_delay: "100ms"
+        body: "trickled response body"
+```
+
+### Server-Sent Events (SSE) Streaming
+
+Stream incremental `text/event-stream` responses using `sse` (or `stream`) with per-event delays and MiniJinja template rendering on `event`, `id`, and `data`:
+
+```yaml
+  - name: "LLM Token Stream"
+    method: POST
+    path: "/events/:topic"
+    responses:
+      - status: 200
+        sse:
+          - event: "open"
+            id: "1"
+            retry: 1500
+            data: '{"topic":"{{topic}}"}'
+          - data: "token"
+            delay: "50ms"
+          - event: "close"
+            data: "[DONE]"
+            delay: "50ms"
+```
