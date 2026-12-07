@@ -5,4 +5,4 @@ pub mod loader;
 pub mod types;
 
 pub use loader::ConfigLoader;
-pub use types::{Config, Endpoint, Response, TelemetryConfig};
+pub use types::{Config, Endpoint, ProxyConfig, ProxyMode, Response, TelemetryConfig};

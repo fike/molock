@@ -5,11 +5,88 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::time::Duration;
 
+const fn is_false(value: &bool) -> bool {
+    !*value
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct Config {
     pub server: ServerConfig,
     pub telemetry: TelemetryConfig,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proxy: Option<ProxyConfig>,
     pub endpoints: Vec<Endpoint>,
+}
+
+/// Forwarding policy for upstream proxy routing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum ProxyMode {
+    /// Forward only requests that fail to match a local mock rule or response.
+    #[default]
+    Missing,
+    /// Always forward requests in scope directly to `target_url`.
+    All,
+}
+
+/// Upstream HTTP proxy configuration (global or per-endpoint).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ProxyConfig {
+    pub target_url: String,
+    #[serde(default)]
+    pub mode: ProxyMode,
+    #[serde(default = "default_proxy_timeout")]
+    pub timeout: String,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub preserve_host: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub strip_headers: Vec<String>,
+    #[serde(
+        default = "default_redact_headers",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub redact_headers: Vec<String>,
+}
+
+fn default_proxy_timeout() -> String {
+    "10s".to_string()
+}
+
+fn default_redact_headers() -> Vec<String> {
+    vec![
+        "authorization".to_string(),
+        "cookie".to_string(),
+        "set-cookie".to_string(),
+        "x-api-key".to_string(),
+    ]
+}
+
+impl Default for ProxyConfig {
+    fn default() -> Self {
+        Self {
+            target_url: String::new(),
+            mode: ProxyMode::default(),
+            timeout: default_proxy_timeout(),
+            preserve_host: false,
+            strip_headers: Vec::new(),
+            redact_headers: default_redact_headers(),
+        }
+    }
+}
+
+impl ProxyConfig {
+    /// Parses `timeout` into a positive `Duration`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `timeout` has an invalid duration format or is zero.
+    pub fn parse_timeout(&self) -> anyhow::Result<Duration> {
+        let duration = parse_duration_str(&self.timeout)?;
+        if duration.is_zero() {
+            anyhow::bail!("Proxy timeout must be greater than 0");
+        }
+        Ok(duration)
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -129,41 +206,44 @@ pub struct Endpoint {
     pub name: String,
     pub method: String,
     pub path: String,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "is_false")]
     pub stateful: bool,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub state_key: Option<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub schema: Option<serde_json::Value>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub schema_file: Option<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path_regex: Option<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub headers_regex: Option<HashMap<String, String>>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub query_regex: Option<HashMap<String, String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proxy: Option<ProxyConfig>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub responses: Vec<Response>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Response {
     pub status: u16,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub delay: Option<Delay>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub body: Option<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub body_file: Option<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "is_false")]
     pub template: bool,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     pub headers: HashMap<String, String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub condition: Option<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub probability: Option<f64>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "is_false")]
     pub default: bool,
 }
 

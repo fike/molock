@@ -605,6 +605,7 @@ mod tests {
             path_regex: None,
             headers_regex: None,
             query_regex: None,
+            proxy: None,
         }
     }
 

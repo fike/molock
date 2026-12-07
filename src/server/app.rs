@@ -5,6 +5,7 @@ use crate::config::Config;
 use crate::rules::RuleEngine;
 use crate::server::journal::RequestJournal;
 use crate::server::openapi::ApiDoc;
+use crate::server::proxy::{ProxyEngine, TrafficRecorder};
 use crate::telemetry::tracer::tracing_middleware;
 use actix_web::dev::Server;
 use actix_web::http::header;
@@ -153,6 +154,19 @@ pub async fn run_server_with_swap(
     config: Config,
     rule_engine: Arc<ArcSwap<RuleEngine>>,
 ) -> anyhow::Result<Server> {
+    run_server_with_recorder(config, rule_engine, None).await
+}
+
+/// Runs the Molock HTTP server with hot-reload support and an optional traffic recorder.
+///
+/// # Errors
+///
+/// Returns an error if the server fails to bind to the specified address or if worker startup fails.
+pub async fn run_server_with_recorder(
+    config: Config,
+    rule_engine: Arc<ArcSwap<RuleEngine>>,
+    recorder: Option<Arc<TrafficRecorder>>,
+) -> anyhow::Result<Server> {
     let server_config = config.server.clone();
     let addr = format!("{}:{}", server_config.host, server_config.port);
     let admin_prefix = normalize_admin_prefix(&server_config.admin_prefix);
@@ -162,7 +176,8 @@ pub async fn run_server_with_swap(
     info!("Max request size: {} bytes", server_config.max_request_size);
     info!("Admin endpoints prefix: {admin_prefix}");
 
-    let shared_state = web::Data::new(AppState::with_swap(config.clone(), rule_engine));
+    let shared_state =
+        web::Data::new(AppState::with_swap(config.clone(), rule_engine).with_recorder(recorder));
 
     if let Some(admin_port) = server_config.admin_port {
         let admin_addr = format!("{}:{admin_port}", server_config.host);
@@ -206,6 +221,8 @@ pub struct AppState {
     pub config: Config,
     pub rule_engine: Arc<ArcSwap<RuleEngine>>,
     pub journal: Arc<RequestJournal>,
+    pub proxy_engine: Arc<ProxyEngine>,
+    pub recorder: Option<Arc<TrafficRecorder>>,
 }
 
 impl AppState {
@@ -223,12 +240,14 @@ impl AppState {
             config,
             rule_engine,
             journal,
+            proxy_engine: Arc::new(ProxyEngine::new()),
+            recorder: None,
         }
     }
 
     /// Creates an `AppState` backed by an explicit `ArcSwap<RuleEngine>` and [`RequestJournal`].
     #[must_use]
-    pub const fn with_swap_and_journal(
+    pub fn with_swap_and_journal(
         config: Config,
         rule_engine: Arc<ArcSwap<RuleEngine>>,
         journal: Arc<RequestJournal>,
@@ -237,7 +256,16 @@ impl AppState {
             config,
             rule_engine,
             journal,
+            proxy_engine: Arc::new(ProxyEngine::new()),
+            recorder: None,
         }
+    }
+
+    /// Attaches an optional [`TrafficRecorder`] for recording proxied HTTP exchanges.
+    #[must_use]
+    pub fn with_recorder(mut self, recorder: Option<Arc<TrafficRecorder>>) -> Self {
+        self.recorder = recorder;
+        self
     }
 }
 
@@ -271,6 +299,7 @@ mod tests {
                 path_regex: None,
                 headers_regex: None,
                 query_regex: None,
+                proxy: None,
             }],
             ..Config::default()
         };

@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Molock Team
 // SPDX-License-Identifier: Apache-2.0
 
+use crate::config::types::{ProxyConfig, ProxyMode};
 use crate::rules::RuleError;
 use crate::server::app::AppState;
 use crate::server::journal::{
@@ -243,6 +244,90 @@ pub async fn request_handler(
     }
 }
 
+struct ProxyCall<'a> {
+    data: &'a AppState,
+    proxy_cfg: &'a ProxyConfig,
+    route_label: String,
+    method: &'a str,
+    path: &'a str,
+    query: &'a str,
+    headers: &'a HashMap<String, String>,
+    body: &'a [u8],
+    request_id: &'a str,
+    pending_meta: Option<PendingJournalMeta>,
+}
+
+async fn forward_via_proxy(
+    call: ProxyCall<'_>,
+) -> Result<
+    (HttpResponse, String, Option<PendingJournalMeta>),
+    (anyhow::Error, String, Option<PendingJournalMeta>),
+> {
+    match call
+        .data
+        .proxy_engine
+        .forward(
+            call.proxy_cfg,
+            call.method,
+            call.path,
+            call.query,
+            call.headers,
+            call.body,
+        )
+        .await
+    {
+        Ok(proxied) => {
+            if let Some(ref recorder) = call.data.recorder {
+                if let Err(err) = recorder.record_exchange(
+                    call.method,
+                    call.path,
+                    call.query,
+                    &proxied,
+                    &call.proxy_cfg.redact_headers,
+                ) {
+                    tracing::error!(
+                        request_id = %call.request_id,
+                        error = %err,
+                        "Failed to record proxied exchange"
+                    );
+                }
+            }
+
+            let status_code =
+                actix_web::http::StatusCode::from_u16(proxied.status).map_err(|e| {
+                    (
+                        anyhow::Error::from(e),
+                        call.route_label.clone(),
+                        call.pending_meta.clone(),
+                    )
+                })?;
+            let mut builder = HttpResponse::build(status_code);
+            for (k, v) in proxied.headers {
+                builder.insert_header((k, v));
+            }
+            Ok((
+                builder.body(proxied.body),
+                call.route_label,
+                call.pending_meta,
+            ))
+        }
+        Err(err) => {
+            tracing::warn!(
+                request_id = %call.request_id,
+                route = %call.route_label,
+                error = %err,
+                "Upstream proxy request failed"
+            );
+            record_error(call.method, &call.route_label, "proxy_error");
+            let resp = HttpResponse::BadGateway().json(serde_json::json!({
+                "error": "Upstream proxy error",
+                "request_id": call.request_id
+            }));
+            Ok((resp, call.route_label, call.pending_meta))
+        }
+    }
+}
+
 /// Processes an incoming HTTP request and executes matching rules.
 ///
 /// Returns `(HttpResponse, route_label, optional_journal_meta)` on completion, or
@@ -285,12 +370,71 @@ async fn process_request(
     });
 
     let active_engine = data.rule_engine.load();
+    let matched_ep = active_engine.match_endpoint(&method, &path, &headers, &query);
+
+    if let Some(ep) = matched_ep {
+        if let Some(ref ep_proxy) = ep.proxy {
+            if ep_proxy.mode == ProxyMode::All || ep.responses.is_empty() {
+                if let Some(ref mut meta) = pending_meta {
+                    meta.matched = true;
+                    meta.endpoint_name = Some(ep.name.clone());
+                }
+                return forward_via_proxy(ProxyCall {
+                    data: &data,
+                    proxy_cfg: ep_proxy,
+                    route_label: ep.path.clone(),
+                    method: &method,
+                    path: &path,
+                    query: &query,
+                    headers: &headers,
+                    body: &body,
+                    request_id,
+                    pending_meta,
+                })
+                .await;
+            }
+        }
+    }
+
+    if let Some(ref global_proxy) = data.config.proxy {
+        if global_proxy.mode == ProxyMode::All {
+            return forward_via_proxy(ProxyCall {
+                data: &data,
+                proxy_cfg: global_proxy,
+                route_label: "proxy".to_string(),
+                method: &method,
+                path: &path,
+                query: &query,
+                headers: &headers,
+                body: &body,
+                request_id,
+                pending_meta,
+            })
+            .await;
+        }
+    }
+
     let response = match active_engine
         .execute_bytes(&method, &path, &query, &headers, &body, &client_ip)
         .await
     {
         Ok(resp) => resp,
         Err(RuleError::RouteNotFound { method: m, path: p }) => {
+            if let Some(ref global_proxy) = data.config.proxy {
+                return forward_via_proxy(ProxyCall {
+                    data: &data,
+                    proxy_cfg: global_proxy,
+                    route_label: "proxy".to_string(),
+                    method: &method,
+                    path: &path,
+                    query: &query,
+                    headers: &headers,
+                    body: &body,
+                    request_id,
+                    pending_meta,
+                })
+                .await;
+            }
             let resp = HttpResponse::NotFound().json(serde_json::json!({
                 "error": "Route not found",
                 "method": m,
@@ -328,6 +472,27 @@ async fn process_request(
             return Ok((resp, route, pending_meta));
         }
         Err(RuleError::Execution { route, source }) => {
+            if let Some(ep) = matched_ep {
+                if let Some(ref ep_proxy) = ep.proxy {
+                    if let Some(ref mut meta) = pending_meta {
+                        meta.matched = true;
+                        meta.endpoint_name = Some(ep.name.clone());
+                    }
+                    return forward_via_proxy(ProxyCall {
+                        data: &data,
+                        proxy_cfg: ep_proxy,
+                        route_label: route,
+                        method: &method,
+                        path: &path,
+                        query: &query,
+                        headers: &headers,
+                        body: &body,
+                        request_id,
+                        pending_meta,
+                    })
+                    .await;
+                }
+            }
             if let Some(ref mut meta) = pending_meta {
                 meta.matched = true;
             }
@@ -449,6 +614,7 @@ mod tests {
                     default: true,
                     ..Response::default()
                 }],
+                proxy: None,
             }],
             ..Config::default()
         };
@@ -508,6 +674,7 @@ mod tests {
                     default: true,
                     ..Response::default()
                 }],
+                proxy: None,
             }],
             ..Config::default()
         };
@@ -562,6 +729,7 @@ mod tests {
                     default: false,
                     ..Response::default()
                 }],
+                proxy: None,
             }],
             ..Config::default()
         };

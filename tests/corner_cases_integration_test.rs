@@ -30,6 +30,7 @@ async fn test_integration_path_specificity() {
                 path_regex: None,
                 headers_regex: None,
                 query_regex: None,
+                proxy: None,
             },
             Endpoint {
                 name: "user_me".to_string(),
@@ -52,6 +53,7 @@ async fn test_integration_path_specificity() {
                 path_regex: None,
                 headers_regex: None,
                 query_regex: None,
+                proxy: None,
             },
         ],
         ..Config::default()
@@ -109,6 +111,7 @@ async fn test_integration_wildcard_fallback() {
                 path_regex: None,
                 headers_regex: None,
                 query_regex: None,
+                proxy: None,
             },
             Endpoint {
                 name: "catch_all".to_string(),
@@ -131,6 +134,7 @@ async fn test_integration_wildcard_fallback() {
                 path_regex: None,
                 headers_regex: None,
                 query_regex: None,
+                proxy: None,
             },
         ],
         ..Config::default()
@@ -281,6 +285,7 @@ async fn test_integration_invalid_json_body_returns_400() {
                 default: true,
                 ..Response::default()
             }],
+            proxy: None,
         }],
         ..Config::default()
     };
@@ -334,6 +339,7 @@ async fn test_integration_schema_validation_failure_returns_400() {
                 default: true,
                 ..Response::default()
             }],
+            proxy: None,
         }],
         ..Config::default()
     };
@@ -389,6 +395,7 @@ async fn test_integration_missing_body_for_schema_returns_400() {
                 default: true,
                 ..Response::default()
             }],
+            proxy: None,
         }],
         ..Config::default()
     };
@@ -622,6 +629,7 @@ async fn test_integration_user_health_and_metrics_not_shadowed() {
                     default: true,
                     ..Response::default()
                 }],
+                proxy: None,
             },
             Endpoint {
                 name: "CustomMetrics".to_string(),
@@ -644,6 +652,7 @@ async fn test_integration_user_health_and_metrics_not_shadowed() {
                     default: true,
                     ..Response::default()
                 }],
+                proxy: None,
             },
         ],
         ..Config::default()
@@ -1205,4 +1214,347 @@ async fn test_integration_admin_request_journal_verify_state_reset_and_openapi()
     assert!(paths.contains_key("/__molock/requests"));
     assert!(paths.contains_key("/__molock/requests/verify"));
     assert!(paths.contains_key("/__molock/state/reset"));
+}
+
+#[actix_web::test]
+async fn test_integration_proxy_missing_mode_and_per_endpoint_and_502() {
+    use molock::config::types::{ProxyConfig, ProxyMode};
+    use wiremock::matchers::{method, path, query_param};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    let upstream = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/upstream/items"))
+        .and(query_param("tag", "alpha"))
+        .respond_with(
+            ResponseTemplate::new(201)
+                .insert_header("X-Upstream", "created")
+                .set_body_string(r#"{"id":42}"#),
+        )
+        .mount(&upstream)
+        .await;
+
+    Mock::given(method("GET"))
+        .and(path("/proxy-only"))
+        .respond_with(ResponseTemplate::new(200).set_body_string("from-endpoint-proxy"))
+        .mount(&upstream)
+        .await;
+
+    // Allocate an unused local port and immediately drop the listener to trigger 502 deterministically
+    let dead_listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let dead_addr = dead_listener.local_addr().unwrap();
+    drop(dead_listener);
+
+    let config = Config {
+        proxy: Some(ProxyConfig {
+            target_url: upstream.uri(),
+            mode: ProxyMode::Missing,
+            strip_headers: vec!["x-strip".to_string()],
+            ..ProxyConfig::default()
+        }),
+        endpoints: vec![
+            Endpoint {
+                name: "LocalOnly".to_string(),
+                method: "GET".to_string(),
+                path: "/local".to_string(),
+                responses: vec![Response {
+                    status: 200,
+                    body: Some("local-ok".to_string()),
+                    default: true,
+                    ..Response::default()
+                }],
+                ..Endpoint::default()
+            },
+            Endpoint {
+                name: "EndpointProxy".to_string(),
+                method: "GET".to_string(),
+                path: "/proxy-only".to_string(),
+                proxy: Some(ProxyConfig {
+                    target_url: upstream.uri(),
+                    mode: ProxyMode::All,
+                    ..ProxyConfig::default()
+                }),
+                ..Endpoint::default()
+            },
+            Endpoint {
+                name: "BrokenUpstream".to_string(),
+                method: "GET".to_string(),
+                path: "/broken-upstream".to_string(),
+                proxy: Some(ProxyConfig {
+                    target_url: format!("http://{dead_addr}"),
+                    mode: ProxyMode::All,
+                    timeout: "500ms".to_string(),
+                    ..ProxyConfig::default()
+                }),
+                ..Endpoint::default()
+            },
+        ],
+        ..Config::default()
+    };
+
+    let rule_engine = Arc::new(RuleEngine::new(&config.endpoints));
+    let app_state = web::Data::new(AppState::new(config.clone(), rule_engine));
+    let prefix = config.server.admin_prefix.clone();
+
+    let app = test::init_service(App::new().configure(move |cfg| {
+        molock::server::app::configure_mock_app(cfg, app_state.clone(), &prefix, 1024 * 1024);
+    }))
+    .await;
+
+    // 1. Local mock route wins over mode: missing
+    let local_resp =
+        test::call_service(&app, test::TestRequest::get().uri("/local").to_request()).await;
+    assert_eq!(local_resp.status(), 200);
+    assert_eq!(
+        test::read_body(local_resp).await,
+        web::Bytes::from_static(b"local-ok")
+    );
+
+    // 2. Unmatched route forwards via global proxy preserving status, headers, query, and body
+    let upstream_resp = test::call_service(
+        &app,
+        test::TestRequest::post()
+            .uri("/upstream/items?tag=alpha")
+            .insert_header(("X-Strip", "should-be-stripped"))
+            .set_payload(r#"{"name":"widget"}"#)
+            .to_request(),
+    )
+    .await;
+    assert_eq!(upstream_resp.status(), 201);
+    assert_eq!(
+        upstream_resp.headers().get("x-upstream").unwrap(),
+        "created"
+    );
+    assert_eq!(
+        test::read_body(upstream_resp).await,
+        web::Bytes::from_static(br#"{"id":42}"#)
+    );
+
+    let recorded = upstream.received_requests().await.unwrap();
+    assert_eq!(recorded.len(), 1);
+    assert!(!recorded[0].headers.contains_key("x-strip"));
+    assert_eq!(recorded[0].body, br#"{"name":"widget"}"#);
+
+    // 3. Per-endpoint proxy forwards cleanly
+    let ep_resp = test::call_service(
+        &app,
+        test::TestRequest::get().uri("/proxy-only").to_request(),
+    )
+    .await;
+    assert_eq!(ep_resp.status(), 200);
+    assert_eq!(
+        test::read_body(ep_resp).await,
+        web::Bytes::from_static(b"from-endpoint-proxy")
+    );
+
+    // 4. Unreachable upstream returns 502 Bad Gateway
+    let err_resp = test::call_service(
+        &app,
+        test::TestRequest::get()
+            .uri("/broken-upstream")
+            .to_request(),
+    )
+    .await;
+    assert_eq!(err_resp.status(), 502);
+
+    // 5. Journal recorded the proxied and 502 exchanges
+    let journal_resp = test::call_service(
+        &app,
+        test::TestRequest::get()
+            .uri("/__molock/requests")
+            .to_request(),
+    )
+    .await;
+    assert_eq!(journal_resp.status(), 200);
+    let journal_json: serde_json::Value = test::read_body_json(journal_resp).await;
+    assert_eq!(journal_json["total"], 4);
+}
+
+#[cfg(feature = "otel")]
+#[actix_web::test]
+async fn test_integration_proxy_otel_traceparent_propagation() {
+    use molock::config::types::{ProxyConfig, ProxyMode};
+    use wiremock::matchers::{method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    let upstream = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/trace-upstream"))
+        .respond_with(ResponseTemplate::new(200).set_body_string("ok"))
+        .mount(&upstream)
+        .await;
+
+    let config = Config {
+        proxy: Some(ProxyConfig {
+            target_url: upstream.uri(),
+            mode: ProxyMode::Missing,
+            ..ProxyConfig::default()
+        }),
+        ..Config::default()
+    };
+
+    let rule_engine = Arc::new(RuleEngine::new(&config.endpoints));
+    let app_state = web::Data::new(AppState::new(config.clone(), rule_engine));
+    let prefix = config.server.admin_prefix.clone();
+
+    let app = test::init_service(
+        App::new()
+            .wrap(molock::telemetry::tracer::tracing_middleware())
+            .configure(move |cfg| {
+                molock::server::app::configure_mock_app(
+                    cfg,
+                    app_state.clone(),
+                    &prefix,
+                    1024 * 1024,
+                );
+            }),
+    )
+    .await;
+
+    let resp = test::call_service(
+        &app,
+        test::TestRequest::get()
+            .uri("/trace-upstream")
+            .insert_header((
+                "traceparent",
+                "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+            ))
+            .insert_header(("tracestate", "vendor=molock"))
+            .to_request(),
+    )
+    .await;
+    assert_eq!(resp.status(), 200);
+
+    let recorded = upstream.received_requests().await.unwrap();
+    assert_eq!(recorded.len(), 1);
+    let tp = recorded[0]
+        .headers
+        .get("traceparent")
+        .and_then(|v| v.to_str().ok())
+        .unwrap();
+    assert!(
+        tp.contains("4bf92f3577b34da6a3ce929d0e0e4736"),
+        "Expected upstream traceparent to propagate trace ID, got: {tp}"
+    );
+    let ts = recorded[0]
+        .headers
+        .get("tracestate")
+        .and_then(|v| v.to_str().ok());
+    assert_eq!(ts, Some("vendor=molock"));
+}
+
+#[actix_web::test]
+async fn test_integration_proxy_record_and_offline_replay() {
+    use molock::config::types::{ProxyConfig, ProxyMode};
+    use molock::config::ConfigLoader;
+    use molock::server::proxy::TrafficRecorder;
+    use wiremock::matchers::{method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    let upstream = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api/user"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .insert_header("Set-Cookie", "sid=supersecret")
+                .insert_header("Authorization", "Bearer tok")
+                .insert_header("X-Upstream", "ok")
+                .set_body_string(r#"{"user":"alice"}"#),
+        )
+        .mount(&upstream)
+        .await;
+
+    let png_bytes: &[u8] = &[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0xFF];
+    Mock::given(method("GET"))
+        .and(path("/assets/logo.bin"))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(png_bytes.to_vec()))
+        .mount(&upstream)
+        .await;
+
+    let dir = tempfile::tempdir().unwrap();
+    let yaml_file = dir.path().join("recorded.yaml");
+    let recorder = Arc::new(TrafficRecorder::new(&yaml_file).unwrap());
+
+    let record_cfg = Config {
+        proxy: Some(ProxyConfig {
+            target_url: upstream.uri(),
+            mode: ProxyMode::Missing,
+            ..ProxyConfig::default()
+        }),
+        ..Config::default()
+    };
+    let rule_engine = Arc::new(RuleEngine::new(&record_cfg.endpoints));
+    let app_state = web::Data::new(
+        AppState::new(record_cfg.clone(), rule_engine).with_recorder(Some(recorder.clone())),
+    );
+    let prefix = record_cfg.server.admin_prefix.clone();
+
+    let app = test::init_service(App::new().configure(move |cfg| {
+        molock::server::app::configure_mock_app(cfg, app_state.clone(), &prefix, 1024 * 1024);
+    }))
+    .await;
+
+    let r1 = test::call_service(&app, test::TestRequest::get().uri("/api/user").to_request()).await;
+    assert_eq!(r1.status(), 200);
+    let r2 = test::call_service(
+        &app,
+        test::TestRequest::get()
+            .uri("/assets/logo.bin")
+            .to_request(),
+    )
+    .await;
+    assert_eq!(r2.status(), 200);
+
+    // Drop upstream server completely to prove offline replay!
+    drop(upstream);
+
+    let yaml_text = std::fs::read_to_string(recorder.yaml_path()).unwrap();
+    assert!(yaml_text.contains("<REDACTED>"));
+    assert!(!yaml_text.contains("supersecret"));
+    assert!(!yaml_text.contains("Bearer tok"));
+
+    let replayed_cfg = ConfigLoader::from_file(recorder.yaml_path()).unwrap();
+    assert!(replayed_cfg.proxy.is_none());
+    let replay_engine = Arc::new(RuleEngine::try_new(&replayed_cfg.endpoints).unwrap());
+    let replay_state = web::Data::new(AppState::new(replayed_cfg.clone(), replay_engine));
+    let replay_prefix = replayed_cfg.server.admin_prefix.clone();
+
+    let replay_app = test::init_service(App::new().configure(move |cfg| {
+        molock::server::app::configure_mock_app(
+            cfg,
+            replay_state.clone(),
+            &replay_prefix,
+            1024 * 1024,
+        );
+    }))
+    .await;
+
+    let offline_user = test::call_service(
+        &replay_app,
+        test::TestRequest::get().uri("/api/user").to_request(),
+    )
+    .await;
+    assert_eq!(offline_user.status(), 200);
+    assert_eq!(offline_user.headers().get("x-upstream").unwrap(), "ok");
+    assert_eq!(
+        offline_user.headers().get("set-cookie").unwrap(),
+        "<REDACTED>"
+    );
+    assert_eq!(
+        test::read_body(offline_user).await,
+        web::Bytes::from_static(br#"{"user":"alice"}"#)
+    );
+
+    let offline_bin = test::call_service(
+        &replay_app,
+        test::TestRequest::get()
+            .uri("/assets/logo.bin")
+            .to_request(),
+    )
+    .await;
+    assert_eq!(offline_bin.status(), 200);
+    assert_eq!(
+        test::read_body(offline_bin).await,
+        web::Bytes::from_static(png_bytes)
+    );
 }

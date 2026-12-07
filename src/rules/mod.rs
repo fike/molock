@@ -137,6 +137,20 @@ impl RuleEngine {
         self.executor.state_manager()
     }
 
+    /// Returns the first matching `Endpoint` definition for an incoming request, if any.
+    #[must_use]
+    pub fn match_endpoint(
+        &self,
+        method: &str,
+        path: &str,
+        headers: &HashMap<String, String>,
+        query: &str,
+    ) -> Option<&Endpoint> {
+        self.matcher
+            .find_match_with_context(method, path, headers, query)
+            .ok()
+    }
+
     /// Creates a new `RuleEngine`.
     ///
     /// # Panics
@@ -301,6 +315,7 @@ mod tests {
             path_regex: None,
             headers_regex: None,
             query_regex: None,
+            proxy: None,
         }];
 
         let _engine = RuleEngine::new(&endpoints);
@@ -345,6 +360,7 @@ mod tests {
             path_regex: None,
             headers_regex: None,
             query_regex: None,
+            proxy: None,
         }];
 
         let engine = RuleEngine::new(&endpoints);
@@ -392,6 +408,7 @@ mod tests {
             path_regex: None,
             headers_regex: None,
             query_regex: None,
+            proxy: None,
         }];
 
         let engine = RuleEngine::new(&endpoints);
@@ -444,6 +461,7 @@ mod tests {
                 default: true,
                 ..Response::default()
             }],
+            proxy: None,
         };
 
         let engine = RuleEngine::new(&[endpoint]);
@@ -484,6 +502,7 @@ mod tests {
             path_regex: None,
             headers_regex: None,
             query_regex: None,
+            proxy: None,
             responses: vec![Response {
                 status: 200,
                 delay: None,
