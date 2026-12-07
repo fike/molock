@@ -61,7 +61,7 @@ lint:
 	cargo clippy --features otel -- -D warnings
 
 lint-pedantic:
-	@./.agents/code-quality/scripts/find_code_smells.sh
+	@./.agents/skills/code-quality/scripts/find_code_smells.sh
 
 fmt:
 	cargo fmt --all

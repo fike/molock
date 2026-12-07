@@ -16,7 +16,7 @@ Please be respectful and constructive in all interactions. We aim to create a we
 ### Development Environment Setup
 1. Clone the repository:
    ```bash
-   git clone https://github.com/your-org/molock.git
+   git clone https://github.com/fike/molock.git
    cd molock
    ```
 
@@ -58,7 +58,7 @@ Please be respectful and constructive in all interactions. We aim to create a we
 5. Push your branch and create a pull request.
 
 ### For AI Agents
-1. Follow the guidelines in `.agent/Agents.md`
+1. Follow the guidelines in `AGENTS.md`
 2. Use the Makefile for common tasks
 3. Ensure all tests pass before completing work
 4. Document your changes appropriately
@@ -175,7 +175,7 @@ cargo test --tests
 
 ### Project Documentation
 - Keep README.md up to date
-- Update `.agent/` documentation as needed
+- Keep `AGENTS.md` and `.agents/skills/` documentation up to date
 - Document breaking changes
 - Include migration guides
 
@@ -237,7 +237,7 @@ Please report security issues privately to the maintainers. Do not disclose publ
 ## Getting Help
 
 ### Resources
-- Check `.agent/Skills.md` for technical guidance
+- Check `.agents/skills/` for technical guidance
 - Review existing code for patterns
 - Consult Rust documentation
 - Ask in discussions or issues
@@ -245,7 +245,7 @@ Please report security issues privately to the maintainers. Do not disclose publ
 ### Questions
 For questions about:
 - **Usage**: Check documentation and examples
-- **Development**: Review `.agent/Agents.md`
+- **Development**: Review `AGENTS.md`
 - **Architecture**: Check design documents
 - **Specific issues**: Open a discussion
 
@@ -260,4 +260,4 @@ We appreciate all contributions, whether code, documentation, bug reports, or fe
 
 ## License
 
-By contributing, you agree that your contributions will be licensed under the project's MIT OR Apache-2.0 license.
+By contributing, you agree that your contributions will be licensed under the project's Apache-2.0 license.

@@ -11,14 +11,15 @@ keywords = ["mock-server", "testing", "http", "actix-web", "opentelemetry"]
 categories = ["web-programming::http-server", "development-tools::testing"]
 exclude = [
     "/.agents/*",
+    "/.aider.conf.yml",
     "/.beads/*",
     "/.cargo/*",
     "/.claude/*",
-    "/.cursorrules",
     "/.pre-commit-config.yaml",
     "/.trufflehog-exclude.txt",
     "/benchmarks/*",
     "/deployment/*",
+    "/docs/agents/*",
     "/docs/book/book/*",
     "/tests/*",
     "/tarpaulin-report.html",
@@ -26,6 +27,8 @@ exclude = [
     "AGENTS.md",
     "BENCHMARK-DOCKER.md",
     "BENCHMARKING.md",
+    "CLAUDE.md",
+    "GEMINI.md",
     "ROADMAP.md"
 ]
 

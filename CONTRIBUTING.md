@@ -75,7 +75,7 @@ We use `pre-commit` to automate these checks. To set it up:
 1.  **Install pre-commit**: `pip install pre-commit`
 2.  **Install the hooks**: `pre-commit install`
 
-The hooks will run formatting, clippy, and our custom `find_code_smells.sh` script (which includes pedantic and nursery lints) on every commit.
+The hooks will run formatting, clippy, and `.agents/skills/code-quality/scripts/find_code_smells.sh` (which includes pedantic and nursery lints) on every commit.
 
 ### Integration Testing & Observability
 
@@ -103,12 +103,12 @@ Integration tests verify the end-to-end behavior of Molock, including its intera
 
 ## Task Management
 
-We use **beads (bd)** for internal task tracking.
-
-1.  **Understand the workflow**: Run `bd prime` to see the full workflow context and available commands.
-2.  **Find work**: Run `bd ready` to see available tasks.
-3.  **Claim a task**: Run `bd update <id> --claim`.
-4.  **Complete a task**: When your work is finished, run `bd close <id>`.
+- **Open Source Contributors**: Use **GitHub Issues** and **Pull Requests** as the public source of truth.
+- **AI Code Agents**: Use **Beads (`bd`)** locally to coordinate task state, technical dependencies, and cross-session memory:
+  1. **Understand the workflow**: Run `bd prime` to see the full workflow context and available commands.
+  2. **Find work**: Run `bd ready` to see unblocked tasks (and `bd blocked` for dependencies).
+  3. **Claim a task**: Run `bd update <id> --claim`.
+  4. **Complete a task**: When your work is finished, run `bd close <id>`.
 
 ## Coding Conventions
 
