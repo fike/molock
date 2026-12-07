@@ -26,6 +26,13 @@ use opentelemetry_sdk::trace::SdkTracerProvider;
 use opentelemetry_sdk::trace::Span as SdkSpan;
 
 #[cfg(feature = "otel")]
+static TRACER_PROVIDER_HANDLE: std::sync::OnceLock<std::sync::Mutex<Option<SdkTracerProvider>>> =
+    std::sync::OnceLock::new();
+#[cfg(feature = "otel")]
+static LOGGER_PROVIDER_HANDLE: std::sync::OnceLock<std::sync::Mutex<Option<SdkLoggerProvider>>> =
+    std::sync::OnceLock::new();
+
+#[cfg(feature = "otel")]
 struct ActixHeaderExtractor<'a>(&'a actix_web::http::header::HeaderMap);
 
 #[cfg(feature = "otel")]
@@ -63,13 +70,64 @@ pub fn init_tracing(config: &TelemetryConfig) -> anyhow::Result<()> {
     let tracer_provider = build_tracer_provider(config, resource.clone())?;
     let logger_provider = build_logger_provider(config, resource)?;
 
-    init_global_settings(tracer_provider);
+    init_global_settings(tracer_provider.clone());
 
     setup_subscriber(config, &logger_provider);
+
+    if let Ok(mut guard) = TRACER_PROVIDER_HANDLE
+        .get_or_init(|| std::sync::Mutex::new(None))
+        .lock()
+    {
+        if let Some(prev) = guard.replace(tracer_provider) {
+            let _ = prev.shutdown();
+        }
+    }
+    if let Ok(mut guard) = LOGGER_PROVIDER_HANDLE
+        .get_or_init(|| std::sync::Mutex::new(None))
+        .lock()
+    {
+        if let Some(prev) = guard.replace(logger_provider) {
+            let _ = prev.shutdown();
+        }
+    }
 
     info!("OpenTelemetry tracing initialized successfully");
     Ok(())
 }
+
+/// Flushes and shuts down OpenTelemetry tracer and logger providers.
+#[cfg(feature = "otel")]
+pub fn shutdown_tracing() {
+    if let Some(lock) = TRACER_PROVIDER_HANDLE.get() {
+        if let Ok(mut guard) = lock.lock() {
+            if let Some(provider) = guard.take() {
+                if let Err(e) = provider.force_flush() {
+                    tracing::error!("Failed to flush OpenTelemetry traces: {e}");
+                }
+                if let Err(e) = provider.shutdown() {
+                    tracing::error!("Failed to shutdown OpenTelemetry traces: {e}");
+                }
+            }
+        }
+    }
+
+    if let Some(lock) = LOGGER_PROVIDER_HANDLE.get() {
+        if let Ok(mut guard) = lock.lock() {
+            if let Some(provider) = guard.take() {
+                if let Err(e) = provider.force_flush() {
+                    tracing::error!("Failed to flush OpenTelemetry logs: {e}");
+                }
+                if let Err(e) = provider.shutdown() {
+                    tracing::error!("Failed to shutdown OpenTelemetry logs: {e}");
+                }
+            }
+        }
+    }
+}
+
+/// Flushes and shuts down tracing when OpenTelemetry is disabled.
+#[cfg(not(feature = "otel"))]
+pub fn shutdown_tracing() {}
 
 #[cfg(feature = "otel")]
 fn build_resource(config: &TelemetryConfig) -> opentelemetry_sdk::Resource {

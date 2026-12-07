@@ -31,4 +31,8 @@ async fn test_server_startup_and_shutdown() {
 
     // Ensure the task finishes
     let _ = timeout(Duration::from_secs(1), server_task).await;
+
+    // Verify telemetry shutdown is safe and idempotent
+    molock::telemetry::shutdown_telemetry();
+    molock::telemetry::shutdown_telemetry();
 }

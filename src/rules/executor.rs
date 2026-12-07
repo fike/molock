@@ -130,6 +130,7 @@ impl ResponseExecutor {
             status: selected_response.status,
             body,
             headers,
+            matched_route: endpoint.path.clone(),
         })
     }
 
