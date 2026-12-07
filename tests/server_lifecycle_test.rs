@@ -12,6 +12,7 @@ async fn test_server_startup_and_shutdown() {
             port: 0,
             workers: 1,
             max_request_size: 1024 * 1024,
+            ..ServerConfig::default()
         },
         ..Config::default()
     };

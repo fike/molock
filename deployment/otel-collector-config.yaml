@@ -15,7 +15,7 @@ receivers:
             - targets: ['molock:8080']
               labels:
                 service: 'molock'
-          metrics_path: '/metrics'
+          metrics_path: '/__molock/metrics'
 
 processors:
   batch:

@@ -18,10 +18,10 @@ make dev                  # run molock locally with otel against that stack
 | Service | URL | Description |
 |---------|-----|-------------|
 | Molock | http://localhost:8080 | Application server |
-| Health | http://localhost:8080/health | Health check |
-| Metrics | http://localhost:8080/metrics | Prometheus metrics |
-| OpenAPI | http://localhost:8080/api-docs/openapi.json | OpenAPI spec |
-| Swagger UI | http://localhost:8080/swagger-ui/ | Interactive API docs |
+| Internal Health | http://localhost:8080/__molock/health | Internal health check (unshadowed) |
+| Internal Metrics | http://localhost:8080/__molock/metrics | Internal metrics endpoint |
+| OpenAPI | http://localhost:8080/__molock/api-docs/openapi.json | OpenAPI spec |
+| Swagger UI | http://localhost:8080/__molock/swagger-ui/ | Interactive API docs |
 | Jaeger | http://localhost:16686 | Distributed tracing UI |
 | Prometheus | http://localhost:9090 | Metrics storage and query |
 | OTel Collector | http://localhost:8889/metrics | Collector metrics endpoint |

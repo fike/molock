@@ -14,8 +14,12 @@ use utoipa::ToSchema;
         version = "0.1.0",
         description = "High-performance mock server for CI/CD pipelines and testing"
     ),
-    paths(request_handler_path),
-    components(schemas(HealthResponse, ErrorResponse))
+    paths(
+        request_handler_path,
+        crate::server::handlers::health_handler,
+        crate::server::handlers::metrics_handler
+    ),
+    components(schemas(HealthResponse, MetricsResponse, ErrorResponse))
 )]
 pub struct ApiDoc;
 
