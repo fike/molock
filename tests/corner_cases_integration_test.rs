@@ -541,3 +541,154 @@ endpoints:
     assert_eq!(resp.status(), 200);
     assert_eq!(test::read_body(resp).await, web::Bytes::from_static(b"new"));
 }
+
+#[actix_web::test]
+async fn test_integration_user_health_and_metrics_not_shadowed() {
+    let config = Config {
+        endpoints: vec![
+            Endpoint {
+                name: "CustomHealth".to_string(),
+                method: "GET".to_string(),
+                path: "/health".to_string(),
+                stateful: false,
+                state_key: None,
+                schema: None,
+                schema_file: None,
+                path_regex: None,
+                headers_regex: None,
+                query_regex: None,
+                responses: vec![Response {
+                    status: 503,
+                    delay: None,
+                    body: Some(r#"{"custom":"degraded"}"#.to_string()),
+                    headers: HashMap::new(),
+                    condition: None,
+                    probability: None,
+                    default: true,
+                }],
+            },
+            Endpoint {
+                name: "CustomMetrics".to_string(),
+                method: "GET".to_string(),
+                path: "/metrics".to_string(),
+                stateful: false,
+                state_key: None,
+                schema: None,
+                schema_file: None,
+                path_regex: None,
+                headers_regex: None,
+                query_regex: None,
+                responses: vec![Response {
+                    status: 200,
+                    delay: None,
+                    body: Some("custom_metric 1\n".to_string()),
+                    headers: HashMap::new(),
+                    condition: None,
+                    probability: None,
+                    default: true,
+                }],
+            },
+        ],
+        ..Config::default()
+    };
+
+    let rule_engine = Arc::new(RuleEngine::new(&config.endpoints));
+    let app_state = web::Data::new(AppState::new(config.clone(), rule_engine));
+    let admin_prefix = config.server.admin_prefix.clone();
+
+    let app = test::init_service(App::new().configure(|cfg| {
+        molock::server::app::configure_mock_app(cfg, app_state.clone(), &admin_prefix, 1024 * 1024)
+    }))
+    .await;
+
+    // User-defined /health and /metrics mocks must NOT be shadowed
+    let health_resp =
+        test::call_service(&app, test::TestRequest::get().uri("/health").to_request()).await;
+    assert_eq!(health_resp.status(), 503);
+    assert_eq!(
+        test::read_body(health_resp).await,
+        web::Bytes::from_static(br#"{"custom":"degraded"}"#)
+    );
+
+    let metrics_resp =
+        test::call_service(&app, test::TestRequest::get().uri("/metrics").to_request()).await;
+    assert_eq!(metrics_resp.status(), 200);
+    assert_eq!(
+        test::read_body(metrics_resp).await,
+        web::Bytes::from_static(b"custom_metric 1\n")
+    );
+
+    // Internal Molock endpoints remain accessible under /__molock
+    let internal_health = test::call_service(
+        &app,
+        test::TestRequest::get()
+            .uri("/__molock/health")
+            .to_request(),
+    )
+    .await;
+    assert_eq!(internal_health.status(), 200);
+    let body: serde_json::Value = test::read_body_json(internal_health).await;
+    assert_eq!(body["status"], "healthy");
+
+    let openapi_resp = test::call_service(
+        &app,
+        test::TestRequest::get()
+            .uri("/__molock/api-docs/openapi.json")
+            .to_request(),
+    )
+    .await;
+    assert_eq!(openapi_resp.status(), 200);
+}
+
+#[actix_web::test]
+async fn test_integration_custom_admin_prefix() {
+    let mut config = Config::default();
+    config.server.admin_prefix = "/_internal".to_string();
+
+    let rule_engine = Arc::new(RuleEngine::new(&config.endpoints));
+    let app_state = web::Data::new(AppState::new(config.clone(), rule_engine));
+    let admin_prefix = config.server.admin_prefix.clone();
+
+    let app = test::init_service(App::new().configure(|cfg| {
+        molock::server::app::configure_mock_app(cfg, app_state.clone(), &admin_prefix, 1024 * 1024)
+    }))
+    .await;
+
+    let ok_resp = test::call_service(
+        &app,
+        test::TestRequest::get()
+            .uri("/_internal/health")
+            .to_request(),
+    )
+    .await;
+    assert_eq!(ok_resp.status(), 200);
+
+    let missing_resp = test::call_service(
+        &app,
+        test::TestRequest::get()
+            .uri("/__molock/health")
+            .to_request(),
+    )
+    .await;
+    assert_eq!(missing_resp.status(), 404);
+}
+
+#[tokio::test]
+async fn test_integration_dedicated_admin_port() {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server = molock::server::app::bind_admin_server(listener, "/__molock").unwrap();
+    let handle = server.handle();
+    let task = tokio::spawn(server);
+
+    let root_health = reqwest::get(format!("http://{addr}/health")).await.unwrap();
+    assert_eq!(root_health.status(), 200);
+
+    let prefixed_health = reqwest::get(format!("http://{addr}/__molock/health"))
+        .await
+        .unwrap();
+    assert_eq!(prefixed_health.status(), 200);
+
+    handle.stop(true).await;
+    let _ = task.await;
+}

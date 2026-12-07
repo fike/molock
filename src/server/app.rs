@@ -16,7 +16,77 @@ use arc_swap::ArcSwap;
 use std::sync::Arc;
 use tracing::info;
 use utoipa::OpenApi;
-use utoipa_swagger_ui::{SwaggerUi, Url};
+use utoipa_swagger_ui::SwaggerUi;
+
+/// Normalizes `admin_prefix` so it has a single leading `/` and no trailing `/`.
+#[must_use]
+pub fn normalize_admin_prefix(prefix: &str) -> String {
+    let trimmed = prefix.trim_end_matches('/');
+    if trimmed.is_empty() {
+        "/__molock".to_string()
+    } else if trimmed.starts_with('/') {
+        trimmed.to_string()
+    } else {
+        format!("/{trimmed}")
+    }
+}
+
+/// Registers internal health, metrics, `OpenAPI`, and Swagger UI routes under `prefix`
+/// (and optionally at root `/` when running on a dedicated `admin_port`).
+pub fn configure_admin_routes(cfg: &mut web::ServiceConfig, prefix: &str, include_root: bool) {
+    let prefix = normalize_admin_prefix(prefix);
+    let openapi_path = format!("{prefix}/api-docs/openapi.json");
+    let swagger_path = format!("{prefix}/swagger-ui/{{_:.*}}");
+
+    cfg.service(web::resource(format!("{prefix}/health")).to(crate::server::health_handler))
+        .service(web::resource(format!("{prefix}/metrics")).to(crate::server::metrics_handler))
+        .service(web::resource(openapi_path.clone()).to(openapi_json_handler))
+        .service(SwaggerUi::new(swagger_path).url(openapi_path, ApiDoc::openapi()));
+
+    if include_root {
+        cfg.service(web::resource("/health").to(crate::server::health_handler))
+            .service(web::resource("/metrics").to(crate::server::metrics_handler))
+            .service(web::resource("/api-docs/openapi.json").to(openapi_json_handler))
+            .service(
+                SwaggerUi::new("/swagger-ui/{_:.*}")
+                    .url("/api-docs/openapi.json", ApiDoc::openapi()),
+            );
+    }
+}
+
+/// Configures an Actix service with namespaced admin routes and the catch-all mock handler.
+pub fn configure_mock_app(
+    cfg: &mut web::ServiceConfig,
+    app_state: web::Data<AppState>,
+    admin_prefix: &str,
+    max_request_size: usize,
+) {
+    cfg.app_data(app_state)
+        .app_data(web::JsonConfig::default().limit(max_request_size));
+    configure_admin_routes(cfg, admin_prefix, false);
+    cfg.default_service(web::to(crate::server::request_handler));
+}
+
+/// Binds a dedicated admin HTTP server on `listener` serving internal health, metrics, and `OpenAPI`.
+///
+/// # Errors
+///
+/// Returns an error if the Actix `HttpServer` fails to attach to `listener`.
+pub fn bind_admin_server(
+    listener: std::net::TcpListener,
+    admin_prefix: &str,
+) -> anyhow::Result<Server> {
+    let prefix = normalize_admin_prefix(admin_prefix);
+    let server = HttpServer::new(move || {
+        let p = prefix.clone();
+        App::new().configure(move |cfg| configure_admin_routes(cfg, &p, true))
+    })
+    .workers(1)
+    .listen(listener)?
+    .run();
+
+    Ok(server)
+}
 
 /// Runs the Molock HTTP server with a static `RuleEngine`.
 ///
@@ -39,26 +109,33 @@ pub async fn run_server_with_swap(
 ) -> anyhow::Result<Server> {
     let server_config = config.server.clone();
     let addr = format!("{}:{}", server_config.host, server_config.port);
+    let admin_prefix = normalize_admin_prefix(&server_config.admin_prefix);
 
     info!("Starting server on {addr}");
     info!("Server workers: {}", server_config.workers);
     info!("Max request size: {} bytes", server_config.max_request_size);
+    info!("Admin endpoints prefix: {admin_prefix}");
 
-    let openapi = ApiDoc::openapi();
-    let swagger_urls = vec![(Url::new("Molock API", "/api-docs/openapi.json"), openapi)];
+    if let Some(admin_port) = server_config.admin_port {
+        let admin_addr = format!("{}:{admin_port}", server_config.host);
+        info!("Starting dedicated admin server on {admin_addr}");
+        let listener = std::net::TcpListener::bind(&admin_addr)?;
+        let admin_server = bind_admin_server(listener, &admin_prefix)?;
+        tokio::spawn(async move {
+            if let Err(e) = admin_server.await {
+                tracing::error!("Dedicated admin server exited with error: {e}");
+            }
+        });
+    }
 
     let server = HttpServer::new(move || {
         let app_state = web::Data::new(AppState::with_swap(config.clone(), rule_engine.clone()));
+        let prefix = admin_prefix.clone();
+        let max_size = config.server.max_request_size;
 
         App::new()
             .wrap(tracing_middleware())
-            .app_data(app_state)
-            .app_data(web::JsonConfig::default().limit(config.server.max_request_size))
-            .service(web::resource("/health").to(crate::server::health_handler))
-            .service(web::resource("/metrics").to(crate::server::metrics_handler))
-            .service(SwaggerUi::new("/swagger-ui/{_:.*}").urls(swagger_urls.clone()))
-            .service(web::resource("/api-docs/openapi.json").to(openapi_json_handler))
-            .default_service(web::to(crate::server::request_handler))
+            .configure(move |cfg| configure_mock_app(cfg, app_state, &prefix, max_size))
     })
     .workers(server_config.workers)
     .bind(addr)?

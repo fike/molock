@@ -22,6 +22,10 @@ pub struct ServerConfig {
     pub host: String,
     #[serde(default = "default_max_request_size")]
     pub max_request_size: usize,
+    #[serde(default = "default_admin_prefix")]
+    pub admin_prefix: String,
+    #[serde(default)]
+    pub admin_port: Option<u16>,
 }
 
 const fn default_port() -> u16 {
@@ -38,6 +42,10 @@ fn default_host() -> String {
 
 const fn default_max_request_size() -> usize {
     10 * 1024 * 1024 // 10MB
+}
+
+fn default_admin_prefix() -> String {
+    "/__molock".to_string()
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -231,6 +239,8 @@ impl Default for ServerConfig {
             workers: default_workers(),
             host: default_host(),
             max_request_size: default_max_request_size(),
+            admin_prefix: default_admin_prefix(),
+            admin_port: None,
         }
     }
 }

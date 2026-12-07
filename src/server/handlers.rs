@@ -12,7 +12,7 @@ use tracing::{info, Instrument, Span};
 /// Health check handler.
 #[utoipa::path(
     get,
-    path = "/health",
+    path = "/__molock/health",
     responses(
         (status = 200, description = "Service is healthy", body = HealthResponse)
     )
@@ -26,7 +26,7 @@ pub async fn health_handler() -> impl Responder {
 /// Metrics handler.
 #[utoipa::path(
     get,
-    path = "/metrics",
+    path = "/__molock/metrics",
     responses(
         (status = 200, description = "Prometheus metrics", body = MetricsResponse)
     )

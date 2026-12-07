@@ -114,6 +114,23 @@ impl ConfigLoader {
             anyhow::bail!("Number of workers cannot be 0");
         }
 
+        let trimmed_prefix = config.server.admin_prefix.trim_end_matches('/');
+        if !config.server.admin_prefix.starts_with('/') || trimmed_prefix.is_empty() {
+            anyhow::bail!(
+                "Invalid server.admin_prefix '{}': must start with '/' and not be root '/'",
+                config.server.admin_prefix
+            );
+        }
+
+        if let Some(admin_port) = config.server.admin_port {
+            if admin_port == 0 {
+                anyhow::bail!("Server admin_port cannot be 0");
+            }
+            if admin_port == config.server.port {
+                anyhow::bail!("Server admin_port ({admin_port}) cannot equal server.port");
+            }
+        }
+
         if config.telemetry.sampling_rate < 0.0 || config.telemetry.sampling_rate > 1.0 {
             anyhow::bail!("Sampling rate must be between 0.0 and 1.0");
         }
@@ -890,5 +907,38 @@ endpoints:
             config.endpoints[0].schema.as_ref().unwrap()["properties"]["id"]["type"],
             "integer"
         );
+    }
+
+    #[test]
+    fn test_invalid_admin_prefix_rejected() {
+        for bad_prefix in ["", "/", "no-leading-slash"] {
+            let config_str = format!(
+                "server:\n  port: 8080\n  admin_prefix: \"{bad_prefix}\"\ntelemetry:\n  enabled: false\nendpoints: []\n"
+            );
+            let err = ConfigLoader::parse_str(&config_str).unwrap_err();
+            assert!(
+                err.to_string().contains("admin_prefix"),
+                "Unexpected error for '{bad_prefix}': {err}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_invalid_admin_port_rejected() {
+        let zero_port =
+            "server:\n  port: 8080\n  admin_port: 0\ntelemetry:\n  enabled: false\nendpoints: []\n";
+        assert!(ConfigLoader::parse_str(zero_port).is_err());
+
+        let same_port = "server:\n  port: 8080\n  admin_port: 8080\ntelemetry:\n  enabled: false\nendpoints: []\n";
+        let err = ConfigLoader::parse_str(same_port).unwrap_err();
+        assert!(err.to_string().contains("admin_port"));
+    }
+
+    #[test]
+    fn test_valid_admin_config() {
+        let config_str = "server:\n  port: 8080\n  admin_prefix: \"/_internal\"\n  admin_port: 9091\ntelemetry:\n  enabled: false\nendpoints: []\n";
+        let config = ConfigLoader::parse_str(config_str).unwrap();
+        assert_eq!(config.server.admin_prefix, "/_internal");
+        assert_eq!(config.server.admin_port, Some(9091));
     }
 }

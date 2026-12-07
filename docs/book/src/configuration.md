@@ -12,6 +12,8 @@ server:
   workers: 4
   host: "0.0.0.0"
   max_request_size: 10485760  # 10MB
+  admin_prefix: "/__molock"
+  # admin_port: 9091
 ```
 
 ## Telemetry Configuration
