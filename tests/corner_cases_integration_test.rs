@@ -1026,3 +1026,183 @@ endpoints:
     assert_eq!(resp.status(), 200);
     assert_eq!(test::read_body(resp).await, web::Bytes::from(binary_bytes));
 }
+
+#[actix_web::test]
+async fn test_integration_admin_request_journal_verify_state_reset_and_openapi() {
+    let mut config = Config {
+        endpoints: vec![Endpoint {
+            name: "FlakyWebhook".to_string(),
+            method: "POST".to_string(),
+            path: "/webhook".to_string(),
+            stateful: true,
+            state_key: Some("X-Client".to_string()),
+            responses: vec![
+                Response {
+                    status: 500,
+                    condition: Some("request_count == 1".to_string()),
+                    body: Some(r#"{"attempt":{{request_count}},"status":"fail"}"#.to_string()),
+                    ..Response::default()
+                },
+                Response {
+                    status: 200,
+                    body: Some(r#"{"attempt":{{request_count}},"status":"ok"}"#.to_string()),
+                    default: true,
+                    ..Response::default()
+                },
+            ],
+            ..Endpoint::default()
+        }],
+        ..Config::default()
+    };
+    config.server.max_journal_entries = 3;
+
+    let rule_engine = Arc::new(RuleEngine::try_new(&config.endpoints).unwrap());
+    let app_state = web::Data::new(AppState::new(config.clone(), rule_engine));
+    let admin_prefix = config.server.admin_prefix.clone();
+
+    let app = test::init_service(App::new().configure(|cfg| {
+        molock::server::app::configure_mock_app(cfg, app_state.clone(), &admin_prefix, 1024 * 1024)
+    }))
+    .await;
+
+    // 1. Trigger 1 unmatched 404 and 2 matched stateful POST calls
+    let miss = test::call_service(
+        &app,
+        test::TestRequest::get().uri("/unmatched").to_request(),
+    )
+    .await;
+    assert_eq!(miss.status(), 404);
+
+    let hit1 = test::call_service(
+        &app,
+        test::TestRequest::post()
+            .uri("/webhook")
+            .insert_header(("X-Client", "ci-a"))
+            .set_payload(r#"{"event":"order.paid"}"#)
+            .to_request(),
+    )
+    .await;
+    assert_eq!(hit1.status(), 500);
+
+    let hit2 = test::call_service(
+        &app,
+        test::TestRequest::post()
+            .uri("/webhook")
+            .insert_header(("X-Client", "ci-a"))
+            .set_payload(r#"{"event":"order.paid"}"#)
+            .to_request(),
+    )
+    .await;
+    assert_eq!(hit2.status(), 200);
+
+    // 2. Query unmatched calls
+    let unmatched_resp = test::call_service(
+        &app,
+        test::TestRequest::get()
+            .uri("/__molock/requests?matched=false")
+            .to_request(),
+    )
+    .await;
+    assert_eq!(unmatched_resp.status(), 200);
+    let unmatched_json: serde_json::Value = test::read_body_json(unmatched_resp).await;
+    assert_eq!(unmatched_json["total"], 1);
+    assert_eq!(unmatched_json["requests"][0]["path"], "/unmatched");
+
+    // 3. Verify 2 matching POST /webhook calls (200) and fail assertion on 3 (409)
+    let verify_ok = test::call_service(
+        &app,
+        test::TestRequest::post()
+            .uri("/__molock/requests/verify")
+            .set_json(serde_json::json!({
+                "method": "POST",
+                "path": "/webhook",
+                "endpoint": "FlakyWebhook",
+                "matched": true,
+                "body_contains": "order.paid",
+                "exact": 2
+            }))
+            .to_request(),
+    )
+    .await;
+    assert_eq!(verify_ok.status(), 200);
+    let ok_json: serde_json::Value = test::read_body_json(verify_ok).await;
+    assert_eq!(ok_json["verified"], true);
+    assert_eq!(ok_json["matched_count"], 2);
+
+    let verify_fail = test::call_service(
+        &app,
+        test::TestRequest::post()
+            .uri("/__molock/requests/verify")
+            .set_json(serde_json::json!({
+                "method": "POST",
+                "exact": 3
+            }))
+            .to_request(),
+    )
+    .await;
+    assert_eq!(verify_fail.status(), 409);
+    let fail_json: serde_json::Value = test::read_body_json(verify_fail).await;
+    assert_eq!(fail_json["verified"], false);
+    assert_eq!(fail_json["recent_requests"].as_array().unwrap().len(), 3);
+
+    // 4. Reset stateful counter for X-Client="ci-a" -> next POST sees attempt == 1 (500 again)
+    let reset_resp = test::call_service(
+        &app,
+        test::TestRequest::post()
+            .uri("/__molock/state/reset")
+            .set_json(serde_json::json!({ "key": "ci-a" }))
+            .to_request(),
+    )
+    .await;
+    assert_eq!(reset_resp.status(), 200);
+    let reset_json: serde_json::Value = test::read_body_json(reset_resp).await;
+    assert_eq!(reset_json["cleared_keys"], 1);
+
+    let retry_after_reset = test::call_service(
+        &app,
+        test::TestRequest::post()
+            .uri("/webhook")
+            .insert_header(("X-Client", "ci-a"))
+            .to_request(),
+    )
+    .await;
+    assert_eq!(retry_after_reset.status(), 500);
+
+    // 5. Ring-buffer bound (capacity 3): 4 requests made -> total capped at 3
+    let bounded_list = test::call_service(
+        &app,
+        test::TestRequest::get()
+            .uri("/__molock/requests")
+            .to_request(),
+    )
+    .await;
+    let bounded_json: serde_json::Value = test::read_body_json(bounded_list).await;
+    assert_eq!(bounded_json["total"], 3);
+
+    // 6. DELETE /__molock/requests clears journal
+    let del_resp = test::call_service(
+        &app,
+        test::TestRequest::delete()
+            .uri("/__molock/requests")
+            .to_request(),
+    )
+    .await;
+    assert_eq!(del_resp.status(), 200);
+    let del_json: serde_json::Value = test::read_body_json(del_resp).await;
+    assert_eq!(del_json["cleared"], 3);
+
+    // 7. OpenAPI exposes admin endpoints
+    let openapi_resp = test::call_service(
+        &app,
+        test::TestRequest::get()
+            .uri("/__molock/api-docs/openapi.json")
+            .to_request(),
+    )
+    .await;
+    assert_eq!(openapi_resp.status(), 200);
+    let openapi_json: serde_json::Value = test::read_body_json(openapi_resp).await;
+    let paths = openapi_json["paths"].as_object().unwrap();
+    assert!(paths.contains_key("/__molock/requests"));
+    assert!(paths.contains_key("/__molock/requests/verify"));
+    assert!(paths.contains_key("/__molock/state/reset"));
+}

@@ -73,6 +73,20 @@ impl StateManager {
             self.counters.remove(&key);
         }
     }
+
+    /// Clears all tracked counters, returning the number of keys removed.
+    #[must_use]
+    pub fn reset_all(&self) -> usize {
+        let count = self.counters.len();
+        self.counters.clear();
+        count
+    }
+
+    /// Removes the counter for a single state key, returning `true` if the key existed.
+    #[must_use]
+    pub fn reset_key(&self, key: &str) -> bool {
+        self.counters.remove(key).is_some()
+    }
 }
 
 impl Default for StateManager {
@@ -112,6 +126,22 @@ mod tests {
 
         assert_eq!(manager.get_count("test1"), 0);
         assert_eq!(manager.get_count("test2"), 0);
+    }
+
+    #[test]
+    fn test_reset_all_and_reset_key() {
+        let manager = StateManager::new();
+        let _ = manager.increment_count("client-a");
+        let _ = manager.increment_count("client-b");
+
+        assert!(manager.reset_key("client-a"));
+        assert!(!manager.reset_key("client-a"));
+        assert_eq!(manager.get_count("client-a"), 0);
+        assert_eq!(manager.get_count("client-b"), 1);
+
+        assert_eq!(manager.reset_all(), 1);
+        assert_eq!(manager.reset_all(), 0);
+        assert_eq!(manager.get_count("client-b"), 0);
     }
 
     #[test]

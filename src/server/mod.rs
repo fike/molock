@@ -3,7 +3,11 @@
 
 pub mod app;
 pub mod handlers;
+pub mod journal;
 pub mod openapi;
 
 pub use app::run_server;
-pub use handlers::{health_handler, metrics_handler, request_handler};
+pub use handlers::{
+    clear_requests_handler, health_handler, list_requests_handler, metrics_handler,
+    request_handler, reset_state_handler, verify_requests_handler,
+};

@@ -50,6 +50,8 @@ pub struct RuleResponse {
     pub raw_body: Option<actix_web::web::Bytes>,
     pub headers: HashMap<String, String>,
     pub matched_route: String,
+    #[serde(default)]
+    pub matched_endpoint: Option<String>,
 }
 
 #[derive(Debug, Clone)]
