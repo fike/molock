@@ -6,6 +6,7 @@ use crate::rules::condition::CompiledCondition;
 use crate::rules::state::StateManager;
 use crate::rules::template::{RequestTemplateContext, TemplateEngine};
 use crate::rules::{ExecutionContext, RuleResponse};
+use actix_web::web::Bytes;
 use anyhow::Context;
 use rand::RngExt;
 use std::collections::HashMap;
@@ -18,6 +19,7 @@ pub struct ResponseExecutor {
     state_manager: Arc<StateManager>,
     compiled_conditions: Arc<HashMap<(String, usize), CompiledCondition>>,
     template_engine: Arc<TemplateEngine>,
+    preloaded_files: Arc<HashMap<(String, usize), Bytes>>,
 }
 
 impl ResponseExecutor {
@@ -28,19 +30,22 @@ impl ResponseExecutor {
             state_manager,
             compiled_conditions: Arc::new(HashMap::new()),
             template_engine: Arc::new(TemplateEngine::empty()),
+            preloaded_files: Arc::new(HashMap::new()),
         }
     }
 
-    /// Creates a new `ResponseExecutor`, pre-compiling all response `condition` expressions and templates.
+    /// Creates a new `ResponseExecutor`, pre-compiling all response `condition` expressions, templates,
+    /// and external `body_file` payloads.
     ///
     /// # Errors
     ///
-    /// Returns an error if any response `condition` or template fails syntax or regex compilation.
+    /// Returns an error if any response `condition`, template, or `body_file` fails validation or loading.
     pub fn try_new(
         endpoints: &[Endpoint],
         state_manager: Arc<StateManager>,
     ) -> anyhow::Result<Self> {
         let mut compiled_conditions = HashMap::new();
+        let mut preloaded_files = HashMap::new();
         for endpoint in endpoints {
             for (idx, response) in endpoint.responses.iter().enumerate() {
                 if let Some(ref cond) = response.condition {
@@ -52,6 +57,15 @@ impl ResponseExecutor {
                     })?;
                     compiled_conditions.insert((endpoint.name.clone(), idx), compiled);
                 }
+                if let Some(ref body_file) = response.body_file {
+                    let bytes = std::fs::read(body_file).with_context(|| {
+                        format!(
+                            "Failed to preload body_file '{}' for endpoint '{}'",
+                            body_file, endpoint.name
+                        )
+                    })?;
+                    preloaded_files.insert((endpoint.name.clone(), idx), Bytes::from(bytes));
+                }
             }
         }
         let template_engine = TemplateEngine::try_new(endpoints)?;
@@ -60,6 +74,7 @@ impl ResponseExecutor {
             state_manager,
             compiled_conditions: Arc::new(compiled_conditions),
             template_engine: Arc::new(template_engine),
+            preloaded_files: Arc::new(preloaded_files),
         })
     }
 
@@ -222,23 +237,67 @@ impl ResponseExecutor {
             .headers
             .values()
             .any(|v| crate::rules::template::is_dynamic_template(v));
+        let uses_templated_file =
+            selected_response.body_file.is_some() && selected_response.template;
 
-        let (body, mut headers) = if has_dynamic_body || has_dynamic_header {
-            let tmpl_ctx = RequestTemplateContext::into_value(
+        let tmpl_ctx = if has_dynamic_body || has_dynamic_header || uses_templated_file {
+            Some(RequestTemplateContext::into_value(
                 context,
                 request_count,
                 request_id.clone(),
                 body_json,
-            );
-            let body = selected_response
-                .body
-                .as_deref()
-                .map(|raw| {
-                    self.template_engine
-                        .render_body(&endpoint.name, selected_idx, raw, &tmpl_ctx)
-                })
-                .transpose()?;
+            ))
+        } else {
+            None
+        };
 
+        let (body, raw_body) = if let Some(ref body_file) = selected_response.body_file {
+            let file_bytes = match self
+                .preloaded_files
+                .get(&(endpoint.name.clone(), selected_idx))
+            {
+                Some(b) => b.clone(),
+                None => Bytes::from(
+                    std::fs::read(body_file)
+                        .with_context(|| format!("Failed to read body_file '{body_file}'"))?,
+                ),
+            };
+            if selected_response.template {
+                let text = std::str::from_utf8(&file_bytes).with_context(|| {
+                    format!(
+                        "Response body_file '{body_file}' with template: true must be valid UTF-8"
+                    )
+                })?;
+                let ctx_val = tmpl_ctx
+                    .as_ref()
+                    .context("Template context missing for templated body_file")?;
+                let rendered = self.template_engine.render_body(
+                    &endpoint.name,
+                    selected_idx,
+                    text,
+                    ctx_val,
+                )?;
+                (Some(rendered), None)
+            } else {
+                (None, Some(file_bytes))
+            }
+        } else if let Some(ref raw_tpl) = selected_response.body {
+            if let Some(ref ctx_val) = tmpl_ctx {
+                let rendered = self.template_engine.render_body(
+                    &endpoint.name,
+                    selected_idx,
+                    raw_tpl,
+                    ctx_val,
+                )?;
+                (Some(rendered), None)
+            } else {
+                (Some(raw_tpl.clone()), None)
+            }
+        } else {
+            (None, None)
+        };
+
+        let mut headers = if let Some(ref ctx_val) = tmpl_ctx {
             let mut rendered_headers = HashMap::with_capacity(selected_response.headers.len() + 2);
             for (k, v) in &selected_response.headers {
                 let rendered = self.template_engine.render_header(
@@ -246,16 +305,13 @@ impl ResponseExecutor {
                     selected_idx,
                     k,
                     v,
-                    &tmpl_ctx,
+                    ctx_val,
                 )?;
                 rendered_headers.insert(k.clone(), rendered);
             }
-            (body, rendered_headers)
+            rendered_headers
         } else {
-            (
-                selected_response.body.clone(),
-                selected_response.headers.clone(),
-            )
+            selected_response.headers.clone()
         };
 
         if !headers
@@ -272,6 +328,7 @@ impl ResponseExecutor {
         Ok(RuleResponse {
             status: selected_response.status,
             body,
+            raw_body,
             headers,
             matched_route: endpoint.path.clone(),
         })
@@ -468,6 +525,7 @@ mod tests {
                 condition: None,
                 probability: None,
                 default: false,
+                ..Response::default()
             }],
             schema: None,
             schema_file: None,
@@ -541,6 +599,7 @@ mod tests {
             condition: Some("request_count > 2".to_string()),
             probability: None,
             default: false,
+            ..Response::default()
         };
 
         let context = create_test_context();
@@ -661,6 +720,7 @@ mod tests {
             condition: None,
             probability: None,
             default: false,
+            ..Response::default()
         };
 
         let result = ResponseExecutor::select_by_probability(&[&response]);
@@ -678,5 +738,65 @@ mod tests {
         let context = create_test_context();
         let result = executor.execute(&endpoint, &context).await.unwrap();
         assert_eq!(result.status, 200);
+    }
+
+    #[tokio::test]
+    async fn test_execute_body_file_static_templated_and_fallback() {
+        let dir = tempfile::tempdir().unwrap();
+        let bin_path = dir.path().join("bin.dat");
+        let tpl_path = dir.path().join("tpl.txt");
+        let raw_bytes = vec![0x00_u8, 0xFF, 0x10, 0x20];
+        std::fs::write(&bin_path, &raw_bytes).unwrap();
+        std::fs::write(&tpl_path, "hello {{id}}").unwrap();
+
+        let endpoints = vec![
+            Endpoint {
+                name: "Bin".to_string(),
+                method: "GET".to_string(),
+                path: "/bin".to_string(),
+                responses: vec![Response {
+                    status: 200,
+                    body_file: Some(bin_path.to_string_lossy().into_owned()),
+                    default: true,
+                    ..Response::default()
+                }],
+                ..Endpoint::default()
+            },
+            Endpoint {
+                name: "Tpl".to_string(),
+                method: "GET".to_string(),
+                path: "/tpl/:id".to_string(),
+                responses: vec![Response {
+                    status: 200,
+                    template: true,
+                    body_file: Some(tpl_path.to_string_lossy().into_owned()),
+                    default: true,
+                    ..Response::default()
+                }],
+                ..Endpoint::default()
+            },
+        ];
+
+        // Preloaded via ResponseExecutor::try_new
+        let executor =
+            ResponseExecutor::try_new(&endpoints, Arc::new(StateManager::new())).unwrap();
+        let mut ctx = create_test_context();
+        ctx.path_params
+            .insert("id".to_string(), "world".to_string());
+
+        let bin_resp = executor.execute(&endpoints[0], &ctx).await.unwrap();
+        assert!(bin_resp.body.is_none());
+        assert_eq!(bin_resp.raw_body, Some(Bytes::from(raw_bytes.clone())));
+
+        let tpl_resp = executor.execute(&endpoints[1], &ctx).await.unwrap();
+        assert_eq!(tpl_resp.body.as_deref(), Some("hello world"));
+        assert!(tpl_resp.raw_body.is_none());
+
+        // Fallback when ResponseExecutor::new was used directly without preloading
+        let fallback_exec = ResponseExecutor::new(Arc::new(StateManager::new()));
+        let fb_bin = fallback_exec.execute(&endpoints[0], &ctx).await.unwrap();
+        assert_eq!(fb_bin.raw_body, Some(Bytes::from(raw_bytes)));
+        let fb_tpl = fallback_exec.execute(&endpoints[1], &ctx).await.unwrap();
+        assert_eq!(fb_tpl.body.as_deref(), Some("hello world"));
     }
 }

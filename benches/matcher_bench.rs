@@ -27,6 +27,7 @@ fn make_endpoint(name: &str, path: &str) -> Endpoint {
             condition: None,
             probability: None,
             default: true,
+            ..Response::default()
         }],
     }
 }

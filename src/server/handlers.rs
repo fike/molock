@@ -123,21 +123,6 @@ async fn process_request(
         .map(|(k, v)| (k.to_string(), v.to_str().unwrap_or("").to_string()))
         .collect();
 
-    let body_str = if body.is_empty() {
-        None
-    } else {
-        match String::from_utf8(body.to_vec()) {
-            Ok(s) => Some(s),
-            Err(_) => {
-                let resp = HttpResponse::BadRequest().json(serde_json::json!({
-                    "error": "Body must be valid UTF-8",
-                    "request_id": request_id
-                }));
-                return Ok((resp, "invalid_body".to_string()));
-            }
-        }
-    };
-
     let client_ip = req
         .connection_info()
         .realip_remote_addr()
@@ -146,14 +131,7 @@ async fn process_request(
 
     let active_engine = data.rule_engine.load();
     let response = match active_engine
-        .execute(
-            &method,
-            &path,
-            &query,
-            &headers,
-            body_str.as_deref(),
-            &client_ip,
-        )
+        .execute_bytes(&method, &path, &query, &headers, &body, &client_ip)
         .await
     {
         Ok(resp) => resp,
@@ -198,8 +176,10 @@ async fn process_request(
         builder.insert_header((k, v));
     }
 
-    let http_resp = if let Some(body) = response.body {
-        builder.body(body)
+    let http_resp = if let Some(raw) = response.raw_body {
+        builder.body(raw)
+    } else if let Some(text) = response.body {
+        builder.body(text)
     } else {
         builder.finish()
     };
@@ -233,20 +213,36 @@ mod tests {
     }
 
     #[actix_web::test]
-    async fn test_request_handler_invalid_utf8_body() {
-        let mut config = Config::default();
+    async fn test_request_handler_binary_payload_allowed_on_matched_route() {
+        use crate::config::types::{Endpoint, Response};
+
+        let mut config = Config {
+            endpoints: vec![Endpoint {
+                name: "BinaryUpload".to_string(),
+                method: "POST".to_string(),
+                path: "/upload".to_string(),
+                responses: vec![Response {
+                    status: 202,
+                    body: Some(r#"{"accepted":true}"#.to_string()),
+                    default: true,
+                    ..Response::default()
+                }],
+                ..Endpoint::default()
+            }],
+            ..Config::default()
+        };
         config.server.max_request_size = 1024 * 1024;
         let rule_engine = Arc::new(RuleEngine::new(&config.endpoints));
         let app_state = web::Data::new(AppState::new(config, rule_engine));
 
-        let invalid_utf8 = vec![0, 159, 146, 150];
-        let req = test::TestRequest::post().uri("/test").to_http_request();
-        let body = web::Bytes::from(invalid_utf8);
+        let raw_binary = vec![0, 159, 146, 150, 255];
+        let req = test::TestRequest::post().uri("/upload").to_http_request();
+        let body = web::Bytes::from(raw_binary);
 
         let resp = request_handler(req, body, app_state).await;
         let resp = resp.respond_to(&test::TestRequest::default().to_http_request());
 
-        assert_eq!(resp.status(), 400);
+        assert_eq!(resp.status(), 202);
     }
 
     #[actix_web::test]
@@ -274,6 +270,7 @@ mod tests {
                     condition: None,
                     probability: None,
                     default: true,
+                    ..Response::default()
                 }],
             }],
             ..Config::default()
@@ -332,6 +329,7 @@ mod tests {
                     condition: None,
                     probability: None,
                     default: true,
+                    ..Response::default()
                 }],
             }],
             ..Config::default()
@@ -385,6 +383,7 @@ mod tests {
                     condition: Some("request_count > 5".to_string()),
                     probability: None,
                     default: false,
+                    ..Response::default()
                 }],
             }],
             ..Config::default()

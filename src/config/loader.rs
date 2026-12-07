@@ -40,16 +40,29 @@ impl ConfigLoader {
         let mut config: Config = serde_saphyr::from_str(content)
             .with_context(|| "Failed to parse YAML configuration")?;
 
-        Self::resolve_external_schemas(&mut config, base_dir)?;
+        Self::resolve_external_files(&mut config, base_dir)?;
         Self::validate(&config)?;
 
         Ok(config)
     }
 
-    fn resolve_external_schemas(
-        config: &mut Config,
-        base_dir: Option<&Path>,
-    ) -> anyhow::Result<()> {
+    fn resolve_path_relative_to_config(rel_or_abs: &str, base_dir: Option<&Path>) -> PathBuf {
+        let candidate = Path::new(rel_or_abs);
+        if candidate.is_absolute() {
+            candidate.to_path_buf()
+        } else if let Some(dir) = base_dir {
+            let relative_to_config = dir.join(candidate);
+            if relative_to_config.exists() {
+                relative_to_config
+            } else {
+                candidate.to_path_buf()
+            }
+        } else {
+            candidate.to_path_buf()
+        }
+    }
+
+    fn resolve_external_files(config: &mut Config, base_dir: Option<&Path>) -> anyhow::Result<()> {
         for endpoint in &mut config.endpoints {
             if endpoint.schema.is_some() && endpoint.schema_file.is_some() {
                 anyhow::bail!(
@@ -66,20 +79,7 @@ impl ConfigLoader {
                     );
                 }
 
-                let candidate = Path::new(rel_or_abs);
-                let resolved_path: PathBuf = if candidate.is_absolute() {
-                    candidate.to_path_buf()
-                } else if let Some(dir) = base_dir {
-                    let relative_to_config = dir.join(candidate);
-                    if relative_to_config.exists() {
-                        relative_to_config
-                    } else {
-                        candidate.to_path_buf()
-                    }
-                } else {
-                    candidate.to_path_buf()
-                };
-
+                let resolved_path = Self::resolve_path_relative_to_config(rel_or_abs, base_dir);
                 let raw_schema = fs::read_to_string(&resolved_path).with_context(|| {
                     format!(
                         "Failed to read schema_file '{}' for endpoint '{}'",
@@ -98,6 +98,23 @@ impl ConfigLoader {
                     })?;
 
                 endpoint.schema = Some(parsed_schema);
+            }
+
+            for response in &mut endpoint.responses {
+                if response.body.is_some() && response.body_file.is_some() {
+                    anyhow::bail!(
+                        "Endpoint '{}' response cannot specify both 'body' and 'body_file'",
+                        endpoint.name
+                    );
+                }
+
+                if let Some(ref rel_or_abs) = response.body_file {
+                    if rel_or_abs.trim().is_empty() {
+                        anyhow::bail!("Endpoint '{}' has an empty 'body_file' path", endpoint.name);
+                    }
+                    let resolved_path = Self::resolve_path_relative_to_config(rel_or_abs, base_dir);
+                    response.body_file = Some(resolved_path.to_string_lossy().into_owned());
+                }
             }
         }
 
@@ -310,6 +327,27 @@ impl ConfigLoader {
         if let Some(delay) = &response.delay {
             if let Err(e) = delay.parse_duration() {
                 anyhow::bail!("Invalid delay format: {e}");
+            }
+        }
+
+        if response.body.is_some() && response.body_file.is_some() {
+            anyhow::bail!("Response cannot specify both 'body' and 'body_file'");
+        }
+
+        if let Some(ref body_file) = response.body_file {
+            if body_file.trim().is_empty() {
+                anyhow::bail!("Response 'body_file' path cannot be empty");
+            }
+            let raw_bytes = fs::read(body_file)
+                .with_context(|| format!("Failed to read response body_file '{body_file}'"))?;
+            if response.template {
+                let text = std::str::from_utf8(&raw_bytes).with_context(|| {
+                    format!(
+                        "Response body_file '{body_file}' with template: true must be valid UTF-8"
+                    )
+                })?;
+                crate::rules::template::validate_template(text)
+                    .with_context(|| format!("Invalid template in body_file '{body_file}'"))?;
             }
         }
 
@@ -1028,5 +1066,72 @@ endpoints:
           Location: "/orders/{{ unclosed"
 "#;
         assert!(ConfigLoader::parse_str(bad_header).is_err());
+    }
+
+    #[test]
+    fn test_body_file_validation_rules() {
+        let dir = tempfile::tempdir().unwrap();
+        let text_path = dir.path().join("ok.json");
+        std::fs::write(&text_path, r#"{"user":"{{id}}"}"#).unwrap();
+        let bad_tpl_path = dir.path().join("bad_tpl.txt");
+        std::fs::write(&bad_tpl_path, "broken {{ template").unwrap();
+        let bin_path = dir.path().join("payload.bin");
+        std::fs::write(&bin_path, [0x89_u8, 0x50, 0x4E, 0x47, 0xFF, 0x00]).unwrap();
+
+        // Both body and body_file rejected
+        let both = format!(
+            "server:\n  port: 8080\ntelemetry:\n  enabled: false\nendpoints:\n  - name: Both\n    method: GET\n    path: /both\n    responses:\n      - status: 200\n        body: hi\n        body_file: \"{}\"\n",
+            text_path.display()
+        );
+        assert!(ConfigLoader::parse_str(&both).is_err());
+
+        // Missing body_file rejected
+        let missing = "server:\n  port: 8080\ntelemetry:\n  enabled: false\nendpoints:\n  - name: Missing\n    method: GET\n    path: /missing\n    responses:\n      - status: 200\n        body_file: \"does/not/exist.bin\"\n";
+        assert!(ConfigLoader::parse_str(missing).is_err());
+
+        // Binary body_file with template: true rejected (invalid UTF-8)
+        let bin_as_tpl = format!(
+            "server:\n  port: 8080\ntelemetry:\n  enabled: false\nendpoints:\n  - name: BinTpl\n    method: GET\n    path: /bintpl\n    responses:\n      - status: 200\n        template: true\n        body_file: \"{}\"\n",
+            bin_path.display()
+        );
+        assert!(ConfigLoader::parse_str(&bin_as_tpl).is_err());
+
+        // Broken template inside UTF-8 body_file with template: true rejected
+        let broken_tpl = format!(
+            "server:\n  port: 8080\ntelemetry:\n  enabled: false\nendpoints:\n  - name: BrokenTpl\n    method: GET\n    path: /brokentpl\n    responses:\n      - status: 200\n        template: true\n        body_file: \"{}\"\n",
+            bad_tpl_path.display()
+        );
+        assert!(ConfigLoader::parse_str(&broken_tpl).is_err());
+
+        // Relative binary & templated body_file resolved against config dir
+        let cfg_path = dir.path().join("cfg.yaml");
+        std::fs::write(
+            &cfg_path,
+            r#"
+server:
+  port: 8080
+telemetry:
+  enabled: false
+endpoints:
+  - name: BinaryAndText
+    method: GET
+    path: /asset/:id
+    responses:
+      - status: 200
+        body_file: "payload.bin"
+        condition: "id == 'bin'"
+      - status: 200
+        template: true
+        body_file: "ok.json"
+        default: true
+"#,
+        )
+        .unwrap();
+        let cfg = ConfigLoader::from_file(&cfg_path).unwrap();
+        assert!(cfg.endpoints[0].responses[0]
+            .body_file
+            .as_deref()
+            .unwrap()
+            .ends_with("payload.bin"));
     }
 }

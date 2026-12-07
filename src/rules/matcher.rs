@@ -598,6 +598,7 @@ mod tests {
                 condition: None,
                 probability: None,
                 default: true,
+                ..Response::default()
             }],
             schema: None,
             schema_file: None,

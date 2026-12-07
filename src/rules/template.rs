@@ -77,6 +77,24 @@ impl TemplateEngine {
                             )
                         })?;
                     }
+                } else if let Some(ref body_file) = response.body_file {
+                    if response.template {
+                        let text = std::fs::read_to_string(body_file).with_context(|| {
+                            format!(
+                                "Failed to read templated body_file '{}' on endpoint '{}' response #{resp_idx}",
+                                body_file, endpoint.name
+                            )
+                        })?;
+                        if is_dynamic_template(&text) {
+                            let key = body_template_key(&endpoint.name, resp_idx);
+                            env.add_template_owned(key, text).with_context(|| {
+                                format!(
+                                    "Invalid body_file template on endpoint '{}' response #{resp_idx}",
+                                    endpoint.name
+                                )
+                            })?;
+                        }
+                    }
                 }
 
                 for (hdr_name, hdr_val) in &response.headers {
@@ -538,6 +556,7 @@ mod tests {
                 condition: None,
                 probability: None,
                 default: true,
+                ..Response::default()
             }],
         };
 
@@ -697,6 +716,7 @@ mod tests {
                 condition: None,
                 probability: None,
                 default: true,
+                ..Response::default()
             }],
         };
         assert!(TemplateEngine::try_new(std::slice::from_ref(&bad_body_ep)).is_err());

@@ -46,6 +46,8 @@ pub enum RuleError {
 pub struct RuleResponse {
     pub status: u16,
     pub body: Option<String>,
+    #[serde(skip)]
+    pub raw_body: Option<actix_web::web::Bytes>,
     pub headers: HashMap<String, String>,
     pub matched_route: String,
 }
@@ -143,7 +145,7 @@ impl RuleEngine {
         Self::try_new(endpoints).unwrap_or_else(|e| panic!("{e}"))
     }
 
-    /// Executes the rule engine for an incoming request.
+    /// Executes the rule engine for an incoming text request.
     ///
     /// # Errors
     ///
@@ -159,6 +161,36 @@ impl RuleEngine {
         body: Option<&str>,
         client_ip: &str,
     ) -> Result<RuleResponse, RuleError> {
+        self.execute_bytes(
+            method,
+            path,
+            query,
+            headers,
+            body.map_or(&[], str::as_bytes),
+            client_ip,
+        )
+        .await
+    }
+
+    /// Executes the rule engine for an incoming request with arbitrary raw body bytes.
+    ///
+    /// Binary (non-UTF-8) payloads succeed on matched routes unless the matched endpoint enforces
+    /// a JSON Schema, in which case non-JSON payloads fail with [`RuleError::InvalidJsonBody`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RuleError::RouteNotFound`] if no endpoint matches, [`RuleError::InvalidJsonBody`]
+    /// or [`RuleError::SchemaValidationFailed`] when request body schema validation fails, or
+    /// [`RuleError::Execution`] if response execution fails.
+    pub async fn execute_bytes(
+        &self,
+        method: &str,
+        path: &str,
+        query: &str,
+        headers: &HashMap<String, String>,
+        raw_body: &[u8],
+        client_ip: &str,
+    ) -> Result<RuleResponse, RuleError> {
         let endpoint = self
             .matcher
             .find_match_with_context(method, path, headers, query)?;
@@ -166,33 +198,39 @@ impl RuleEngine {
         // Validate body schema if configured (and preserve parsed JSON for condition/template evaluation)
         let mut parsed_body: Option<serde_json::Value> = None;
         if let Some(validator) = self.compiled_schemas.get(&endpoint.name) {
-            if let Some(body_content) = body {
-                let json_body: serde_json::Value =
-                    serde_json::from_str(body_content).map_err(|e| RuleError::InvalidJsonBody {
-                        route: endpoint.path.clone(),
-                        details: e.to_string(),
-                    })?;
-
-                let errors: Vec<String> = validator
-                    .iter_errors(&json_body)
-                    .map(|e| e.to_string())
-                    .collect();
-                if !errors.is_empty() {
-                    return Err(RuleError::SchemaValidationFailed {
-                        endpoint: endpoint.name.clone(),
-                        route: endpoint.path.clone(),
-                        details: errors.join("; "),
-                    });
-                }
-                parsed_body = Some(json_body);
-            } else {
+            if raw_body.is_empty() {
                 return Err(RuleError::SchemaValidationFailed {
                     endpoint: endpoint.name.clone(),
                     route: endpoint.path.clone(),
                     details: "Body is required for schema validation".to_string(),
                 });
             }
+
+            let json_body: serde_json::Value =
+                serde_json::from_slice(raw_body).map_err(|e| RuleError::InvalidJsonBody {
+                    route: endpoint.path.clone(),
+                    details: e.to_string(),
+                })?;
+
+            let errors: Vec<String> = validator
+                .iter_errors(&json_body)
+                .map(|e| e.to_string())
+                .collect();
+            if !errors.is_empty() {
+                return Err(RuleError::SchemaValidationFailed {
+                    endpoint: endpoint.name.clone(),
+                    route: endpoint.path.clone(),
+                    details: errors.join("; "),
+                });
+            }
+            parsed_body = Some(json_body);
         }
+
+        let body_str = if raw_body.is_empty() {
+            None
+        } else {
+            std::str::from_utf8(raw_body).ok().map(str::to_string)
+        };
 
         let path_params = self.matcher.extract_path_params(&endpoint.path, path);
 
@@ -201,7 +239,7 @@ impl RuleEngine {
             path: path.to_string(),
             query: query.to_string(),
             headers: headers.clone(),
-            body: body.map(std::string::ToString::to_string),
+            body: body_str,
             client_ip: client_ip.to_string(),
             path_params,
         };
@@ -254,6 +292,7 @@ mod tests {
                 condition: None,
                 probability: None,
                 default: true,
+                ..Response::default()
             }],
             schema: None,
             schema_file: None,
@@ -299,6 +338,7 @@ mod tests {
                 condition: None,
                 probability: None,
                 default: true,
+                ..Response::default()
             }],
             path_regex: None,
             headers_regex: None,
@@ -345,6 +385,7 @@ mod tests {
                 condition: None,
                 probability: None,
                 default: true,
+                ..Response::default()
             }],
             path_regex: None,
             headers_regex: None,
@@ -399,6 +440,7 @@ mod tests {
                 condition: None,
                 probability: None,
                 default: true,
+                ..Response::default()
             }],
         };
 
@@ -448,6 +490,7 @@ mod tests {
                 condition: None,
                 probability: None,
                 default: true,
+                ..Response::default()
             }],
         };
 
