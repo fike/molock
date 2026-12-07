@@ -6,7 +6,8 @@ use arc_swap::ArcSwap;
 use clap::Parser;
 use molock::config::ConfigLoader;
 use molock::rules::RuleEngine;
-use molock::server::app::run_server_with_swap;
+use molock::server::app::run_server_with_recorder;
+use molock::server::proxy::TrafficRecorder;
 use molock::telemetry::{init_telemetry, shutdown_telemetry};
 use molock::utils::shutdown_signal;
 use std::path::{Path, PathBuf};
@@ -21,6 +22,9 @@ struct Args {
 
     #[arg(long, default_value = "false")]
     hot_reload: bool,
+
+    #[arg(long)]
+    record: Option<PathBuf>,
 }
 
 #[tokio::main]
@@ -42,7 +46,14 @@ async fn run(args: Args) -> anyhow::Result<()> {
         start_hot_reload(&args.config, rule_engine_swap.clone());
     }
 
-    let server = run_server_with_swap(config, rule_engine_swap).await?;
+    let recorder = args
+        .record
+        .as_deref()
+        .map(TrafficRecorder::new)
+        .transpose()?
+        .map(Arc::new);
+
+    let server = run_server_with_recorder(config, rule_engine_swap, recorder).await?;
 
     info!("Molock server is running");
     info!("Press Ctrl+C to shutdown");
@@ -161,6 +172,7 @@ mod tests {
         let args = Args {
             config: config_path,
             hot_reload: false,
+            record: None,
         };
 
         let result = run(args).await;
@@ -177,6 +189,7 @@ mod tests {
         let args = Args {
             config: config_path,
             hot_reload: false,
+            record: None,
         };
 
         // This will at least cover the telemetry init and server creation

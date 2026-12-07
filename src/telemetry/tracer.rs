@@ -386,6 +386,7 @@ where
     S: Service<ServiceRequest, Response = ServiceResponse<B>, Error = actix_web::Error>,
     B: 'static,
 {
+    use opentelemetry::trace::FutureExt as _;
     use opentelemetry::trace::Span as _;
     use opentelemetry::trace::TraceContextExt as _;
     use tracing_opentelemetry::OpenTelemetrySpanExt;
@@ -398,9 +399,13 @@ where
         http.target = %path,
         http.route = %path,
     );
-    let _ = tracing_span.set_parent(cx);
+    let _ = tracing_span.set_parent(cx.clone());
 
-    let response = service.call(req).instrument(tracing_span.clone()).await?;
+    let response = service
+        .call(req)
+        .with_context(cx)
+        .instrument(tracing_span.clone())
+        .await?;
 
     let status = response.status().as_u16();
     otel_direct::set_http_response_status_code(&mut direct_span, status);
@@ -425,6 +430,7 @@ where
     S: Service<ServiceRequest, Response = ServiceResponse<B>, Error = actix_web::Error>,
     B: 'static,
 {
+    use opentelemetry::trace::FutureExt as _;
     use tracing_opentelemetry::OpenTelemetrySpanExt;
 
     let span = tracing::span!(
@@ -435,9 +441,13 @@ where
         http.route = %path,
         span.kind = "server",
     );
-    let _ = span.set_parent(parent_cx);
+    let _ = span.set_parent(parent_cx.clone());
 
-    let response = service.call(req).instrument(span.clone()).await?;
+    let response = service
+        .call(req)
+        .with_context(parent_cx)
+        .instrument(span.clone())
+        .await?;
     let status = response.status().as_u16();
 
     span.record(attributes::http::RESPONSE_STATUS_CODE, status);

@@ -156,9 +156,41 @@ impl ConfigLoader {
             Self::validate_telemetry_config(&config.telemetry)?;
         }
 
+        if let Some(ref proxy) = config.proxy {
+            Self::validate_proxy_config(proxy, "global proxy")?;
+        }
+
         for endpoint in &config.endpoints {
             Self::validate_endpoint(endpoint)?;
         }
+
+        Ok(())
+    }
+
+    fn validate_proxy_config(
+        proxy: &crate::config::types::ProxyConfig,
+        scope: &str,
+    ) -> anyhow::Result<()> {
+        if proxy.target_url.trim().is_empty() {
+            anyhow::bail!("Proxy target_url cannot be empty in {scope}");
+        }
+
+        let url = reqwest::Url::parse(&proxy.target_url).with_context(|| {
+            format!("Invalid proxy target_url '{}' in {scope}", proxy.target_url)
+        })?;
+
+        let scheme = url.scheme();
+        if scheme != "http" && scheme != "https" {
+            anyhow::bail!("Proxy target_url must use http:// or https:// scheme in {scope}");
+        }
+
+        if url.host().is_none() {
+            anyhow::bail!("Proxy target_url must have a host in {scope}");
+        }
+
+        proxy
+            .parse_timeout()
+            .with_context(|| format!("Invalid proxy timeout in {scope}"))?;
 
         Ok(())
     }
@@ -235,7 +267,11 @@ impl ConfigLoader {
             anyhow::bail!("Endpoint path cannot be empty");
         }
 
-        if endpoint.responses.is_empty() {
+        if let Some(ref proxy) = endpoint.proxy {
+            Self::validate_proxy_config(proxy, &format!("endpoint '{}'", endpoint.name))?;
+        }
+
+        if endpoint.responses.is_empty() && endpoint.proxy.is_none() {
             anyhow::bail!("Endpoint must have at least one response");
         }
 
@@ -1133,5 +1169,77 @@ endpoints:
             .as_deref()
             .unwrap()
             .ends_with("payload.bin"));
+    }
+
+    #[test]
+    fn test_proxy_config_validation() {
+        let valid_global = r#"
+server:
+  port: 8080
+telemetry:
+  enabled: false
+proxy:
+  target_url: "https://upstream.example.com/api"
+  mode: missing
+  timeout: "5s"
+  preserve_host: true
+  strip_headers:
+    - "x-internal-secret"
+endpoints:
+  - name: "ProxiedOnly"
+    method: GET
+    path: "/direct"
+    proxy:
+      target_url: "http://127.0.0.1:9000"
+      mode: all
+      redact_headers:
+        - "authorization"
+"#;
+        let parsed = ConfigLoader::parse_str(valid_global).unwrap();
+        let global_proxy = parsed.proxy.as_ref().unwrap();
+        assert_eq!(global_proxy.target_url, "https://upstream.example.com/api");
+        assert_eq!(global_proxy.mode, crate::config::types::ProxyMode::Missing);
+        assert!(global_proxy.preserve_host);
+        assert_eq!(global_proxy.strip_headers, vec!["x-internal-secret"]);
+        assert_eq!(
+            global_proxy.parse_timeout().unwrap(),
+            std::time::Duration::from_secs(5)
+        );
+        let ep_proxy = parsed.endpoints[0].proxy.as_ref().unwrap();
+        assert_eq!(ep_proxy.mode, crate::config::types::ProxyMode::All);
+        assert_eq!(ep_proxy.redact_headers, vec!["authorization"]);
+
+        // Endpoint without proxy and without responses still fails
+        let no_resp_no_proxy = r#"
+server:
+  port: 8080
+telemetry:
+  enabled: false
+endpoints:
+  - name: "Empty"
+    method: GET
+    path: "/empty"
+    responses: []
+"#;
+        let err = ConfigLoader::parse_str(no_resp_no_proxy).unwrap_err();
+        assert!(err
+            .to_string()
+            .contains("Endpoint must have at least one response"));
+
+        // Invalid proxy target_url and invalid timeout values
+        for bad_cfg in [
+            "server:\n  port: 8080\ntelemetry:\n  enabled: false\nproxy:\n  target_url: \"\"\nendpoints: []\n",
+            "server:\n  port: 8080\ntelemetry:\n  enabled: false\nproxy:\n  target_url: \"ftp://example.com\"\nendpoints: []\n",
+            "server:\n  port: 8080\ntelemetry:\n  enabled: false\nproxy:\n  target_url: \"http://\"\nendpoints: []\n",
+            "server:\n  port: 8080\ntelemetry:\n  enabled: false\nproxy:\n  target_url: \"relative/path\"\nendpoints: []\n",
+            "server:\n  port: 8080\ntelemetry:\n  enabled: false\nproxy:\n  target_url: \"http://localhost:9000\"\n  timeout: \"0ms\"\nendpoints: []\n",
+            "server:\n  port: 8080\ntelemetry:\n  enabled: false\nproxy:\n  target_url: \"http://localhost:9000\"\n  timeout: \"0s\"\nendpoints: []\n",
+            "server:\n  port: 8080\ntelemetry:\n  enabled: false\nproxy:\n  target_url: \"http://localhost:9000\"\n  timeout: \"abc\"\nendpoints: []\n",
+        ] {
+            assert!(
+                ConfigLoader::parse_str(bad_cfg).is_err(),
+                "Expected error for bad config: {bad_cfg}"
+            );
+        }
     }
 }

@@ -535,6 +535,7 @@ mod tests {
             path_regex: None,
             headers_regex: None,
             query_regex: None,
+            proxy: None,
             responses: vec![Response {
                 status: 200,
                 delay: None,
@@ -708,6 +709,7 @@ mod tests {
             path_regex: None,
             headers_regex: None,
             query_regex: None,
+            proxy: None,
             responses: vec![Response {
                 status: 200,
                 delay: None,

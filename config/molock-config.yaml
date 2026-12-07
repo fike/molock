@@ -206,3 +206,17 @@ endpoints:
           X-RateLimit-Limit: "5"
           X-RateLimit-Remaining: "{{5 - request_count}}"
           X-RateLimit-Reset: "{{timestamp_plus_60s}}"
+
+# Optional upstream proxy fallback (uncomment to forward unmatched routes or run --record <path>)
+# proxy:
+#   target_url: "https://api.example.com"
+#   mode: missing        # missing | all
+#   timeout: "10s"
+#   preserve_host: false
+#   strip_headers:
+#     - "x-internal-debug"
+#   redact_headers:
+#     - "authorization"
+#     - "cookie"
+#     - "set-cookie"
+#     - "x-api-key"

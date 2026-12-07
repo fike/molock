@@ -127,3 +127,24 @@ You can simulate API rate limits (HTTP 429) using stateful counters.
           Retry-After: "3600"
         body: '{"error": "Rate limit exceeded"}'
 ```
+
+### Upstream Proxy Fallback & Record/Replay
+
+Forward unmatched traffic (`mode: missing`) or all traffic in scope (`mode: all`) to an upstream service while propagating W3C `traceparent` / `tracestate` headers:
+
+```yaml
+proxy:
+  target_url: "https://api.example.com"
+  mode: missing            # missing | all
+  timeout: "10s"
+  preserve_host: false
+  strip_headers:
+    - "x-internal-token"
+  redact_headers:
+    - "authorization"
+    - "cookie"
+    - "set-cookie"
+    - "x-api-key"
+```
+
+Endpoints may also define an endpoint-level `proxy:` block (and omit `responses` when delegating directly). Pass `--record <yaml-file-or-dir>` to capture proxied exchanges into a replayable YAML configuration with redacted sensitive headers and external binary fixtures.

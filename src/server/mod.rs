@@ -5,6 +5,7 @@ pub mod app;
 pub mod handlers;
 pub mod journal;
 pub mod openapi;
+pub mod proxy;
 
 pub use app::run_server;
 pub use handlers::{
