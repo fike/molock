@@ -5,6 +5,8 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  schedule:
+    - cron: '0 3 * * 1'
 
 env:
   CARGO_TERM_COLOR: always
@@ -149,10 +151,60 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Run Trufflehog
-        uses: trufflesecurity/trufflehog@main
+        uses: trufflesecurity/trufflehog@v3.100.1
         with:
           base64-detector: true
           exclude-paths: .trufflehog-exclude.txt
+
+  uirapia:
+    name: Uirapia AppSec (SAST, Secrets, SCA, IaC)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install Uirapia v0.1.0 (SHA-256 verified)
+        env:
+          UIRAPIA_VERSION: v0.1.0
+          UIRAPIA_INSTALLER_REF: 472da15450b396d1a59f08c8748dbc988ed6e892
+        run: |
+          curl -fsSL "https://raw.githubusercontent.com/fike/uirapia/${UIRAPIA_INSTALLER_REF}/install.sh" \
+            | sh -s -- --version "${UIRAPIA_VERSION}" --dir "${RUNNER_TEMP}/bin"
+          echo "${RUNNER_TEMP}/bin" >> "${GITHUB_PATH}"
+
+      - name: Sync live OSV.dev advisories for Cargo.lock
+        run: uirapia advisories sync .
+
+      - name: Run Uirapia multi-engine scan (SAST, Secrets, Reachable SCA, IaC/MCP)
+        id: scan
+        run: |
+          set +e
+          uirapia scan . --format sarif > uirapia.sarif
+          SCAN_EXIT=$?
+          if [ "$SCAN_EXIT" -ne 0 ]; then
+            uirapia scan . --format text
+          fi
+          echo "exit_code=${SCAN_EXIT}" >> "${GITHUB_OUTPUT}"
+          exit 0
+
+      - name: Upload SARIF report to GitHub Code Scanning
+        if: always() && hashFiles('uirapia.sarif') != ''
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: uirapia.sarif
+          category: uirapia
+
+      - name: Enforce Uirapia security gate
+        if: steps.scan.outputs.exit_code != '0'
+        run: |
+          echo "::error::Uirapia security scan failed with exit code ${{ steps.scan.outputs.exit_code }}."
+          exit "${{ steps.scan.outputs.exit_code }}"
 
   slsa-verify:
     name: SLSA Verification

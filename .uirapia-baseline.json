@@ -1,0 +1,28 @@
+{
+  "entries": [
+    {
+      "fingerprint": "0e7d47473ffd591a1a91886b73c4f9971925b34124d620609fe35f4e29aac36c",
+      "rule_id": "UIRAPIA-SCA-001",
+      "status": "not_affected",
+      "justification": "cookie 0.16.2 (CVE-2026-140014 / RUSTSEC-2026-0594): unreachable in Molock (no private/signed cookies enabled); pulled transitively by actix-web 4.21. Tracked in GH#48 and .cargo/audit.toml."
+    },
+    {
+      "fingerprint": "e780adcbdecd0f7a4f6200d216b859ab8cc4f9735c50c9ff74fb3a4148dd4ce8",
+      "rule_id": "UIRAPIA-SCA-001",
+      "status": "under_investigation",
+      "justification": "h2 0.3.27 (RUSTSEC-2026-0258): pulled transitively by actix-http 3.22 with no semver-compatible fix yet. Tracked in GH#48 and .cargo/audit.toml."
+    },
+    {
+      "fingerprint": "8c36536ebca99671334ea9c650a9e99526f8b46daa08cbbd0c0a8fcc9b0bef11",
+      "rule_id": "UIRAPIA-SCA-001",
+      "status": "under_investigation",
+      "justification": "unsafe-libyaml 0.2.11 (RUSTSEC-2024-0449): unmaintained notice pulled transitively by serde_yaml 0.9; migration tracked in GH#56."
+    },
+    {
+      "fingerprint": "a0674cb67e386035acc7ce18e73ec1c1b6e934a3bb16f58fbe6110b33d92b293",
+      "rule_id": "UIRAPIA-SCA-001",
+      "status": "under_investigation",
+      "justification": "chrono 0.4.45 (RUSTSEC-2026-0543): unmaintained notice with no upstream fix version published yet; future migration to jiff/time tracked alongside GH#56."
+    }
+  ]
+}

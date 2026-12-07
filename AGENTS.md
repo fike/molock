@@ -20,6 +20,7 @@ cargo build --release                             # release build (make build)
 cargo test --all-features --lib                   # unit tests only (fast loop)
 make test-coverage                                # coverage with tarpaulin (HTML report)
 make lint-pedantic                                # clippy::pedantic code-smell scan
+make security                                     # Uirapia AppSec scan (SAST, Secrets, Reachable SCA, IaC)
 make dev                                          # run locally with config/molock-config.yaml
 make pre-push                                     # fmt + lint + test-full (needs Docker)
 ```
@@ -92,6 +93,7 @@ Skills live in `.agents/skills/` (symlinked at `.claude/skills`):
 - `code-quality`: Safe refactoring, Rust idioms, `clippy::pedantic` smell scan.
 - `incident-response`: Structured OODA-loop debugging and log signal inspection.
 - `oss-maintainer`: GitHub Issues triage, ADRs (`docs/adr/`), releases, and Beads coordination.
+- `uirapia-scan-guard`, `uirapia-smart-triage`, `uirapia-safe-remediate`, `uirapia-audit-agentic-config`: AppSec pre-commit diff guard, reachable SCA triage, safe remediation, and MCP/skills auditing (backed by `.mcp.json` / `uirapia mcp`).
 
 ## Common Tasks
 

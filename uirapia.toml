@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: Apache-2.0
+# Uirapia AppSec configuration (SAST, Secrets, Reachable SCA, IaC & Agentic Security)
+
+[scan]
+fail_on = "medium"
+max_file_bytes = 4194304
+exclude = ["target", "docs/book/book"]

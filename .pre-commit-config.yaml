@@ -39,3 +39,9 @@ repos:
         language: system
         types: [rust]
         pass_filenames: false
+
+      - id: uirapia-scan
+        name: Uirapia AppSec Diff Scan
+        entry: bash -c 'export PATH="$HOME/.local/bin:$PATH"; if command -v uirapia >/dev/null 2>&1; then uirapia scan --diff HEAD; fi'
+        language: system
+        pass_filenames: false

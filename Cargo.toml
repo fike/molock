@@ -15,8 +15,10 @@ exclude = [
     "/.beads/*",
     "/.cargo/*",
     "/.claude/*",
+    "/.mcp.json",
     "/.pre-commit-config.yaml",
     "/.trufflehog-exclude.txt",
+    "/.uirapia-baseline.json",
     "/benchmarks/*",
     "/deployment/*",
     "/docs/agents/*",
@@ -29,7 +31,8 @@ exclude = [
     "BENCHMARKING.md",
     "CLAUDE.md",
     "GEMINI.md",
-    "ROADMAP.md"
+    "ROADMAP.md",
+    "uirapia.toml"
 ]
 
 [features]
