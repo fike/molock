@@ -692,3 +692,83 @@ async fn test_integration_dedicated_admin_port() {
     handle.stop(true).await;
     let _ = task.await;
 }
+
+#[actix_web::test]
+async fn test_integration_conditional_expressions_evaluation() {
+    let mut config = molock::config::ConfigLoader::from_file("config/molock-config.yaml").unwrap();
+    // Avoid unintended artificial delays or 1-5% random faults while still exercising condition rules
+    for ep in &mut config.endpoints {
+        for resp in &mut ep.responses {
+            resp.delay = None;
+            resp.probability = None;
+        }
+    }
+
+    let rule_engine = Arc::new(RuleEngine::try_new(&config.endpoints).unwrap());
+    let app_state = web::Data::new(AppState::new(config.clone(), rule_engine));
+    let admin_prefix = config.server.admin_prefix.clone();
+
+    let app = test::init_service(App::new().configure(|cfg| {
+        molock::server::app::configure_mock_app(cfg, app_state.clone(), &admin_prefix, 1024 * 1024)
+    }))
+    .await;
+
+    // GET /users/unknown -> condition `id == 'unknown'` matches 404
+    let resp = test::call_service(
+        &app,
+        test::TestRequest::get().uri("/users/unknown").to_request(),
+    )
+    .await;
+    assert_eq!(resp.status(), 404);
+    let body: serde_json::Value = test::read_body_json(resp).await;
+    assert_eq!(body["error"], "User not found");
+
+    // POST /orders with empty order_items -> condition `body.order_items == null or body.order_items.length == 0` -> 400
+    let resp = test::call_service(
+        &app,
+        test::TestRequest::post()
+            .uri("/orders")
+            .insert_header(("Content-Type", "application/json"))
+            .set_payload(r#"{"order_items": []}"#)
+            .to_request(),
+    )
+    .await;
+    assert_eq!(resp.status(), 400);
+    let body: serde_json::Value = test::read_body_json(resp).await;
+    assert_eq!(body["error"], "No items in order");
+
+    // GET /products?page=0 -> 400; ?page=2 -> 200
+    let resp = test::call_service(
+        &app,
+        test::TestRequest::get()
+            .uri("/products?page=0")
+            .to_request(),
+    )
+    .await;
+    assert_eq!(resp.status(), 400);
+    let body: serde_json::Value = test::read_body_json(resp).await;
+    assert_eq!(body["error"], "Invalid page number");
+
+    let resp = test::call_service(
+        &app,
+        test::TestRequest::get()
+            .uri("/products?page=2")
+            .to_request(),
+    )
+    .await;
+    assert_eq!(resp.status(), 200);
+
+    // GET /secure without Authorization -> 401; with valid-token -> 200
+    let resp = test::call_service(&app, test::TestRequest::get().uri("/secure").to_request()).await;
+    assert_eq!(resp.status(), 401);
+
+    let resp = test::call_service(
+        &app,
+        test::TestRequest::get()
+            .uri("/secure")
+            .insert_header(("Authorization", "Bearer valid-token"))
+            .to_request(),
+    )
+    .await;
+    assert_eq!(resp.status(), 200);
+}

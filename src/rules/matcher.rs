@@ -13,6 +13,7 @@ pub struct RuleMatcher {
     endpoints: Vec<Endpoint>,
     routers: HashMap<String, matchit::Router<Vec<usize>>>,
     dynamic_fallback_indices: HashMap<String, Vec<usize>>,
+    uninserted_fallback_indices: HashMap<String, Vec<usize>>,
     custom_regex_indices: HashMap<String, Vec<usize>>,
     path_patterns: HashMap<String, Regex>,
     custom_path_regexes: HashMap<String, Regex>,
@@ -49,6 +50,7 @@ impl RuleMatcher {
         // Pre-compile regexes first and index route groups per HTTP method.
         let mut pattern_groups: HashMap<String, BTreeMap<String, Vec<usize>>> = HashMap::new();
         let mut dynamic_fallback_indices: HashMap<String, Vec<usize>> = HashMap::new();
+        let mut uninserted_fallback_indices: HashMap<String, Vec<usize>> = HashMap::new();
         let mut custom_regex_indices: HashMap<String, Vec<usize>> = HashMap::new();
 
         for (idx, endpoint) in endpoints.iter().enumerate() {
@@ -121,19 +123,25 @@ impl RuleMatcher {
                 if let Some(base_path) = wildcard_base {
                     method_groups.entry(base_path).or_default().push(idx);
                 }
-            } else if !normalized_path.contains(':') && !normalized_path.contains('*') {
-                // Unreachable in practice, kept for completeness
-                dynamic_fallback_indices
-                    .entry(method_upper)
+            } else {
+                uninserted_fallback_indices
+                    .entry(method_upper.clone())
                     .or_default()
                     .push(idx);
+                if !normalized_path.contains(':') && !normalized_path.contains('*') {
+                    // Unreachable in practice, kept for completeness
+                    dynamic_fallback_indices
+                        .entry(method_upper)
+                        .or_default()
+                        .push(idx);
+                }
             }
         }
 
         // Insert candidate groups into per-method matchit radix routers.
         // Order insertion so higher-specificity patterns (fewer dynamic segments) are inserted cleanly;
         // if matchit rejects an ambiguous sibling pattern (e.g. /{p0} vs /{*w} on same prefix),
-        // it remains covered in `dynamic_fallback_indices`.
+        // it remains covered in `uninserted_fallback_indices` and `dynamic_fallback_indices`.
         let mut routers: HashMap<String, matchit::Router<Vec<usize>>> = HashMap::new();
         for (method_upper, groups) in pattern_groups {
             let mut router = matchit::Router::new();
@@ -149,16 +157,24 @@ impl RuleMatcher {
 
             for (pat, indices) in ordered_groups {
                 if router.insert(pat, indices.clone()).is_err() {
-                    let fallback = dynamic_fallback_indices
+                    dynamic_fallback_indices
                         .entry(method_upper.clone())
-                        .or_default();
-                    fallback.extend(indices);
+                        .or_default()
+                        .extend(indices.iter().copied());
+                    uninserted_fallback_indices
+                        .entry(method_upper.clone())
+                        .or_default()
+                        .extend(indices);
                 }
             }
 
             if let Some(fallback) = dynamic_fallback_indices.get_mut(&method_upper) {
                 fallback.sort_unstable();
                 fallback.dedup();
+            }
+            if let Some(uninserted) = uninserted_fallback_indices.get_mut(&method_upper) {
+                uninserted.sort_unstable();
+                uninserted.dedup();
             }
 
             routers.insert(method_upper, router);
@@ -168,6 +184,7 @@ impl RuleMatcher {
             endpoints,
             routers,
             dynamic_fallback_indices,
+            uninserted_fallback_indices,
             custom_regex_indices,
             path_patterns,
             custom_path_regexes,
@@ -338,24 +355,25 @@ impl RuleMatcher {
             (None, None) => None,
         };
 
-        // Check if an earlier (higher-precedence) dynamic fallback route outranks or recovers a miss
-        let fallback_match = self
-            .dynamic_fallback_indices
-            .get(&method_upper)
-            .and_then(|indices| {
-                indices.iter().copied().find(|&idx| {
-                    if let Some(best) = best_indexed {
-                        if idx >= best {
-                            return false;
-                        }
-                    }
+        let fallback_source = if radix_match.is_some() {
+            &self.uninserted_fallback_indices
+        } else {
+            &self.dynamic_fallback_indices
+        };
+
+        let earlier_fallback = fallback_source.get(&method_upper).and_then(|indices| {
+            indices
+                .iter()
+                .copied()
+                .take_while(|&idx| best_indexed.is_none_or(|best| idx < best))
+                .find(|&idx| {
                     let ep = &self.endpoints[idx];
                     self.matches_path(&ep.path, &normalized_request_path)
                         && self.matches_constraints(ep, headers, query)
                 })
-            });
+        });
 
-        if let Some(winner) = fallback_match.or(best_indexed) {
+        if let Some(winner) = earlier_fallback.or(best_indexed) {
             return Ok(&self.endpoints[winner]);
         }
 

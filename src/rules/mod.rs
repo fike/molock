@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Molock Team
 // SPDX-License-Identifier: Apache-2.0
 
+pub mod condition;
 pub mod executor;
 pub mod matcher;
 pub mod state;
@@ -86,7 +87,7 @@ impl RuleEngine {
         state_manager: Arc<StateManager>,
     ) -> anyhow::Result<Self> {
         let matcher = RuleMatcher::try_new(endpoints.to_owned())?;
-        let executor_engine = ResponseExecutor::new(state_manager);
+        let executor_engine = ResponseExecutor::try_new(endpoints, state_manager)?;
         let mut compiled_schemas = HashMap::new();
 
         for endpoint in endpoints {
@@ -161,7 +162,8 @@ impl RuleEngine {
             .matcher
             .find_match_with_context(method, path, headers, query)?;
 
-        // Validate body schema if configured
+        // Validate body schema if configured (and preserve parsed JSON for condition/template evaluation)
+        let mut parsed_body: Option<serde_json::Value> = None;
         if let Some(validator) = self.compiled_schemas.get(&endpoint.name) {
             if let Some(body_content) = body {
                 let json_body: serde_json::Value =
@@ -181,6 +183,7 @@ impl RuleEngine {
                         details: errors.join("; "),
                     });
                 }
+                parsed_body = Some(json_body);
             } else {
                 return Err(RuleError::SchemaValidationFailed {
                     endpoint: endpoint.name.clone(),
@@ -203,7 +206,7 @@ impl RuleEngine {
         };
 
         self.executor
-            .execute(endpoint, &context)
+            .execute_with_parsed_body(endpoint, &context, parsed_body.as_ref())
             .await
             .map_err(|source| RuleError::Execution {
                 route: endpoint.path.clone(),

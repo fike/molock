@@ -265,6 +265,16 @@ impl ConfigLoader {
 
         for response in &endpoint.responses {
             Self::validate_response(response)?;
+            if let Some(ref condition) = response.condition {
+                crate::rules::condition::CompiledCondition::compile(condition).with_context(
+                    || {
+                        format!(
+                            "Invalid condition '{}' on endpoint '{}'",
+                            condition, endpoint.name
+                        )
+                    },
+                )?;
+            }
         }
 
         Ok(())
@@ -939,5 +949,37 @@ endpoints:
         let config = ConfigLoader::parse_str(config_str).unwrap();
         assert_eq!(config.server.admin_prefix, "/_internal");
         assert_eq!(config.server.admin_port, Some(9091));
+    }
+
+    #[test]
+    fn test_invalid_response_condition_rejected() {
+        for bad_cond in ["request_count ?? 3", "id == 'unclosed", "path matches '['"] {
+            let config_str = format!(
+                r#"
+server:
+  port: 8080
+telemetry:
+  enabled: false
+endpoints:
+  - name: "Bad Condition"
+    method: GET
+    path: "/bad"
+    responses:
+      - status: 200
+        condition: "{bad_cond}"
+"#
+            );
+            let err = ConfigLoader::parse_str(&config_str).unwrap_err();
+            assert!(
+                err.to_string().contains("condition") || err.to_string().contains("Bad Condition"),
+                "Unexpected error for '{bad_cond}': {err}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_load_repo_default_config_valid() {
+        let config = ConfigLoader::from_file("config/molock-config.yaml").unwrap();
+        assert!(!config.endpoints.is_empty());
     }
 }
