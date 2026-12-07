@@ -772,3 +772,98 @@ async fn test_integration_conditional_expressions_evaluation() {
     .await;
     assert_eq!(resp.status(), 200);
 }
+
+#[actix_web::test]
+async fn test_integration_template_rendering_body_and_headers() {
+    let mut config = molock::config::ConfigLoader::from_file("config/molock-config.yaml").unwrap();
+    for ep in &mut config.endpoints {
+        for resp in &mut ep.responses {
+            resp.delay = None;
+            resp.probability = None;
+        }
+    }
+
+    let rule_engine = Arc::new(RuleEngine::try_new(&config.endpoints).unwrap());
+    let app_state = web::Data::new(AppState::new(config.clone(), rule_engine));
+    let admin_prefix = config.server.admin_prefix.clone();
+
+    let app = test::init_service(App::new().configure(|cfg| {
+        molock::server::app::configure_mock_app(cfg, app_state.clone(), &admin_prefix, 1024 * 1024)
+    }))
+    .await;
+
+    // 1. POST /webhooks/stripe renders path param and nested JSON body field
+    let resp = test::call_service(
+        &app,
+        test::TestRequest::post()
+            .uri("/webhooks/stripe")
+            .insert_header(("Content-Type", "application/json"))
+            .set_payload(r#"{"event": "charge.succeeded"}"#)
+            .to_request(),
+    )
+    .await;
+    assert_eq!(resp.status(), 200);
+    let body: serde_json::Value = test::read_body_json(resp).await;
+    assert_eq!(body["received"], true);
+    assert_eq!(body["provider"], "stripe");
+    assert_eq!(body["event"], "charge.succeeded");
+
+    // 2. POST /echo renders raw {{request_body}}
+    let echo_payload = r#"{"msg":"hello-molock","n":42}"#;
+    let resp = test::call_service(
+        &app,
+        test::TestRequest::post()
+            .uri("/echo")
+            .insert_header(("Content-Type", "application/json"))
+            .set_payload(echo_payload)
+            .to_request(),
+    )
+    .await;
+    assert_eq!(resp.status(), 200);
+    assert_eq!(test::read_body(resp).await, web::Bytes::from(echo_payload));
+
+    // 3. POST /orders renders header Location: /orders/{{uuid}}
+    let resp = test::call_service(
+        &app,
+        test::TestRequest::post()
+            .uri("/orders")
+            .insert_header(("Content-Type", "application/json"))
+            .set_payload(r#"{"order_items":[{"sku":"A1"}]}"#)
+            .to_request(),
+    )
+    .await;
+    assert_eq!(resp.status(), 201);
+    let location = resp
+        .headers()
+        .get("Location")
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .to_string();
+    let uuid_part = location.strip_prefix("/orders/").unwrap();
+    assert!(uuid::Uuid::parse_str(uuid_part).is_ok());
+
+    // 4. GET /rate-limited renders header arithmetic & timestamp_plus_60s
+    let resp1 = test::call_service(
+        &app,
+        test::TestRequest::get().uri("/rate-limited").to_request(),
+    )
+    .await;
+    assert_eq!(resp1.status(), 200);
+    assert_eq!(resp1.headers().get("X-RateLimit-Remaining").unwrap(), "4");
+    let reset = resp1
+        .headers()
+        .get("X-RateLimit-Reset")
+        .unwrap()
+        .to_str()
+        .unwrap();
+    assert!(chrono::DateTime::parse_from_rfc3339(reset).is_ok());
+
+    let resp2 = test::call_service(
+        &app,
+        test::TestRequest::get().uri("/rate-limited").to_request(),
+    )
+    .await;
+    assert_eq!(resp2.status(), 200);
+    assert_eq!(resp2.headers().get("X-RateLimit-Remaining").unwrap(), "3");
+}
