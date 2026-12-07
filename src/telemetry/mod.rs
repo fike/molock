@@ -155,11 +155,12 @@ pub async fn init_telemetry(config: &TelemetryConfig) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Flushes and shuts down all telemetry providers (traces, logs, and metrics).
 pub fn shutdown_telemetry() {
     info!("Shutting down telemetry");
 
-    #[cfg(feature = "otel")]
-    {}
+    tracer::shutdown_tracing();
+    metrics::shutdown_metrics();
 }
 
 #[cfg(test)]

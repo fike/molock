@@ -58,36 +58,39 @@ pub async fn request_handler(
     );
 
     let method = req.method().to_string();
-    let path = req.uri().path().to_string();
     let result = process_request(req, body, data, &request_id)
-        .instrument(span)
+        .instrument(span.clone())
         .await;
 
     match result {
-        Ok(response) => {
+        Ok((response, route_label)) => {
             let latency = start_time.elapsed().as_secs_f64() * 1000.0;
             let status = response.status().as_u16();
 
-            record_request(&method, &path, status);
-            record_latency(&method, &path, latency);
+            span.record("http.route", route_label.as_str());
+            record_request(&method, &route_label, status);
+            record_latency(&method, &route_label, latency);
 
             info!(
                 request_id = %request_id,
+                route = %route_label,
                 status = status,
                 latency_ms = latency,
                 "Request completed"
             );
             response
         }
-        Err(e) => {
+        Err((e, route_label)) => {
             let latency = start_time.elapsed().as_secs_f64() * 1000.0;
 
-            record_request(&method, &path, 500);
-            record_latency(&method, &path, latency);
-            record_error(&method, &path, "internal_error");
+            span.record("http.route", route_label.as_str());
+            record_request(&method, &route_label, 500);
+            record_latency(&method, &route_label, latency);
+            record_error(&method, &route_label, "internal_error");
 
             tracing::error!(
                 request_id = %request_id,
+                route = %route_label,
                 error = %e,
                 latency_ms = latency,
                 "Request processing failed"
@@ -102,16 +105,15 @@ pub async fn request_handler(
 
 /// Processes an incoming HTTP request and executes matching rules.
 ///
-/// # Errors
-///
-/// Returns an error if the rule execution fails.
+/// Returns `(HttpResponse, route_label)` on completion, or `(anyhow::Error, route_label)` on
+/// internal execution failures so telemetry uses bounded route labels instead of raw URIs.
 #[allow(clippy::future_not_send)]
 async fn process_request(
     req: HttpRequest,
     body: web::Bytes,
     data: web::Data<AppState>,
     request_id: &str,
-) -> anyhow::Result<HttpResponse> {
+) -> Result<(HttpResponse, String), (anyhow::Error, String)> {
     let method = req.method().to_string();
     let path = req.uri().path().to_string();
     let query = req.uri().query().unwrap_or("").to_string();
@@ -127,10 +129,11 @@ async fn process_request(
         match String::from_utf8(body.to_vec()) {
             Ok(s) => Some(s),
             Err(_) => {
-                return Ok(HttpResponse::BadRequest().json(serde_json::json!({
+                let resp = HttpResponse::BadRequest().json(serde_json::json!({
                     "error": "Body must be valid UTF-8",
                     "request_id": request_id
-                })));
+                }));
+                return Ok((resp, "invalid_body".to_string()));
             }
         }
     };
@@ -155,42 +158,53 @@ async fn process_request(
     {
         Ok(resp) => resp,
         Err(RuleError::RouteNotFound { method: m, path: p }) => {
-            return Ok(HttpResponse::NotFound().json(serde_json::json!({
+            let resp = HttpResponse::NotFound().json(serde_json::json!({
                 "error": "Route not found",
                 "method": m,
                 "path": p,
                 "request_id": request_id
-            })));
+            }));
+            return Ok((resp, "unmatched".to_string()));
         }
-        Err(RuleError::InvalidJsonBody(details)) => {
-            return Ok(HttpResponse::BadRequest().json(serde_json::json!({
+        Err(RuleError::InvalidJsonBody { route, details }) => {
+            let resp = HttpResponse::BadRequest().json(serde_json::json!({
                 "error": "Invalid JSON body",
                 "details": details,
                 "request_id": request_id
-            })));
+            }));
+            return Ok((resp, route));
         }
-        Err(RuleError::SchemaValidationFailed { endpoint, details }) => {
-            return Ok(HttpResponse::BadRequest().json(serde_json::json!({
+        Err(RuleError::SchemaValidationFailed {
+            endpoint,
+            route,
+            details,
+        }) => {
+            let resp = HttpResponse::BadRequest().json(serde_json::json!({
                 "error": "Schema validation failed",
                 "endpoint": endpoint,
                 "details": details,
                 "request_id": request_id
-            })));
+            }));
+            return Ok((resp, route));
         }
-        Err(RuleError::Execution(err)) => return Err(err),
+        Err(RuleError::Execution { route, source }) => return Err((source, route)),
     };
 
-    let mut builder = HttpResponse::build(actix_web::http::StatusCode::from_u16(response.status)?);
+    let status_code = actix_web::http::StatusCode::from_u16(response.status)
+        .map_err(|e| (anyhow::Error::from(e), response.matched_route.clone()))?;
+    let mut builder = HttpResponse::build(status_code);
 
     for (k, v) in response.headers {
         builder.insert_header((k, v));
     }
 
-    if let Some(body) = response.body {
-        Ok(builder.body(body))
+    let http_resp = if let Some(body) = response.body {
+        builder.body(body)
     } else {
-        Ok(builder.finish())
-    }
+        builder.finish()
+    };
+
+    Ok((http_resp, response.matched_route))
 }
 
 #[cfg(test)]

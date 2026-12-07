@@ -2,10 +2,53 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use crate::config::TelemetryConfig;
+#[cfg(feature = "otel")]
 use crate::telemetry::attributes;
+#[cfg(feature = "otel")]
+use arc_swap::ArcSwap;
+#[cfg(feature = "otel")]
 use opentelemetry::KeyValue;
+#[cfg(feature = "otel")]
 use opentelemetry_otlp::WithExportConfig;
-use tracing::{error, info, warn};
+#[cfg(feature = "otel")]
+use std::sync::{Arc, Mutex, OnceLock};
+#[cfg(feature = "otel")]
+use tracing::warn;
+use tracing::{error, info};
+
+#[cfg(feature = "otel")]
+struct MetricsInstruments {
+    request_count: opentelemetry::metrics::Counter<u64>,
+    request_duration: opentelemetry::metrics::Histogram<f64>,
+    request_errors: opentelemetry::metrics::Counter<u64>,
+}
+
+#[cfg(feature = "otel")]
+static METRICS_INSTRUMENTS: OnceLock<ArcSwap<MetricsInstruments>> = OnceLock::new();
+
+#[cfg(feature = "otel")]
+static METER_PROVIDER: OnceLock<Mutex<Option<opentelemetry_sdk::metrics::SdkMeterProvider>>> =
+    OnceLock::new();
+
+#[cfg(feature = "otel")]
+fn build_instruments() -> MetricsInstruments {
+    let meter = opentelemetry::global::meter("molock");
+    MetricsInstruments {
+        request_count: meter.u64_counter("http.server.request.count").build(),
+        request_duration: meter
+            .f64_histogram("http.server.request.duration")
+            .with_unit("ms")
+            .build(),
+        request_errors: meter.u64_counter("http.server.request.errors").build(),
+    }
+}
+
+#[cfg(feature = "otel")]
+fn get_instruments() -> arc_swap::Guard<Arc<MetricsInstruments>> {
+    METRICS_INSTRUMENTS
+        .get_or_init(|| ArcSwap::from_pointee(build_instruments()))
+        .load()
+}
 
 /// Initializes OpenTelemetry metrics.
 ///
@@ -58,7 +101,7 @@ pub fn init_metrics(config: &TelemetryConfig) -> anyhow::Result<()> {
     let resource = opentelemetry_sdk::Resource::builder()
         .with_attributes(vec![
             KeyValue::new("service.name", config.service_name.clone()),
-            KeyValue::new("service.version", "0.1.0"),
+            KeyValue::new("service.version", config.service_version.clone()),
         ])
         .build();
 
@@ -67,7 +110,14 @@ pub fn init_metrics(config: &TelemetryConfig) -> anyhow::Result<()> {
         .with_resource(resource)
         .build();
 
-    opentelemetry::global::set_meter_provider(meter_provider);
+    opentelemetry::global::set_meter_provider(meter_provider.clone());
+    if let Ok(mut guard) = METER_PROVIDER.get_or_init(|| Mutex::new(None)).lock() {
+        if let Some(prev) = guard.replace(meter_provider) {
+            let _ = prev.shutdown();
+        }
+    }
+    let swap = METRICS_INSTRUMENTS.get_or_init(|| ArcSwap::from_pointee(build_instruments()));
+    swap.store(Arc::new(build_instruments()));
 
     #[cfg(debug_assertions)]
     {
@@ -75,6 +125,27 @@ pub fn init_metrics(config: &TelemetryConfig) -> anyhow::Result<()> {
     }
     Ok(())
 }
+
+/// Flushes and shuts down the global OpenTelemetry meter provider.
+#[cfg(feature = "otel")]
+pub fn shutdown_metrics() {
+    if let Some(lock) = METER_PROVIDER.get() {
+        if let Ok(mut guard) = lock.lock() {
+            if let Some(provider) = guard.take() {
+                if let Err(e) = provider.force_flush() {
+                    error!("Failed to flush OpenTelemetry metrics: {e}");
+                }
+                if let Err(e) = provider.shutdown() {
+                    error!("Failed to shutdown OpenTelemetry metrics: {e}");
+                }
+            }
+        }
+    }
+}
+
+/// Flushes and shuts down metrics when OpenTelemetry is disabled.
+#[cfg(not(feature = "otel"))]
+pub fn shutdown_metrics() {}
 
 /// Initializes metrics when OpenTelemetry is disabled.
 ///
@@ -95,46 +166,52 @@ pub fn init_metrics(config: &TelemetryConfig) -> anyhow::Result<()> {
     Ok(())
 }
 
-pub fn record_request(method: &str, path: &str, status: u16) {
-    let meter = opentelemetry::global::meter("molock");
-    let counter = meter.u64_counter("http.server.request.count").build();
-
-    let attributes = vec![
+/// Records an HTTP request count metric using the cached counter instrument.
+#[cfg(feature = "otel")]
+pub fn record_request(method: &str, route: &str, status: u16) {
+    let instruments = get_instruments();
+    let attrs = [
         attributes::kv::http_method(method),
-        attributes::kv::http_route(path),
+        attributes::kv::http_route(route),
         attributes::kv::http_response_status_code(status),
     ];
-
-    counter.add(1, &attributes);
+    instruments.request_count.add(1, &attrs);
 }
 
-pub fn record_latency(method: &str, path: &str, latency_ms: f64) {
-    let meter = opentelemetry::global::meter("molock");
-    let histogram = meter
-        .f64_histogram("http.server.request.duration")
-        .with_unit("ms")
-        .build();
+/// Records an HTTP request count metric (no-op when OpenTelemetry is disabled).
+#[cfg(not(feature = "otel"))]
+pub fn record_request(_method: &str, _route: &str, _status: u16) {}
 
-    let attributes = vec![
+/// Records an HTTP request latency histogram observation using the cached instrument.
+#[cfg(feature = "otel")]
+pub fn record_latency(method: &str, route: &str, latency_ms: f64) {
+    let instruments = get_instruments();
+    let attrs = [
         attributes::kv::http_method(method),
-        attributes::kv::http_route(path),
+        attributes::kv::http_route(route),
     ];
-
-    histogram.record(latency_ms, &attributes);
+    instruments.request_duration.record(latency_ms, &attrs);
 }
 
-pub fn record_error(method: &str, path: &str, error_type: &str) {
-    let meter = opentelemetry::global::meter("molock");
-    let counter = meter.u64_counter("http.server.request.errors").build();
+/// Records an HTTP request latency observation (no-op when OpenTelemetry is disabled).
+#[cfg(not(feature = "otel"))]
+pub fn record_latency(_method: &str, _route: &str, _latency_ms: f64) {}
 
-    let attributes = vec![
+/// Records an HTTP error count metric using the cached counter instrument.
+#[cfg(feature = "otel")]
+pub fn record_error(method: &str, route: &str, error_type: &str) {
+    let instruments = get_instruments();
+    let attrs = [
         attributes::kv::http_method(method),
-        attributes::kv::http_route(path),
+        attributes::kv::http_route(route),
         attributes::kv::error_type(error_type),
     ];
-
-    counter.add(1, &attributes);
+    instruments.request_errors.add(1, &attrs);
 }
+
+/// Records an HTTP error count metric (no-op when OpenTelemetry is disabled).
+#[cfg(not(feature = "otel"))]
+pub fn record_error(_method: &str, _route: &str, _error_type: &str) {}
 
 #[cfg(test)]
 mod tests {

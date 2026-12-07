@@ -22,14 +22,22 @@ pub enum RuleError {
     #[error("No matching endpoint found for {method} {path}")]
     RouteNotFound { method: String, path: String },
     /// Request payload was not valid JSON when schema validation was required.
-    #[error("Invalid JSON body: {0}")]
-    InvalidJsonBody(String),
+    #[error("Invalid JSON body: {details}")]
+    InvalidJsonBody { route: String, details: String },
     /// Request payload violated the endpoint's JSON Schema.
     #[error("Body validation failed for endpoint '{endpoint}': {details}")]
-    SchemaValidationFailed { endpoint: String, details: String },
+    SchemaValidationFailed {
+        endpoint: String,
+        route: String,
+        details: String,
+    },
     /// Unexpected internal rule execution failure.
-    #[error("Rule execution failed: {0}")]
-    Execution(#[from] anyhow::Error),
+    #[error("Rule execution failed: {source}")]
+    Execution {
+        route: String,
+        #[source]
+        source: anyhow::Error,
+    },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -37,6 +45,7 @@ pub struct RuleResponse {
     pub status: u16,
     pub body: Option<String>,
     pub headers: HashMap<String, String>,
+    pub matched_route: String,
 }
 
 #[derive(Debug, Clone)]
@@ -155,8 +164,11 @@ impl RuleEngine {
         // Validate body schema if configured
         if let Some(validator) = self.compiled_schemas.get(&endpoint.name) {
             if let Some(body_content) = body {
-                let json_body: serde_json::Value = serde_json::from_str(body_content)
-                    .map_err(|e| RuleError::InvalidJsonBody(e.to_string()))?;
+                let json_body: serde_json::Value =
+                    serde_json::from_str(body_content).map_err(|e| RuleError::InvalidJsonBody {
+                        route: endpoint.path.clone(),
+                        details: e.to_string(),
+                    })?;
 
                 let errors: Vec<String> = validator
                     .iter_errors(&json_body)
@@ -165,12 +177,14 @@ impl RuleEngine {
                 if !errors.is_empty() {
                     return Err(RuleError::SchemaValidationFailed {
                         endpoint: endpoint.name.clone(),
+                        route: endpoint.path.clone(),
                         details: errors.join("; "),
                     });
                 }
             } else {
                 return Err(RuleError::SchemaValidationFailed {
                     endpoint: endpoint.name.clone(),
+                    route: endpoint.path.clone(),
                     details: "Body is required for schema validation".to_string(),
                 });
             }
@@ -191,7 +205,10 @@ impl RuleEngine {
         self.executor
             .execute(endpoint, &context)
             .await
-            .map_err(RuleError::Execution)
+            .map_err(|source| RuleError::Execution {
+                route: endpoint.path.clone(),
+                source,
+            })
     }
 }
 
@@ -404,5 +421,37 @@ mod tests {
             .execute("POST", "/api", "v=2", &headers, None, "127.0.0.1")
             .await;
         assert!(result.is_err());
+    }
+
+    #[tokio::test]
+    async fn test_execute_returns_matched_route_template() {
+        let endpoint = Endpoint {
+            name: "UserById".to_string(),
+            method: "GET".to_string(),
+            path: "/users/:id".to_string(),
+            stateful: false,
+            state_key: None,
+            schema: None,
+            schema_file: None,
+            path_regex: None,
+            headers_regex: None,
+            query_regex: None,
+            responses: vec![Response {
+                status: 200,
+                delay: None,
+                body: Some("OK".to_string()),
+                headers: HashMap::new(),
+                condition: None,
+                probability: None,
+                default: true,
+            }],
+        };
+
+        let engine = RuleEngine::new(&[endpoint]);
+        let resp = engine
+            .execute("GET", "/users/123", "", &HashMap::new(), None, "127.0.0.1")
+            .await
+            .unwrap();
+        assert_eq!(resp.matched_route, "/users/:id");
     }
 }

@@ -95,7 +95,7 @@ fn default_log_format() -> String {
 }
 
 fn default_service_version() -> String {
-    "0.1.0".to_string()
+    env!("CARGO_PKG_VERSION").to_string()
 }
 
 const fn default_timeout_seconds() -> u64 {
@@ -290,6 +290,12 @@ mod tests {
         assert_eq!(config.server.workers, 4);
         assert!(config.telemetry.enabled);
         assert_eq!(config.telemetry.log_level, "info");
+    }
+
+    #[test]
+    fn test_default_telemetry_service_version_matches_pkg() {
+        let config = TelemetryConfig::default();
+        assert_eq!(config.service_version, env!("CARGO_PKG_VERSION"));
     }
 
     #[test]
