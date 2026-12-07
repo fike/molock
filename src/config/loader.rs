@@ -3,7 +3,6 @@
 
 use crate::config::types::Config;
 use anyhow::Context;
-use serde_yaml;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -38,8 +37,8 @@ impl ConfigLoader {
     }
 
     fn parse_with_base_dir(content: &str, base_dir: Option<&Path>) -> anyhow::Result<Config> {
-        let mut config: Config =
-            serde_yaml::from_str(content).with_context(|| "Failed to parse YAML configuration")?;
+        let mut config: Config = serde_saphyr::from_str(content)
+            .with_context(|| "Failed to parse YAML configuration")?;
 
         Self::resolve_external_schemas(&mut config, base_dir)?;
         Self::validate(&config)?;
