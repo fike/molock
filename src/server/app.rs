@@ -201,6 +201,7 @@ mod tests {
                     condition: None,
                     probability: None,
                     default: false,
+                    ..Response::default()
                 }],
                 schema: None,
                 schema_file: None,

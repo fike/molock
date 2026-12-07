@@ -23,6 +23,7 @@ async fn test_integration_path_specificity() {
                     condition: None,
                     probability: None,
                     default: true,
+                    ..Response::default()
                 }],
                 schema: None,
                 schema_file: None,
@@ -44,6 +45,7 @@ async fn test_integration_path_specificity() {
                     condition: None,
                     probability: None,
                     default: true,
+                    ..Response::default()
                 }],
                 schema: None,
                 schema_file: None,
@@ -100,6 +102,7 @@ async fn test_integration_wildcard_fallback() {
                     condition: None,
                     probability: None,
                     default: true,
+                    ..Response::default()
                 }],
                 schema: None,
                 schema_file: None,
@@ -121,6 +124,7 @@ async fn test_integration_wildcard_fallback() {
                     condition: None,
                     probability: None,
                     default: true,
+                    ..Response::default()
                 }],
                 schema: None,
                 schema_file: None,
@@ -157,7 +161,40 @@ async fn test_integration_wildcard_fallback() {
 
 #[actix_web::test]
 async fn test_integration_invalid_utf8_body() {
-    let config = Config::default();
+    let config = Config {
+        endpoints: vec![
+            Endpoint {
+                name: "BinaryUpload".to_string(),
+                method: "POST".to_string(),
+                path: "/upload".to_string(),
+                responses: vec![Response {
+                    status: 200,
+                    body: Some(r#"{"uploaded":true}"#.to_string()),
+                    default: true,
+                    ..Response::default()
+                }],
+                ..Endpoint::default()
+            },
+            Endpoint {
+                name: "StrictJson".to_string(),
+                method: "POST".to_string(),
+                path: "/strict-json".to_string(),
+                schema: Some(serde_json::json!({
+                    "type": "object",
+                    "properties": { "id": { "type": "integer" } },
+                    "required": ["id"]
+                })),
+                responses: vec![Response {
+                    status: 201,
+                    body: Some(r#"{"ok":true}"#.to_string()),
+                    default: true,
+                    ..Response::default()
+                }],
+                ..Endpoint::default()
+            },
+        ],
+        ..Config::default()
+    };
     let rule_engine = Arc::new(RuleEngine::new(&config.endpoints));
     let app_state = web::Data::new(AppState::new(config, rule_engine));
 
@@ -168,12 +205,27 @@ async fn test_integration_invalid_utf8_body() {
     )
     .await;
 
-    // Send invalid UTF-8 body
+    // 1. Unmatched binary request returns 404 (not 400 UTF-8 error)
     let req = test::TestRequest::post()
         .uri("/any")
         .set_payload(vec![0, 159, 146, 150])
         .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 404);
 
+    // 2. Matched binary POST /upload succeeds
+    let req = test::TestRequest::post()
+        .uri("/upload")
+        .set_payload(vec![0, 159, 146, 150, 255])
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+
+    // 3. Schema-validated endpoint still rejects non-JSON binary payload with 400
+    let req = test::TestRequest::post()
+        .uri("/strict-json")
+        .set_payload(vec![0, 159, 146, 150])
+        .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 400);
 }
@@ -227,6 +279,7 @@ async fn test_integration_invalid_json_body_returns_400() {
                 condition: None,
                 probability: None,
                 default: true,
+                ..Response::default()
             }],
         }],
         ..Config::default()
@@ -279,6 +332,7 @@ async fn test_integration_schema_validation_failure_returns_400() {
                 condition: None,
                 probability: None,
                 default: true,
+                ..Response::default()
             }],
         }],
         ..Config::default()
@@ -333,6 +387,7 @@ async fn test_integration_missing_body_for_schema_returns_400() {
                 condition: None,
                 probability: None,
                 default: true,
+                ..Response::default()
             }],
         }],
         ..Config::default()
@@ -565,6 +620,7 @@ async fn test_integration_user_health_and_metrics_not_shadowed() {
                     condition: None,
                     probability: None,
                     default: true,
+                    ..Response::default()
                 }],
             },
             Endpoint {
@@ -586,6 +642,7 @@ async fn test_integration_user_health_and_metrics_not_shadowed() {
                     condition: None,
                     probability: None,
                     default: true,
+                    ..Response::default()
                 }],
             },
         ],
@@ -866,4 +923,106 @@ async fn test_integration_template_rendering_body_and_headers() {
     .await;
     assert_eq!(resp2.status(), 200);
     assert_eq!(resp2.headers().get("X-RateLimit-Remaining").unwrap(), "3");
+}
+
+#[actix_web::test]
+async fn test_integration_body_file_static_templated_and_binary() {
+    let dir = tempfile::tempdir().unwrap();
+    let static_path = dir.path().join("static.json");
+    let tpl_path = dir.path().join("greet.json");
+    let bin_path = dir.path().join("image.png");
+
+    let binary_bytes: Vec<u8> = vec![
+        0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0xFF, 0xFE,
+    ];
+    std::fs::write(&static_path, r#"{"mode":"static","ok":true}"#).unwrap();
+    std::fs::write(
+        &tpl_path,
+        r#"{"id":"{{id}}","client":"{{headers.x_client}}"}"#,
+    )
+    .unwrap();
+    std::fs::write(&bin_path, &binary_bytes).unwrap();
+
+    let cfg_path = dir.path().join("molock.yaml");
+    std::fs::write(
+        &cfg_path,
+        r#"
+server:
+  port: 8080
+telemetry:
+  enabled: false
+endpoints:
+  - name: "StaticFile"
+    method: GET
+    path: "/files/static"
+    responses:
+      - status: 200
+        body_file: "static.json"
+        headers:
+          Content-Type: "application/json"
+  - name: "TemplatedFile"
+    method: GET
+    path: "/files/greet/:id"
+    responses:
+      - status: 200
+        template: true
+        body_file: "greet.json"
+        headers:
+          Content-Type: "application/json"
+  - name: "BinaryFile"
+    method: GET
+    path: "/files/image.png"
+    responses:
+      - status: 200
+        body_file: "image.png"
+        headers:
+          Content-Type: "application/octet-stream"
+"#,
+    )
+    .unwrap();
+
+    let config = molock::config::ConfigLoader::from_file(&cfg_path).unwrap();
+    let rule_engine = Arc::new(RuleEngine::try_new(&config.endpoints).unwrap());
+    let app_state = web::Data::new(AppState::new(config.clone(), rule_engine));
+    let admin_prefix = config.server.admin_prefix.clone();
+
+    let app = test::init_service(App::new().configure(|cfg| {
+        molock::server::app::configure_mock_app(cfg, app_state.clone(), &admin_prefix, 1024 * 1024)
+    }))
+    .await;
+
+    // 1. Static body_file
+    let resp = test::call_service(
+        &app,
+        test::TestRequest::get().uri("/files/static").to_request(),
+    )
+    .await;
+    assert_eq!(resp.status(), 200);
+    let body: serde_json::Value = test::read_body_json(resp).await;
+    assert_eq!(body["mode"], "static");
+
+    // 2. Templated body_file
+    let resp = test::call_service(
+        &app,
+        test::TestRequest::get()
+            .uri("/files/greet/u-99")
+            .insert_header(("X_Client", "ci-runner"))
+            .to_request(),
+    )
+    .await;
+    assert_eq!(resp.status(), 200);
+    let body: serde_json::Value = test::read_body_json(resp).await;
+    assert_eq!(body["id"], "u-99");
+    assert_eq!(body["client"], "ci-runner");
+
+    // 3. Raw binary body_file served byte-for-byte
+    let resp = test::call_service(
+        &app,
+        test::TestRequest::get()
+            .uri("/files/image.png")
+            .to_request(),
+    )
+    .await;
+    assert_eq!(resp.status(), 200);
+    assert_eq!(test::read_body(resp).await, web::Bytes::from(binary_bytes));
 }

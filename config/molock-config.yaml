@@ -36,6 +36,9 @@ endpoints:
       - status: 200
         delay: 50ms
         body: '{"id": "{{id}}", "name": "John Doe", "email": "john@example.com"}'
+        # Alternatively serve a payload from disk (static/binary or with `template: true`):
+        # body_file: "fixtures/user.json"
+        # template: true
         headers:
           Content-Type: application/json
           X-Request-ID: "{{request_id}}"

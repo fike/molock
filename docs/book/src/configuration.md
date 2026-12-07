@@ -47,7 +47,8 @@ Molock matches incoming requests based on:
 
 - **Status**: The HTTP status code to return.
 - **Body**: The response payload, supporting templates (e.g., `{{id}}`).
-- **Headers**: Custom HTTP headers.
+- **Body File (`body_file`)**: Path to an external static or binary fixture file (mutually exclusive with `body`). Set `template: true` to render UTF-8 file contents with MiniJinja.
+- **Headers**: Custom HTTP headers (also supporting templates).
 - **Delay**: Fixed (e.g., `50ms`) or random delays.
 - **Probability**: Failure injection or random response selection.
 - **Stateful Logic**: Simulate retries using state counters (e.g., `request_count`).

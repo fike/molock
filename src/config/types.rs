@@ -118,7 +118,7 @@ const fn default_export_timeout_millis() -> u64 {
     30000
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct Endpoint {
     pub name: String,
     pub method: String,
@@ -148,6 +148,10 @@ pub struct Response {
     #[serde(default)]
     pub body: Option<String>,
     #[serde(default)]
+    pub body_file: Option<String>,
+    #[serde(default)]
+    pub template: bool,
+    #[serde(default)]
     pub headers: HashMap<String, String>,
     #[serde(default)]
     pub condition: Option<String>,
@@ -155,6 +159,22 @@ pub struct Response {
     pub probability: Option<f64>,
     #[serde(default)]
     pub default: bool,
+}
+
+impl Default for Response {
+    fn default() -> Self {
+        Self {
+            status: 200,
+            delay: None,
+            body: None,
+            body_file: None,
+            template: false,
+            headers: HashMap::new(),
+            condition: None,
+            probability: None,
+            default: false,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
