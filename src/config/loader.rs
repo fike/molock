@@ -275,6 +275,19 @@ impl ConfigLoader {
                     },
                 )?;
             }
+            if let Some(ref body) = response.body {
+                crate::rules::template::validate_template(body).with_context(|| {
+                    format!("Invalid body template on endpoint '{}'", endpoint.name)
+                })?;
+            }
+            for (hdr_name, hdr_val) in &response.headers {
+                crate::rules::template::validate_template(hdr_val).with_context(|| {
+                    format!(
+                        "Invalid header '{hdr_name}' template on endpoint '{}'",
+                        endpoint.name
+                    )
+                })?;
+            }
         }
 
         Ok(())
@@ -981,5 +994,39 @@ endpoints:
     fn test_load_repo_default_config_valid() {
         let config = ConfigLoader::from_file("config/molock-config.yaml").unwrap();
         assert!(!config.endpoints.is_empty());
+    }
+
+    #[test]
+    fn test_invalid_response_template_rejected() {
+        let bad_body = r#"
+server:
+  port: 8080
+telemetry:
+  enabled: false
+endpoints:
+  - name: "Bad Body Template"
+    method: GET
+    path: "/bad-body"
+    responses:
+      - status: 200
+        body: "hello {{ unclosed"
+"#;
+        assert!(ConfigLoader::parse_str(bad_body).is_err());
+
+        let bad_header = r#"
+server:
+  port: 8080
+telemetry:
+  enabled: false
+endpoints:
+  - name: "Bad Header Template"
+    method: GET
+    path: "/bad-header"
+    responses:
+      - status: 200
+        headers:
+          Location: "/orders/{{ unclosed"
+"#;
+        assert!(ConfigLoader::parse_str(bad_header).is_err());
     }
 }

@@ -4,6 +4,7 @@
 use crate::config::{Endpoint, Response};
 use crate::rules::condition::CompiledCondition;
 use crate::rules::state::StateManager;
+use crate::rules::template::{RequestTemplateContext, TemplateEngine};
 use crate::rules::{ExecutionContext, RuleResponse};
 use anyhow::Context;
 use rand::RngExt;
@@ -16,23 +17,25 @@ use tracing::info;
 pub struct ResponseExecutor {
     state_manager: Arc<StateManager>,
     compiled_conditions: Arc<HashMap<(String, usize), CompiledCondition>>,
+    template_engine: Arc<TemplateEngine>,
 }
 
 impl ResponseExecutor {
-    /// Creates a new `ResponseExecutor` without pre-compiled conditions.
+    /// Creates a new `ResponseExecutor` without pre-compiled conditions or templates.
     #[must_use]
     pub fn new(state_manager: Arc<StateManager>) -> Self {
         Self {
             state_manager,
             compiled_conditions: Arc::new(HashMap::new()),
+            template_engine: Arc::new(TemplateEngine::empty()),
         }
     }
 
-    /// Creates a new `ResponseExecutor`, pre-compiling all response `condition` expressions.
+    /// Creates a new `ResponseExecutor`, pre-compiling all response `condition` expressions and templates.
     ///
     /// # Errors
     ///
-    /// Returns an error if any response `condition` expression fails syntax or regex compilation.
+    /// Returns an error if any response `condition` or template fails syntax or regex compilation.
     pub fn try_new(
         endpoints: &[Endpoint],
         state_manager: Arc<StateManager>,
@@ -51,10 +54,12 @@ impl ResponseExecutor {
                 }
             }
         }
+        let template_engine = TemplateEngine::try_new(endpoints)?;
 
         Ok(Self {
             state_manager,
             compiled_conditions: Arc::new(compiled_conditions),
+            template_engine: Arc::new(template_engine),
         })
     }
 
@@ -144,7 +149,7 @@ impl ResponseExecutor {
         let body_json = pre_parsed_body.or(owned_parsed_body.as_ref());
 
         // Tier 1: matching conditional responses
-        let conditional_matches: Vec<&Response> = endpoint
+        let conditional_matches: Vec<(usize, &Response)> = endpoint
             .responses
             .iter()
             .enumerate()
@@ -159,27 +164,28 @@ impl ResponseExecutor {
                     body_json,
                 )
             })
-            .map(|(_, r)| r)
             .collect();
 
-        let selected_response = if !conditional_matches.is_empty() {
-            Self::select_weighted_or_first(&conditional_matches)?
+        let (selected_idx, selected_response) = if !conditional_matches.is_empty() {
+            Self::select_weighted_or_first_indexed(&conditional_matches)?
         } else {
             // Tier 2: unconditional non-default responses (handles probabilistic fault injection)
-            let unconditional: Vec<&Response> = endpoint
+            let unconditional: Vec<(usize, &Response)> = endpoint
                 .responses
                 .iter()
-                .filter(|r| r.condition.is_none() && !r.default)
+                .enumerate()
+                .filter(|(_, r)| r.condition.is_none() && !r.default)
                 .collect();
 
             if !unconditional.is_empty() {
-                Self::select_weighted_or_first(&unconditional)?
+                Self::select_weighted_or_first_indexed(&unconditional)?
             } else {
                 // Tier 3: explicit default fallback response
                 endpoint
                     .responses
                     .iter()
-                    .find(|r| r.default)
+                    .enumerate()
+                    .find(|(_, r)| r.default)
                     .context("No matching response and no default response found")?
             }
         };
@@ -202,20 +208,62 @@ impl ResponseExecutor {
             tokio::time::sleep(Duration::from_millis(delay)).await;
         }
 
-        let body = selected_response
-            .body
-            .as_ref()
-            .map(|body_template| Self::render_template(body_template, context, request_count));
+        let request_id = context
+            .headers
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case("x-request-id"))
+            .map_or_else(|| uuid::Uuid::new_v4().to_string(), |(_, v)| v.clone());
 
-        let mut headers = selected_response.headers.clone();
-        headers.insert(
-            "X-Request-ID".to_string(),
-            context
-                .headers
-                .get("x-request-id")
-                .cloned()
-                .unwrap_or_else(|| uuid::Uuid::new_v4().to_string()),
-        );
+        let has_dynamic_body = selected_response
+            .body
+            .as_deref()
+            .is_some_and(crate::rules::template::is_dynamic_template);
+        let has_dynamic_header = selected_response
+            .headers
+            .values()
+            .any(|v| crate::rules::template::is_dynamic_template(v));
+
+        let (body, mut headers) = if has_dynamic_body || has_dynamic_header {
+            let tmpl_ctx = RequestTemplateContext::into_value(
+                context,
+                request_count,
+                request_id.clone(),
+                body_json,
+            );
+            let body = selected_response
+                .body
+                .as_deref()
+                .map(|raw| {
+                    self.template_engine
+                        .render_body(&endpoint.name, selected_idx, raw, &tmpl_ctx)
+                })
+                .transpose()?;
+
+            let mut rendered_headers = HashMap::with_capacity(selected_response.headers.len() + 2);
+            for (k, v) in &selected_response.headers {
+                let rendered = self.template_engine.render_header(
+                    &endpoint.name,
+                    selected_idx,
+                    k,
+                    v,
+                    &tmpl_ctx,
+                )?;
+                rendered_headers.insert(k.clone(), rendered);
+            }
+            (body, rendered_headers)
+        } else {
+            (
+                selected_response.body.clone(),
+                selected_response.headers.clone(),
+            )
+        };
+
+        if !headers
+            .keys()
+            .any(|k| k.eq_ignore_ascii_case("x-request-id"))
+        {
+            headers.insert("X-Request-ID".to_string(), request_id);
+        }
 
         if endpoint.stateful {
             headers.insert("X-Request-Count".to_string(), request_count.to_string());
@@ -289,22 +337,43 @@ impl ResponseExecutor {
         )
     }
 
-    fn select_weighted_or_first<'a>(responses: &[&'a Response]) -> anyhow::Result<&'a Response> {
+    fn select_weighted_or_first_indexed<'a>(
+        responses: &[(usize, &'a Response)],
+    ) -> anyhow::Result<(usize, &'a Response)> {
         if responses.len() == 1 {
             return Ok(responses[0]);
         }
 
-        let prob_count = responses.iter().filter(|r| r.probability.is_some()).count();
+        let prob_count = responses
+            .iter()
+            .filter(|(_, r)| r.probability.is_some())
+            .count();
         if prob_count == 0 {
             return Ok(responses[0]);
         }
 
         if prob_count == responses.len() {
-            return Self::select_by_probability(responses);
+            let total_probability: f64 = responses
+                .iter()
+                .map(|(_, r)| r.probability.unwrap_or(0.0))
+                .sum();
+            if total_probability == 0.0 {
+                anyhow::bail!("No responses with probability specified");
+            }
+            let mut rng = rand::rng();
+            let random_value: f64 = rng.random_range(0.0..total_probability);
+            let mut cumulative = 0.0;
+            for &(idx, response) in responses {
+                cumulative += response.probability.unwrap_or(0.0);
+                if random_value < cumulative {
+                    return Ok((idx, response));
+                }
+            }
+            return Ok(*responses.last().unwrap());
         }
 
         // Mixed probabilistic + base responses (e.g. primary 200 with no probability + 500 with probability 0.05)
-        let explicit_sum: f64 = responses.iter().filter_map(|r| r.probability).sum();
+        let explicit_sum: f64 = responses.iter().filter_map(|(_, r)| r.probability).sum();
         let none_count = responses.len() - prob_count;
         #[allow(clippy::cast_precision_loss)]
         let remaining_each = (1.0 - explicit_sum).max(0.0) / (none_count as f64);
@@ -317,17 +386,18 @@ impl ResponseExecutor {
         let mut rng = rand::rng();
         let random_value: f64 = rng.random_range(0.0..total_weight);
         let mut cumulative = 0.0;
-        for response in responses {
+        for &(idx, response) in responses {
             let weight = response.probability.unwrap_or(remaining_each);
             cumulative += weight;
             if random_value < cumulative {
-                return Ok(response);
+                return Ok((idx, response));
             }
         }
 
-        Ok(responses.last().unwrap())
+        Ok(*responses.last().unwrap())
     }
 
+    #[cfg(test)]
     fn select_by_probability<'a>(responses: &[&'a Response]) -> anyhow::Result<&'a Response> {
         let total_probability: f64 = responses.iter().map(|r| r.probability.unwrap_or(0.0)).sum();
 
@@ -350,29 +420,18 @@ impl ResponseExecutor {
         Ok(responses.last().unwrap())
     }
 
-    #[allow(clippy::uninlined_format_args)]
+    #[cfg(test)]
     fn render_template(template: &str, context: &ExecutionContext, request_count: u64) -> String {
-        let mut result = template.to_string();
-
-        result = result.replace("{{request_count}}", &request_count.to_string());
-        result = result.replace("{{method}}", &context.method);
-        result = result.replace("{{path}}", &context.path);
-        result = result.replace("{{client_ip}}", &context.client_ip);
-        result = result.replace("{{timestamp}}", &chrono::Utc::now().to_rfc3339());
-        result = result.replace("{{uuid}}", &uuid::Uuid::new_v4().to_string());
-        result = result.replace("{{request_id}}", &uuid::Uuid::new_v4().to_string());
-
-        for (key, value) in &context.path_params {
-            result = result.replace(&format!("{{{{{}}}}}", key), value);
-        }
-
-        for param in context.query.split('&') {
-            if let Some((key, value)) = param.split_once('=') {
-                result = result.replace(&format!("{{{{query.{}}}}}", key), value);
-            }
-        }
-
-        result
+        let engine = TemplateEngine::empty();
+        let request_id = context
+            .headers
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case("x-request-id"))
+            .map_or_else(|| uuid::Uuid::new_v4().to_string(), |(_, v)| v.clone());
+        let ctx_val = RequestTemplateContext::into_value(context, request_count, request_id, None);
+        engine
+            .render_str(template, &ctx_val)
+            .unwrap_or_else(|_| template.to_string())
     }
 }
 
@@ -511,12 +570,12 @@ mod tests {
     #[test]
     fn test_render_template_empty_query() {
         let mut context = create_test_context();
-        context.query = "".to_string();
+        context.query = String::new();
 
         let template = "User {{query.name}}";
         let result = ResponseExecutor::render_template(template, &context, 1);
 
-        assert_eq!(result, "User {{query.name}}");
+        assert_eq!(result, "User ");
     }
 
     #[tokio::test]

@@ -5,6 +5,7 @@ pub mod condition;
 pub mod executor;
 pub mod matcher;
 pub mod state;
+pub mod template;
 
 use crate::config::Endpoint;
 use crate::rules::executor::ResponseExecutor;
