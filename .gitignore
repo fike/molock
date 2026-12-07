@@ -116,3 +116,7 @@ Thumbs.db
 # Beads / Dolt files (added by bd init)
 .dolt/
 .beads-credential-key
+
+# Uirapia ephemeral advisory cache & SARIF output
+.uirapia-advisories.json
+*.sarif

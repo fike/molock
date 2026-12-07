@@ -1,4 +1,4 @@
-.PHONY: build test test-coverage run docker-build docker-run docker-down clean lint fmt help benchmark benchmark-all benchmark-health benchmark-users benchmark-delay benchmark-post benchmark-docker observability-up observability-down test-full pre-push
+.PHONY: build test test-coverage run docker-build docker-run docker-down clean lint fmt help benchmark benchmark-all benchmark-health benchmark-users benchmark-delay benchmark-post benchmark-docker observability-up observability-down test-full pre-push security
 
 help:
 	@echo "Available targets:"
@@ -27,6 +27,7 @@ help:
 	@echo "  observability-up - Start observability stack only"
 	@echo "  observability-down  - Stop observability stack"
 	@echo "  lint-pedantic - Run deep code quality analysis (Clippy pedantic)"
+	@echo "  security     - Sync OSV advisories and run Uirapia AppSec scan"
 
 build:
 	cargo build --release
@@ -156,3 +157,7 @@ pre-push: fmt lint test-full
 	@echo "✅ All checks passed! Ready to push."
 benchmark-compare:
 	@./benchmarks/compare_benchmark.sh
+
+security:
+	uirapia advisories sync .
+	uirapia scan .

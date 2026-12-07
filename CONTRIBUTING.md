@@ -97,8 +97,9 @@ Integration tests verify the end-to-end behavior of Molock, including its intera
 
 ### Security and Auditing
 
+- **Uirapia AppSec (`make security`)**: Single-pass SAST, Secrets, Reachable SCA (`OSV.dev` / `EPSS` / `CISA KEV`), Dockerfile/GitHub Actions IaC, and AI agent config scanning (`uirapia scan --diff HEAD` also runs in pre-commit when installed).
 - **Dependency Audit**: Run `cargo audit` to check for known vulnerabilities in dependencies.
-- **Secrets Detection**: We use `trufflehog` in CI to prevent accidental commits of secrets.
+- **Secrets Detection**: We use Uirapia (`uirapia-secrets`) and `trufflehog` in CI to prevent accidental commits of secrets.
 - **SLSA**: We follow SLSA (Supply-chain Levels for Software Artifacts) guidelines to ensure the integrity of our builds.
 
 ## Task Management
