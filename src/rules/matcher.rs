@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use crate::config::Endpoint;
+use crate::rules::RuleError;
+use anyhow::Context;
 use regex::Regex;
 use std::collections::HashMap;
 
@@ -15,9 +17,12 @@ pub struct RuleMatcher {
 }
 
 impl RuleMatcher {
-    /// Creates a new `RuleMatcher`.
-    #[must_use]
-    pub fn new(mut endpoints: Vec<Endpoint>) -> Self {
+    /// Creates a new `RuleMatcher`, validating all configured regex patterns.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if any `path_regex`, `headers_regex`, or `query_regex` fails to compile.
+    pub fn try_new(mut endpoints: Vec<Endpoint>) -> anyhow::Result<Self> {
         let mut path_patterns = HashMap::new();
         let mut custom_path_regexes = HashMap::new();
         let mut headers_regexes = HashMap::new();
@@ -48,17 +53,25 @@ impl RuleMatcher {
             }
 
             if let Some(ref path_re_str) = endpoint.path_regex {
-                if let Ok(re) = Regex::new(path_re_str) {
-                    custom_path_regexes.insert(endpoint.name.clone(), re);
-                }
+                let re = Regex::new(path_re_str).with_context(|| {
+                    format!(
+                        "Invalid path_regex '{}' for endpoint '{}'",
+                        path_re_str, endpoint.name
+                    )
+                })?;
+                custom_path_regexes.insert(endpoint.name.clone(), re);
             }
 
             if let Some(ref headers_regex_map) = endpoint.headers_regex {
                 let mut re_map = HashMap::new();
                 for (header, re_str) in headers_regex_map {
-                    if let Ok(re) = Regex::new(re_str) {
-                        re_map.insert(header.to_lowercase(), re);
-                    }
+                    let re = Regex::new(re_str).with_context(|| {
+                        format!(
+                            "Invalid headers_regex '{}' for header '{header}' on endpoint '{}'",
+                            re_str, endpoint.name
+                        )
+                    })?;
+                    re_map.insert(header.to_lowercase(), re);
                 }
                 headers_regexes.insert(endpoint.name.clone(), re_map);
             }
@@ -66,21 +79,35 @@ impl RuleMatcher {
             if let Some(ref query_regex_map) = endpoint.query_regex {
                 let mut re_map = HashMap::new();
                 for (param, re_str) in query_regex_map {
-                    if let Ok(re) = Regex::new(re_str) {
-                        re_map.insert(param.clone(), re);
-                    }
+                    let re = Regex::new(re_str).with_context(|| {
+                        format!(
+                            "Invalid query_regex '{}' for param '{param}' on endpoint '{}'",
+                            re_str, endpoint.name
+                        )
+                    })?;
+                    re_map.insert(param.clone(), re);
                 }
                 query_regexes.insert(endpoint.name.clone(), re_map);
             }
         }
 
-        Self {
+        Ok(Self {
             endpoints,
             path_patterns,
             custom_path_regexes,
             headers_regexes,
             query_regexes,
-        }
+        })
+    }
+
+    /// Creates a new `RuleMatcher`.
+    ///
+    /// # Panics
+    ///
+    /// Panics if any configured regex pattern is invalid.
+    #[must_use]
+    pub fn new(endpoints: Vec<Endpoint>) -> Self {
+        Self::try_new(endpoints).unwrap_or_else(|e| panic!("{e}"))
     }
 
     fn path_specificity_score(path: &str) -> i32 {
@@ -111,8 +138,8 @@ impl RuleMatcher {
     ///
     /// # Errors
     ///
-    /// Returns an error if no matching endpoint is found.
-    pub fn find_match(&self, method: &str, path: &str) -> anyhow::Result<&Endpoint> {
+    /// Returns [`RuleError::RouteNotFound`] if no matching endpoint is found.
+    pub fn find_match(&self, method: &str, path: &str) -> Result<&Endpoint, RuleError> {
         self.find_match_with_context(method, path, &HashMap::new(), "")
     }
 
@@ -120,14 +147,14 @@ impl RuleMatcher {
     ///
     /// # Errors
     ///
-    /// Returns an error if no matching endpoint is found.
+    /// Returns [`RuleError::RouteNotFound`] if no matching endpoint is found.
     pub fn find_match_with_context(
         &self,
         method: &str,
         path: &str,
         headers: &HashMap<String, String>,
         query: &str,
-    ) -> anyhow::Result<&Endpoint> {
+    ) -> Result<&Endpoint, RuleError> {
         let normalized_request_path = Self::normalize_path(path);
 
         for endpoint in &self.endpoints {
@@ -158,7 +185,10 @@ impl RuleMatcher {
             return Ok(endpoint);
         }
 
-        anyhow::bail!("No matching endpoint found for {method} {path}")
+        Err(RuleError::RouteNotFound {
+            method: method.to_string(),
+            path: path.to_string(),
+        })
     }
 
     fn matches_headers(&self, endpoint_name: &str, headers: &HashMap<String, String>) -> bool {

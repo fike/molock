@@ -35,7 +35,7 @@ async fn run(args: Args) -> anyhow::Result<()> {
 
     init_telemetry(&config.telemetry).await?;
 
-    let rule_engine = Arc::new(RuleEngine::new(&config.endpoints));
+    let rule_engine = Arc::new(RuleEngine::try_new(&config.endpoints)?);
     let rule_engine_swap = Arc::new(ArcSwap::from(rule_engine.clone()));
 
     if args.hot_reload {
@@ -88,11 +88,15 @@ fn start_hot_reload(config_path: &Path, rule_engine_swap: Arc<ArcSwap<RuleEngine
                 if paths.iter().any(|p| p == &config_path) {
                     info!("Configuration file modified, reloading...");
                     match ConfigLoader::from_file(&config_path) {
-                        Ok(new_config) => {
-                            let new_engine = Arc::new(RuleEngine::new(&new_config.endpoints));
-                            rule_engine_swap.store(new_engine);
-                            info!("Configuration reloaded successfully");
-                        }
+                        Ok(new_config) => match RuleEngine::try_new(&new_config.endpoints) {
+                            Ok(engine) => {
+                                rule_engine_swap.store(Arc::new(engine));
+                                info!("Configuration reloaded successfully");
+                            }
+                            Err(e) => {
+                                tracing::error!("Failed to initialize reloaded rules: {}", e);
+                            }
+                        },
                         Err(e) => {
                             tracing::error!("Failed to reload configuration: {}", e);
                         }

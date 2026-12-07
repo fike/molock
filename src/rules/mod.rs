@@ -9,10 +9,28 @@ use crate::config::Endpoint;
 use crate::rules::executor::ResponseExecutor;
 use crate::rules::matcher::RuleMatcher;
 use crate::rules::state::StateManager;
+use anyhow::Context;
 use jsonschema::Validator;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::Arc;
+
+/// Domain errors produced during rule matching, request validation, and response execution.
+#[derive(Debug, thiserror::Error)]
+pub enum RuleError {
+    /// No configured endpoint matched the incoming HTTP request.
+    #[error("No matching endpoint found for {method} {path}")]
+    RouteNotFound { method: String, path: String },
+    /// Request payload was not valid JSON when schema validation was required.
+    #[error("Invalid JSON body: {0}")]
+    InvalidJsonBody(String),
+    /// Request payload violated the endpoint's JSON Schema.
+    #[error("Body validation failed for endpoint '{endpoint}': {details}")]
+    SchemaValidationFailed { endpoint: String, details: String },
+    /// Unexpected internal rule execution failure.
+    #[error("Rule execution failed: {0}")]
+    Execution(#[from] anyhow::Error),
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RuleResponse {
@@ -40,39 +58,70 @@ pub struct RuleEngine {
 }
 
 impl RuleEngine {
-    /// Creates a new `RuleEngine`.
+    /// Creates a new `RuleEngine`, validating regexes, external schemas, and JSON schemas.
     ///
-    /// # Panics
+    /// # Errors
     ///
-    /// Panics if a JSON schema cannot be compiled.
-    #[must_use]
-    pub fn new(endpoints: &[Endpoint]) -> Self {
+    /// Returns an error if any endpoint regex, external `schema_file`, or JSON schema is invalid.
+    pub fn try_new(endpoints: &[Endpoint]) -> anyhow::Result<Self> {
         let state_manager = Arc::new(StateManager::new());
-        let matcher = RuleMatcher::new(endpoints.to_owned());
+        let matcher = RuleMatcher::try_new(endpoints.to_owned())?;
         let executor_engine = ResponseExecutor::new(state_manager);
         let mut compiled_schemas = HashMap::new();
 
         for endpoint in endpoints {
-            if let Some(schema_val) = &endpoint.schema {
-                let validator = jsonschema::validator_for(schema_val).unwrap_or_else(|e| {
-                    panic!("Failed to compile schema for {}: {}", endpoint.name, e);
-                });
+            let loaded_schema = if let Some(schema_val) = &endpoint.schema {
+                Some(schema_val.clone())
+            } else if let Some(schema_file) = &endpoint.schema_file {
+                let raw = std::fs::read_to_string(schema_file).with_context(|| {
+                    format!(
+                        "Failed to read schema_file '{}' for '{}'",
+                        schema_file, endpoint.name
+                    )
+                })?;
+                let parsed: serde_json::Value = serde_json::from_str(&raw).with_context(|| {
+                    format!(
+                        "Failed to parse schema_file '{}' for '{}'",
+                        schema_file, endpoint.name
+                    )
+                })?;
+                Some(parsed)
+            } else {
+                None
+            };
+
+            if let Some(schema_val) = loaded_schema {
+                let validator = jsonschema::validator_for(&schema_val).map_err(|e| {
+                    anyhow::anyhow!("Failed to compile JSON schema for '{}': {e}", endpoint.name)
+                })?;
                 compiled_schemas.insert(endpoint.name.clone(), Arc::new(validator));
             }
         }
 
-        Self {
+        Ok(Self {
             matcher,
             executor: executor_engine,
             compiled_schemas,
-        }
+        })
+    }
+
+    /// Creates a new `RuleEngine`.
+    ///
+    /// # Panics
+    ///
+    /// Panics if a JSON schema, external `schema_file`, or regex cannot be compiled.
+    #[must_use]
+    pub fn new(endpoints: &[Endpoint]) -> Self {
+        Self::try_new(endpoints).unwrap_or_else(|e| panic!("{e}"))
     }
 
     /// Executes the rule engine for an incoming request.
     ///
     /// # Errors
     ///
-    /// Returns an error if no matching rule is found or if execution fails.
+    /// Returns [`RuleError::RouteNotFound`] if no endpoint matches, [`RuleError::InvalidJsonBody`]
+    /// or [`RuleError::SchemaValidationFailed`] when request body schema validation fails, or
+    /// [`RuleError::Execution`] if response execution fails.
     pub async fn execute(
         &self,
         method: &str,
@@ -81,7 +130,7 @@ impl RuleEngine {
         headers: &HashMap<String, String>,
         body: Option<&str>,
         client_ip: &str,
-    ) -> anyhow::Result<RuleResponse> {
+    ) -> Result<RuleResponse, RuleError> {
         let endpoint = self
             .matcher
             .find_match_with_context(method, path, headers, query)?;
@@ -90,13 +139,23 @@ impl RuleEngine {
         if let Some(validator) = self.compiled_schemas.get(&endpoint.name) {
             if let Some(body_content) = body {
                 let json_body: serde_json::Value = serde_json::from_str(body_content)
-                    .map_err(|e| anyhow::anyhow!("Invalid JSON body: {e}"))?;
+                    .map_err(|e| RuleError::InvalidJsonBody(e.to_string()))?;
 
-                if let Err(e) = validator.validate(&json_body) {
-                    anyhow::bail!("Body validation failed: {e}");
+                let errors: Vec<String> = validator
+                    .iter_errors(&json_body)
+                    .map(|e| e.to_string())
+                    .collect();
+                if !errors.is_empty() {
+                    return Err(RuleError::SchemaValidationFailed {
+                        endpoint: endpoint.name.clone(),
+                        details: errors.join("; "),
+                    });
                 }
-            } else if endpoint.schema.is_some() {
-                anyhow::bail!("Body is required for validation but missing");
+            } else {
+                return Err(RuleError::SchemaValidationFailed {
+                    endpoint: endpoint.name.clone(),
+                    details: "Body is required for schema validation".to_string(),
+                });
             }
         }
 
@@ -112,7 +171,10 @@ impl RuleEngine {
             path_params,
         };
 
-        self.executor.execute(endpoint, &context).await
+        self.executor
+            .execute(endpoint, &context)
+            .await
+            .map_err(RuleError::Execution)
     }
 }
 
