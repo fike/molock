@@ -1,8 +1,8 @@
 # Simple Dockerfile that copies pre-built binary
-FROM debian:bookworm-slim
+FROM debian:trixie-slim
 
 # Install runtime dependencies
-RUN apt-get update && apt-get install -y \
+RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
     curl \
     && rm -rf /var/lib/apt/lists/*

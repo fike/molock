@@ -15,6 +15,7 @@ exclude = [
     "/.beads/*",
     "/.cargo/*",
     "/.claude/*",
+    "/.dockerignore",
     "/.mcp.json",
     "/.pre-commit-config.yaml",
     "/.trufflehog-exclude.txt",
