@@ -2,10 +2,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use crate::config::{Endpoint, Response};
+use crate::rules::condition::CompiledCondition;
 use crate::rules::state::StateManager;
 use crate::rules::{ExecutionContext, RuleResponse};
 use anyhow::Context;
 use rand::RngExt;
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 use tracing::info;
@@ -13,13 +15,47 @@ use tracing::info;
 #[derive(Clone)]
 pub struct ResponseExecutor {
     state_manager: Arc<StateManager>,
+    compiled_conditions: Arc<HashMap<(String, usize), CompiledCondition>>,
 }
 
 impl ResponseExecutor {
-    /// Creates a new `ResponseExecutor`.
+    /// Creates a new `ResponseExecutor` without pre-compiled conditions.
     #[must_use]
-    pub const fn new(state_manager: Arc<StateManager>) -> Self {
-        Self { state_manager }
+    pub fn new(state_manager: Arc<StateManager>) -> Self {
+        Self {
+            state_manager,
+            compiled_conditions: Arc::new(HashMap::new()),
+        }
+    }
+
+    /// Creates a new `ResponseExecutor`, pre-compiling all response `condition` expressions.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if any response `condition` expression fails syntax or regex compilation.
+    pub fn try_new(
+        endpoints: &[Endpoint],
+        state_manager: Arc<StateManager>,
+    ) -> anyhow::Result<Self> {
+        let mut compiled_conditions = HashMap::new();
+        for endpoint in endpoints {
+            for (idx, response) in endpoint.responses.iter().enumerate() {
+                if let Some(ref cond) = response.condition {
+                    let compiled = CompiledCondition::compile(cond).with_context(|| {
+                        format!(
+                            "Failed to compile condition '{}' for endpoint '{}'",
+                            cond, endpoint.name
+                        )
+                    })?;
+                    compiled_conditions.insert((endpoint.name.clone(), idx), compiled);
+                }
+            }
+        }
+
+        Ok(Self {
+            state_manager,
+            compiled_conditions: Arc::new(compiled_conditions),
+        })
     }
 
     /// Returns the shared `StateManager` instance.
@@ -37,6 +73,20 @@ impl ResponseExecutor {
         &self,
         endpoint: &Endpoint,
         context: &ExecutionContext,
+    ) -> anyhow::Result<RuleResponse> {
+        self.execute_with_parsed_body(endpoint, context, None).await
+    }
+
+    /// Executes the response for a matched endpoint, reusing an already-parsed JSON `body` when available.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if no response can be selected or if delay parsing fails.
+    pub async fn execute_with_parsed_body(
+        &self,
+        endpoint: &Endpoint,
+        context: &ExecutionContext,
+        pre_parsed_body: Option<&serde_json::Value>,
     ) -> anyhow::Result<RuleResponse> {
         info!(
             endpoint = %endpoint.name,
@@ -71,22 +121,67 @@ impl ResponseExecutor {
             0
         };
 
-        let candidate_responses: Vec<&Response> = endpoint
+        // Lazily parse raw JSON body once only if any conditional response reads `body.*`
+        let owned_parsed_body = if pre_parsed_body.is_none() && context.body.is_some() {
+            let needs_body = endpoint.responses.iter().enumerate().any(|(idx, r)| {
+                r.condition.as_ref().is_some_and(|cond_str| {
+                    self.compiled_conditions
+                        .get(&(endpoint.name.clone(), idx))
+                        .map_or_else(|| cond_str.contains("body"), CompiledCondition::uses_body)
+                })
+            });
+            if needs_body {
+                context
+                    .body
+                    .as_deref()
+                    .and_then(|raw| serde_json::from_str::<serde_json::Value>(raw).ok())
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        let body_json = pre_parsed_body.or(owned_parsed_body.as_ref());
+
+        // Tier 1: matching conditional responses
+        let conditional_matches: Vec<&Response> = endpoint
             .responses
             .iter()
-            .filter(|r| Self::evaluate_condition(r, context, request_count))
+            .enumerate()
+            .filter(|(_, r)| r.condition.is_some())
+            .filter(|(idx, r)| {
+                self.evaluate_endpoint_condition(
+                    &endpoint.name,
+                    *idx,
+                    r,
+                    context,
+                    request_count,
+                    body_json,
+                )
+            })
+            .map(|(_, r)| r)
             .collect();
 
-        let selected_response = if candidate_responses.is_empty() {
-            endpoint
+        let selected_response = if !conditional_matches.is_empty() {
+            Self::select_weighted_or_first(&conditional_matches)?
+        } else {
+            // Tier 2: unconditional non-default responses (handles probabilistic fault injection)
+            let unconditional: Vec<&Response> = endpoint
                 .responses
                 .iter()
-                .find(|r| r.default)
-                .context("No matching response and no default response found")?
-        } else if candidate_responses.len() == 1 {
-            candidate_responses[0]
-        } else {
-            Self::select_by_probability(&candidate_responses)?
+                .filter(|r| r.condition.is_none() && !r.default)
+                .collect();
+
+            if !unconditional.is_empty() {
+                Self::select_weighted_or_first(&unconditional)?
+            } else {
+                // Tier 3: explicit default fallback response
+                endpoint
+                    .responses
+                    .iter()
+                    .find(|r| r.default)
+                    .context("No matching response and no default response found")?
+            }
         };
 
         let delay = if let Some(delay_config) = &selected_response.delay {
@@ -134,6 +229,27 @@ impl ResponseExecutor {
         })
     }
 
+    fn evaluate_endpoint_condition(
+        &self,
+        endpoint_name: &str,
+        response_idx: usize,
+        response: &Response,
+        context: &ExecutionContext,
+        request_count: u64,
+        parsed_body: Option<&serde_json::Value>,
+    ) -> bool {
+        if let Some(compiled) = self
+            .compiled_conditions
+            .get(&(endpoint_name.to_string(), response_idx))
+        {
+            return compiled.evaluate(context, request_count, parsed_body);
+        }
+        response.condition.as_ref().is_none_or(|condition| {
+            Self::evaluate_expression_with_body(condition, context, request_count, parsed_body)
+        })
+    }
+
+    #[cfg(test)]
     fn evaluate_condition(
         response: &Response,
         context: &ExecutionContext,
@@ -145,35 +261,71 @@ impl ResponseExecutor {
             .is_none_or(|condition| Self::evaluate_expression(condition, context, request_count))
     }
 
+    fn evaluate_expression_with_body(
+        expression: &str,
+        context: &ExecutionContext,
+        request_count: u64,
+        parsed_body: Option<&serde_json::Value>,
+    ) -> bool {
+        CompiledCondition::compile(expression)
+            .is_ok_and(|compiled| compiled.evaluate(context, request_count, parsed_body))
+    }
+
+    #[cfg(test)]
     fn evaluate_expression(
         expression: &str,
-        _context: &ExecutionContext,
+        context: &ExecutionContext,
         request_count: u64,
     ) -> bool {
-        // Simple expression evaluation
-        // In a real implementation, this would use a proper expression evaluator
-        let expr = expression.trim().to_lowercase();
+        let parsed_body = context
+            .body
+            .as_deref()
+            .and_then(|raw| serde_json::from_str::<serde_json::Value>(raw).ok());
+        Self::evaluate_expression_with_body(
+            expression,
+            context,
+            request_count,
+            parsed_body.as_ref(),
+        )
+    }
 
-        if expr.contains("request_count") {
-            // Parse simple comparisons like "request_count > 2"
-            let parts: Vec<&str> = expr.split_whitespace().collect();
-            if parts.len() == 3 && parts[0] == "request_count" {
-                if let Ok(value) = parts[2].parse::<u64>() {
-                    match parts[1] {
-                        ">" => return request_count > value,
-                        "<" => return request_count < value,
-                        ">=" => return request_count >= value,
-                        "<=" => return request_count <= value,
-                        "==" | "=" => return request_count == value,
-                        "!=" => return request_count != value,
-                        _ => {}
-                    }
-                }
+    fn select_weighted_or_first<'a>(responses: &[&'a Response]) -> anyhow::Result<&'a Response> {
+        if responses.len() == 1 {
+            return Ok(responses[0]);
+        }
+
+        let prob_count = responses.iter().filter(|r| r.probability.is_some()).count();
+        if prob_count == 0 {
+            return Ok(responses[0]);
+        }
+
+        if prob_count == responses.len() {
+            return Self::select_by_probability(responses);
+        }
+
+        // Mixed probabilistic + base responses (e.g. primary 200 with no probability + 500 with probability 0.05)
+        let explicit_sum: f64 = responses.iter().filter_map(|r| r.probability).sum();
+        let none_count = responses.len() - prob_count;
+        #[allow(clippy::cast_precision_loss)]
+        let remaining_each = (1.0 - explicit_sum).max(0.0) / (none_count as f64);
+        let total_weight = explicit_sum + remaining_each * (none_count as f64);
+
+        if total_weight <= 0.0 {
+            return Ok(responses[0]);
+        }
+
+        let mut rng = rand::rng();
+        let random_value: f64 = rng.random_range(0.0..total_weight);
+        let mut cumulative = 0.0;
+        for response in responses {
+            let weight = response.probability.unwrap_or(remaining_each);
+            cumulative += weight;
+            if random_value < cumulative {
+                return Ok(response);
             }
         }
 
-        // Default to true for simple expressions
-        true
+        Ok(responses.last().unwrap())
     }
 
     fn select_by_probability<'a>(responses: &[&'a Response]) -> anyhow::Result<&'a Response> {
@@ -429,13 +581,13 @@ mod tests {
             3
         ));
 
-        // Invalid operator or format
-        assert!(ResponseExecutor::evaluate_expression(
+        // Invalid syntax or undeclared variable evaluates to false
+        assert!(!ResponseExecutor::evaluate_expression(
             "request_count ?? 3",
             &context,
             3
         ));
-        assert!(ResponseExecutor::evaluate_expression(
+        assert!(!ResponseExecutor::evaluate_expression(
             "invalid", &context, 3
         ));
     }

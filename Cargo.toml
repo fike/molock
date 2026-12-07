@@ -83,9 +83,6 @@ utoipa = { version = "6.0.0", features = ["actix_extras"] }
 utoipa-actix-web = "0.2.0"
 utoipa-swagger-ui = { version = "10.0.2", features = ["actix-web", "reqwest"] }
 
-# Conditional evaluation
-eval = "0.4"
-
 # JSON Schema validation
 jsonschema = "0.64.1"
 
