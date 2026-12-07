@@ -64,7 +64,18 @@ impl RuleEngine {
     ///
     /// Returns an error if any endpoint regex, external `schema_file`, or JSON schema is invalid.
     pub fn try_new(endpoints: &[Endpoint]) -> anyhow::Result<Self> {
-        let state_manager = Arc::new(StateManager::new());
+        Self::try_new_with_state(endpoints, Arc::new(StateManager::new()))
+    }
+
+    /// Creates a new `RuleEngine` reusing an existing shared `StateManager`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if any endpoint regex, external `schema_file`, or JSON schema is invalid.
+    pub fn try_new_with_state(
+        endpoints: &[Endpoint],
+        state_manager: Arc<StateManager>,
+    ) -> anyhow::Result<Self> {
         let matcher = RuleMatcher::try_new(endpoints.to_owned())?;
         let executor_engine = ResponseExecutor::new(state_manager);
         let mut compiled_schemas = HashMap::new();
@@ -103,6 +114,12 @@ impl RuleEngine {
             executor: executor_engine,
             compiled_schemas,
         })
+    }
+
+    /// Returns the shared `StateManager` used by this rule engine.
+    #[must_use]
+    pub fn state_manager(&self) -> Arc<StateManager> {
+        self.executor.state_manager()
     }
 
     /// Creates a new `RuleEngine`.
@@ -176,6 +193,23 @@ impl RuleEngine {
             .await
             .map_err(RuleError::Execution)
     }
+}
+
+/// Reloads configuration from `config_path` into `rule_engine_swap`, preserving `StateManager` counters.
+///
+/// # Errors
+///
+/// Returns an error if reading, validating, or compiling the updated configuration fails;
+/// on failure, the active `RuleEngine` inside `rule_engine_swap` remains unchanged.
+pub fn reload_rules_from_file(
+    config_path: &std::path::Path,
+    rule_engine_swap: &arc_swap::ArcSwap<RuleEngine>,
+) -> anyhow::Result<()> {
+    let new_config = crate::config::ConfigLoader::from_file(config_path)?;
+    let current_state = rule_engine_swap.load().state_manager();
+    let new_engine = RuleEngine::try_new_with_state(&new_config.endpoints, current_state)?;
+    rule_engine_swap.store(Arc::new(new_engine));
+    Ok(())
 }
 
 #[cfg(test)]

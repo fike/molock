@@ -12,17 +12,31 @@ use actix_web::App;
 use actix_web::HttpResponse;
 use actix_web::HttpServer;
 use actix_web::Responder;
+use arc_swap::ArcSwap;
 use std::sync::Arc;
 use tracing::info;
 use utoipa::OpenApi;
 use utoipa_swagger_ui::{SwaggerUi, Url};
 
-/// Runs the Molock HTTP server.
+/// Runs the Molock HTTP server with a static `RuleEngine`.
 ///
 /// # Errors
 ///
 /// Returns an error if the server fails to bind to the specified address or if worker startup fails.
 pub async fn run_server(config: Config, rule_engine: Arc<RuleEngine>) -> anyhow::Result<Server> {
+    let rule_engine_swap = Arc::new(ArcSwap::from(rule_engine));
+    run_server_with_swap(config, rule_engine_swap).await
+}
+
+/// Runs the Molock HTTP server backed by a hot-reloadable `ArcSwap<RuleEngine>`.
+///
+/// # Errors
+///
+/// Returns an error if the server fails to bind to the specified address or if worker startup fails.
+pub async fn run_server_with_swap(
+    config: Config,
+    rule_engine: Arc<ArcSwap<RuleEngine>>,
+) -> anyhow::Result<Server> {
     let server_config = config.server.clone();
     let addr = format!("{}:{}", server_config.host, server_config.port);
 
@@ -34,10 +48,7 @@ pub async fn run_server(config: Config, rule_engine: Arc<RuleEngine>) -> anyhow:
     let swagger_urls = vec![(Url::new("Molock API", "/api-docs/openapi.json"), openapi)];
 
     let server = HttpServer::new(move || {
-        let app_state = web::Data::new(AppState {
-            config: config.clone(),
-            rule_engine: rule_engine.clone(),
-        });
+        let app_state = web::Data::new(AppState::with_swap(config.clone(), rule_engine.clone()));
 
         App::new()
             .wrap(tracing_middleware())
@@ -67,7 +78,27 @@ async fn openapi_json_handler() -> impl Responder {
 #[derive(Clone)]
 pub struct AppState {
     pub config: Config,
-    pub rule_engine: Arc<RuleEngine>,
+    pub rule_engine: Arc<ArcSwap<RuleEngine>>,
+}
+
+impl AppState {
+    /// Creates an `AppState` wrapping a single `RuleEngine` snapshot.
+    #[must_use]
+    pub fn new(config: Config, rule_engine: Arc<RuleEngine>) -> Self {
+        Self {
+            config,
+            rule_engine: Arc::new(ArcSwap::from(rule_engine)),
+        }
+    }
+
+    /// Creates an `AppState` backed by a shared `ArcSwap<RuleEngine>`.
+    #[must_use]
+    pub const fn with_swap(config: Config, rule_engine: Arc<ArcSwap<RuleEngine>>) -> Self {
+        Self {
+            config,
+            rule_engine,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -104,10 +135,7 @@ mod tests {
         };
 
         let rule_engine = Arc::new(RuleEngine::new(&config.endpoints));
-        let app_state = AppState {
-            config: config.clone(),
-            rule_engine: rule_engine.clone(),
-        };
+        let app_state = AppState::new(config, rule_engine);
 
         assert_eq!(app_state.config.endpoints.len(), 1);
         assert_eq!(app_state.config.endpoints[0].name, "Test");

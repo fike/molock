@@ -141,8 +141,8 @@ async fn process_request(
         .unwrap_or("unknown")
         .to_string();
 
-    let response = match data
-        .rule_engine
+    let active_engine = data.rule_engine.load();
+    let response = match active_engine
         .execute(
             &method,
             &path,
@@ -223,10 +223,7 @@ mod tests {
         let mut config = Config::default();
         config.server.max_request_size = 1024 * 1024;
         let rule_engine = Arc::new(RuleEngine::new(&config.endpoints));
-        let app_state = web::Data::new(AppState {
-            config,
-            rule_engine,
-        });
+        let app_state = web::Data::new(AppState::new(config, rule_engine));
 
         let invalid_utf8 = vec![0, 159, 146, 150];
         let req = test::TestRequest::post().uri("/test").to_http_request();
@@ -268,10 +265,7 @@ mod tests {
             ..Config::default()
         };
         let rule_engine = Arc::new(RuleEngine::new(&config.endpoints));
-        let app_state = web::Data::new(AppState {
-            config,
-            rule_engine,
-        });
+        let app_state = web::Data::new(AppState::new(config, rule_engine));
 
         let req = test::TestRequest::get().uri("/health").to_http_request();
         let body = web::Bytes::new();
@@ -285,10 +279,7 @@ mod tests {
     async fn test_request_handler_not_found() {
         let config = Config::default();
         let rule_engine = Arc::new(RuleEngine::new(&config.endpoints));
-        let app_state = web::Data::new(AppState {
-            config,
-            rule_engine,
-        });
+        let app_state = web::Data::new(AppState::new(config, rule_engine));
 
         let req = test::TestRequest::get().uri("/missing").to_http_request();
         let body = web::Bytes::new();
@@ -332,10 +323,7 @@ mod tests {
             ..Config::default()
         };
         let rule_engine = Arc::new(RuleEngine::new(&config.endpoints));
-        let app_state = web::Data::new(AppState {
-            config,
-            rule_engine,
-        });
+        let app_state = web::Data::new(AppState::new(config, rule_engine));
 
         let req_bad_json = test::TestRequest::post().uri("/users").to_http_request();
         let resp = request_handler(
@@ -388,10 +376,7 @@ mod tests {
             ..Config::default()
         };
         let rule_engine = Arc::new(RuleEngine::new(&config.endpoints));
-        let app_state = web::Data::new(AppState {
-            config,
-            rule_engine,
-        });
+        let app_state = web::Data::new(AppState::new(config, rule_engine));
 
         let req = test::TestRequest::get().uri("/error").to_http_request();
         let body = web::Bytes::new();

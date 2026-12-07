@@ -37,7 +37,7 @@ exclude = [
 ]
 
 [features]
-default = ["otel"]
+default = ["otel", "hot-reload"]
 otel = ["opentelemetry", "opentelemetry_sdk", "opentelemetry-otlp", "opentelemetry-http", "tracing-opentelemetry", "opentelemetry-appender-tracing"]
 hot-reload = ["notify"]
 

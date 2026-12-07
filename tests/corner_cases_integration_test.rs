@@ -56,10 +56,7 @@ async fn test_integration_path_specificity() {
     };
 
     let rule_engine = Arc::new(RuleEngine::new(&config.endpoints));
-    let app_state = web::Data::new(AppState {
-        config: config.clone(),
-        rule_engine: rule_engine.clone(),
-    });
+    let app_state = web::Data::new(AppState::new(config.clone(), rule_engine.clone()));
 
     let app = test::init_service(
         App::new()
@@ -136,10 +133,7 @@ async fn test_integration_wildcard_fallback() {
     };
 
     let rule_engine = Arc::new(RuleEngine::new(&config.endpoints));
-    let app_state = web::Data::new(AppState {
-        config: config.clone(),
-        rule_engine: rule_engine.clone(),
-    });
+    let app_state = web::Data::new(AppState::new(config.clone(), rule_engine.clone()));
 
     let app = test::init_service(
         App::new()
@@ -165,10 +159,7 @@ async fn test_integration_wildcard_fallback() {
 async fn test_integration_invalid_utf8_body() {
     let config = Config::default();
     let rule_engine = Arc::new(RuleEngine::new(&config.endpoints));
-    let app_state = web::Data::new(AppState {
-        config,
-        rule_engine,
-    });
+    let app_state = web::Data::new(AppState::new(config, rule_engine));
 
     let app = test::init_service(
         App::new()
@@ -191,10 +182,7 @@ async fn test_integration_invalid_utf8_body() {
 async fn test_integration_unmatched_route_returns_404() {
     let config = Config::default();
     let rule_engine = Arc::new(RuleEngine::new(&config.endpoints));
-    let app_state = web::Data::new(AppState {
-        config,
-        rule_engine,
-    });
+    let app_state = web::Data::new(AppState::new(config, rule_engine));
 
     let app = test::init_service(
         App::new()
@@ -245,10 +233,7 @@ async fn test_integration_invalid_json_body_returns_400() {
     };
 
     let rule_engine = Arc::new(RuleEngine::new(&config.endpoints));
-    let app_state = web::Data::new(AppState {
-        config,
-        rule_engine,
-    });
+    let app_state = web::Data::new(AppState::new(config, rule_engine));
 
     let app = test::init_service(
         App::new()
@@ -300,10 +285,7 @@ async fn test_integration_schema_validation_failure_returns_400() {
     };
 
     let rule_engine = Arc::new(RuleEngine::new(&config.endpoints));
-    let app_state = web::Data::new(AppState {
-        config,
-        rule_engine,
-    });
+    let app_state = web::Data::new(AppState::new(config, rule_engine));
 
     let app = test::init_service(
         App::new()
@@ -357,10 +339,7 @@ async fn test_integration_missing_body_for_schema_returns_400() {
     };
 
     let rule_engine = Arc::new(RuleEngine::new(&config.endpoints));
-    let app_state = web::Data::new(AppState {
-        config,
-        rule_engine,
-    });
+    let app_state = web::Data::new(AppState::new(config, rule_engine));
 
     let app = test::init_service(
         App::new()
@@ -411,10 +390,7 @@ endpoints:
 
     let config = molock::config::ConfigLoader::from_file(&config_path).unwrap();
     let rule_engine = Arc::new(RuleEngine::new(&config.endpoints));
-    let app_state = web::Data::new(AppState {
-        config,
-        rule_engine,
-    });
+    let app_state = web::Data::new(AppState::new(config, rule_engine));
 
     let app = test::init_service(
         App::new()
@@ -436,4 +412,132 @@ endpoints:
         .to_request();
     let bad_resp = test::call_service(&app, bad_req).await;
     assert_eq!(bad_resp.status(), 400);
+}
+
+#[actix_web::test]
+async fn test_integration_hot_reload_updates_live_routes_and_preserves_state() {
+    let dir = tempfile::tempdir().unwrap();
+    let config_path = dir.path().join("molock.yaml");
+    std::fs::write(
+        &config_path,
+        r#"
+server:
+  port: 8080
+  workers: 1
+telemetry:
+  enabled: false
+endpoints:
+  - name: "Counter"
+    method: GET
+    path: "/counter"
+    stateful: true
+    state_key: "client_ip"
+    responses:
+      - status: 200
+        body: "count={{request_count}}"
+        default: true
+  - name: "V1"
+    method: GET
+    path: "/v1"
+    responses:
+      - status: 200
+        body: "old"
+        default: true
+"#,
+    )
+    .unwrap();
+
+    let config = molock::config::ConfigLoader::from_file(&config_path).unwrap();
+    let initial_engine = Arc::new(RuleEngine::try_new(&config.endpoints).unwrap());
+    let rule_engine_swap = Arc::new(arc_swap::ArcSwap::from(initial_engine));
+    let app_state = web::Data::new(AppState::with_swap(config, rule_engine_swap.clone()));
+
+    let app = test::init_service(
+        App::new()
+            .app_data(app_state.clone())
+            .default_service(web::to(molock::server::request_handler)),
+    )
+    .await;
+
+    // Initial hits: stateful counter increments 1 -> 2, /v1 returns "old", /v2 returns 404
+    let resp =
+        test::call_service(&app, test::TestRequest::get().uri("/counter").to_request()).await;
+    assert_eq!(resp.status(), 200);
+    assert_eq!(resp.headers().get("X-Request-Count").unwrap(), "1");
+
+    let resp =
+        test::call_service(&app, test::TestRequest::get().uri("/counter").to_request()).await;
+    assert_eq!(resp.status(), 200);
+    assert_eq!(resp.headers().get("X-Request-Count").unwrap(), "2");
+
+    let resp = test::call_service(&app, test::TestRequest::get().uri("/v1").to_request()).await;
+    assert_eq!(resp.status(), 200);
+    assert_eq!(test::read_body(resp).await, web::Bytes::from_static(b"old"));
+
+    let resp = test::call_service(&app, test::TestRequest::get().uri("/v2").to_request()).await;
+    assert_eq!(resp.status(), 404);
+
+    // Reload valid updated config: /v1 -> "new", add /v2 -> "added", keep /counter
+    std::fs::write(
+        &config_path,
+        r#"
+server:
+  port: 8080
+  workers: 1
+telemetry:
+  enabled: false
+endpoints:
+  - name: "Counter"
+    method: GET
+    path: "/counter"
+    stateful: true
+    state_key: "client_ip"
+    responses:
+      - status: 200
+        body: "count={{request_count}}"
+        default: true
+  - name: "V1"
+    method: GET
+    path: "/v1"
+    responses:
+      - status: 200
+        body: "new"
+        default: true
+  - name: "V2"
+    method: GET
+    path: "/v2"
+    responses:
+      - status: 200
+        body: "added"
+        default: true
+"#,
+    )
+    .unwrap();
+
+    molock::rules::reload_rules_from_file(&config_path, &rule_engine_swap).unwrap();
+
+    let resp = test::call_service(&app, test::TestRequest::get().uri("/v1").to_request()).await;
+    assert_eq!(resp.status(), 200);
+    assert_eq!(test::read_body(resp).await, web::Bytes::from_static(b"new"));
+
+    let resp = test::call_service(&app, test::TestRequest::get().uri("/v2").to_request()).await;
+    assert_eq!(resp.status(), 200);
+    assert_eq!(
+        test::read_body(resp).await,
+        web::Bytes::from_static(b"added")
+    );
+
+    // StateManager counter must be preserved at 3 (not reset to 1)
+    let resp =
+        test::call_service(&app, test::TestRequest::get().uri("/counter").to_request()).await;
+    assert_eq!(resp.status(), 200);
+    assert_eq!(resp.headers().get("X-Request-Count").unwrap(), "3");
+
+    // Invalid YAML reload fails cleanly without corrupting active rules
+    std::fs::write(&config_path, "invalid: [yaml").unwrap();
+    assert!(molock::rules::reload_rules_from_file(&config_path, &rule_engine_swap).is_err());
+
+    let resp = test::call_service(&app, test::TestRequest::get().uri("/v1").to_request()).await;
+    assert_eq!(resp.status(), 200);
+    assert_eq!(test::read_body(resp).await, web::Bytes::from_static(b"new"));
 }

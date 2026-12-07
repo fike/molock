@@ -22,6 +22,12 @@ impl ResponseExecutor {
         Self { state_manager }
     }
 
+    /// Returns the shared `StateManager` instance.
+    #[must_use]
+    pub fn state_manager(&self) -> Arc<StateManager> {
+        self.state_manager.clone()
+    }
+
     /// Executes the response for a matched endpoint.
     ///
     /// # Errors

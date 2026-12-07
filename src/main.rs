@@ -6,7 +6,7 @@ use arc_swap::ArcSwap;
 use clap::Parser;
 use molock::config::ConfigLoader;
 use molock::rules::RuleEngine;
-use molock::server::run_server;
+use molock::server::app::run_server_with_swap;
 use molock::telemetry::{init_telemetry, shutdown_telemetry};
 use molock::utils::shutdown_signal;
 use std::path::{Path, PathBuf};
@@ -42,7 +42,7 @@ async fn run(args: Args) -> anyhow::Result<()> {
         start_hot_reload(&args.config, rule_engine_swap.clone());
     }
 
-    let server = run_server(config, rule_engine).await?;
+    let server = run_server_with_swap(config, rule_engine_swap).await?;
 
     info!("Molock server is running");
     info!("Press Ctrl+C to shutdown");
@@ -70,46 +70,78 @@ fn start_hot_reload(config_path: &Path, rule_engine_swap: Arc<ArcSwap<RuleEngine
     use std::sync::mpsc;
 
     let (tx, rx) = mpsc::channel();
-    let mut watcher: RecommendedWatcher = Watcher::new(tx, notify::Config::default()).unwrap();
+    let mut watcher: RecommendedWatcher = match Watcher::new(tx, notify::Config::default()) {
+        Ok(w) => w,
+        Err(e) => {
+            tracing::error!("Failed to initialize hot-reload file watcher: {e}");
+            return;
+        }
+    };
 
-    watcher
-        .watch(config_path, RecursiveMode::NonRecursive)
-        .unwrap();
+    let watch_dir = config_path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+
+    if let Err(e) = watcher.watch(watch_dir, RecursiveMode::NonRecursive) {
+        tracing::error!(
+            "Failed to watch {} for hot-reload: {e}",
+            watch_dir.display()
+        );
+        return;
+    }
 
     let config_path = config_path.to_path_buf();
-    tokio::spawn(async move {
-        while let Ok(Ok(event)) = rx.recv() {
-            if let notify::Event {
-                kind: notify::EventKind::Modify(_),
-                paths,
-                ..
-            } = event
-            {
-                if paths.iter().any(|p| p == &config_path) {
-                    info!("Configuration file modified, reloading...");
-                    match ConfigLoader::from_file(&config_path) {
-                        Ok(new_config) => match RuleEngine::try_new(&new_config.endpoints) {
-                            Ok(engine) => {
-                                rule_engine_swap.store(Arc::new(engine));
-                                info!("Configuration reloaded successfully");
-                            }
-                            Err(e) => {
-                                tracing::error!("Failed to initialize reloaded rules: {}", e);
-                            }
-                        },
-                        Err(e) => {
-                            tracing::error!("Failed to reload configuration: {}", e);
-                        }
-                    }
+    let target_name = config_path.file_name().map(std::ffi::OsStr::to_os_string);
+
+    if let Err(e) = std::thread::Builder::new()
+        .name("molock-hot-reload".to_string())
+        .spawn(move || {
+            // Keep watcher alive for the lifetime of the background thread
+            let _watcher = watcher;
+            while let Ok(Ok(event)) = rx.recv() {
+                if !matches!(
+                    event.kind,
+                    notify::EventKind::Modify(_)
+                        | notify::EventKind::Create(_)
+                        | notify::EventKind::Access(notify::event::AccessKind::Close(
+                            notify::event::AccessMode::Write
+                        ))
+                ) {
+                    continue;
+                }
+
+                let matches_target = event.paths.iter().any(|p| {
+                    p == &config_path
+                        || (target_name.is_some() && p.file_name() == target_name.as_deref())
+                });
+                if !matches_target {
+                    continue;
+                }
+
+                // Coalesce bursty editor writes / atomic renames before reloading
+                while rx
+                    .recv_timeout(std::time::Duration::from_millis(50))
+                    .is_ok()
+                {}
+
+                info!("Configuration file modified, reloading...");
+                match molock::rules::reload_rules_from_file(&config_path, &rule_engine_swap) {
+                    Ok(()) => info!("Configuration reloaded successfully"),
+                    Err(e) => tracing::error!("Failed to reload configuration: {e}"),
                 }
             }
-        }
-    });
+        })
+    {
+        tracing::error!("Failed to spawn hot-reload thread: {e}");
+    }
 }
 
 #[cfg(not(feature = "hot-reload"))]
 fn start_hot_reload(_config_path: &Path, _rule_engine_swap: Arc<ArcSwap<RuleEngine>>) {
-    info!("Hot reload feature is not enabled");
+    tracing::warn!(
+        "--hot-reload requested, but molock was compiled without the 'hot-reload' feature"
+    );
 }
 
 #[cfg(test)]
@@ -163,16 +195,40 @@ mod tests {
 
         start_hot_reload(&config_path, rule_engine_swap.clone());
 
-        // Give watcher some time to start
+        // Give watcher thread time to start
         tokio::time::sleep(tokio::time::Duration::from_millis(200)).await;
 
-        // Trigger change
-        let mut file = File::create(&config_path).unwrap();
-        writeln!(file, "server:\n  host: 127.0.0.1\n  port: 0\n  workers: 1\n  max_request_size: 1048576\nendpoints: []\ntelemetry:\n  enabled: false").unwrap();
-        file.flush().unwrap();
-        drop(file);
+        // Trigger change that adds an endpoint
+        std::fs::write(
+            &config_path,
+            "server:\n  host: 127.0.0.1\n  port: 8080\n  workers: 1\n  max_request_size: 1048576\nendpoints:\n  - name: \"Reloaded\"\n    method: GET\n    path: \"/reloaded\"\n    responses:\n      - status: 200\n        body: \"ok\"\n        default: true\ntelemetry:\n  enabled: false\n",
+        )
+        .unwrap();
 
-        // Give some time for event to be processed
-        tokio::time::sleep(tokio::time::Duration::from_millis(1000)).await;
+        // Wait up to 2s for hot reload to update the swap
+        let mut updated = false;
+        for _ in 0..20 {
+            if rule_engine_swap
+                .load()
+                .execute(
+                    "GET",
+                    "/reloaded",
+                    "",
+                    &std::collections::HashMap::new(),
+                    None,
+                    "127.0.0.1",
+                )
+                .await
+                .is_ok()
+            {
+                updated = true;
+                break;
+            }
+            tokio::time::sleep(tokio::time::Duration::from_millis(100)).await;
+        }
+        assert!(
+            updated,
+            "Expected hot reload to swap in the new /reloaded endpoint"
+        );
     }
 }
