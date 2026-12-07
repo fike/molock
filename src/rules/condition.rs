@@ -995,11 +995,59 @@ mod tests {
             "(a == 1",
             "== 5",
             "path matches '['",
+            "a & b",
+            "a | b",
+            "path == \"unclosed\\",
+            "body.[0]",
+            "body[abc]",
+            "body[-1]",
+            "[1, 2",
+            "a == 1 trailing",
+            "-true",
         ] {
             assert!(
                 CompiledCondition::compile(bad).is_err(),
                 "Expected error for condition '{bad}'"
             );
         }
+    }
+
+    #[test]
+    fn test_extended_operators_types_escapes_and_lengths() {
+        let mut ctx = base_ctx();
+        ctx.method = "PUT".to_string();
+        ctx.path = "/items/42".to_string();
+        ctx.headers
+            .insert("X-Custom".to_string(), "line1\nline2".to_string());
+        ctx.query = "score=-1.5&mode=fast".to_string();
+        let body = json!({
+            "active": true,
+            "ratio": -1.5,
+            "count": 4,
+            "tags": ["alpha", "beta"],
+            "meta": {"a": 1, "b": 2},
+            "empty_list": []
+        });
+
+        // Escapes & negative float comparisons
+        assert!(
+            CompiledCondition::compile("headers['x-custom'] == \"line1\\nline2\" and query.score == -1.5 and body.ratio <= -1.0 and body.ratio < 0")
+                .unwrap()
+                .evaluate(&ctx, 1, Some(&body))
+        );
+
+        // Collection contains / in, object/string length, and relational bounds
+        assert!(
+            CompiledCondition::compile("body.tags contains 'alpha' and 'beta' in body.tags and 'fas' in query.mode and body.meta.length == 2 and headers.length == 1 and method.length == 3 and body.count <= 4 and body.count > 3")
+                .unwrap()
+                .evaluate(&ctx, 1, Some(&body))
+        );
+
+        // Truthiness of bare values
+        assert!(CompiledCondition::compile(
+            "body.active and body.tags and body.meta and not body.empty_list and not body.missing"
+        )
+        .unwrap()
+        .evaluate(&ctx, 1, Some(&body)));
     }
 }

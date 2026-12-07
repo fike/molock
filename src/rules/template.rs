@@ -381,7 +381,10 @@ impl RequestTemplateContext {
             self.raw_body
                 .as_deref()
                 .and_then(|raw| serde_json::from_str::<serde_json::Value>(raw).ok())
-                .map_or(Value::UNDEFINED, |val| json_to_minijinja_value(&val))
+                .map_or_else(
+                    || Value::from(BTreeMap::<String, Value>::new()),
+                    |val| json_to_minijinja_value(&val),
+                )
         })
     }
 }
@@ -594,5 +597,115 @@ mod tests {
         assert!(validate_template("static string").is_ok());
         assert!(validate_template("hello {{id}}").is_ok());
         assert!(validate_template("hello {{ unclosed").is_err());
+    }
+
+    #[test]
+    fn test_template_engine_edge_cases_and_json_types() {
+        let default_engine = TemplateEngine::default();
+        let mut ctx = sample_ctx();
+        ctx.body = Some(
+            r#"{"flag":true,"nothing":null,"ratio":1.5,"tags":["alpha","beta"],"meta":{"k":"v"}}"#
+                .to_string(),
+        );
+        let pre_parsed: serde_json::Value =
+            serde_json::from_str(ctx.body.as_deref().unwrap()).unwrap();
+        let ctx_val =
+            RequestTemplateContext::into_value(&ctx, 1, "req-42".to_string(), Some(&pre_parsed));
+
+        let rendered = default_engine
+            .render_str(
+                "{{method}}|{{path}}|{{client_ip}}|{{request_id}}|{{params.provider}}|{{body.flag}}|{{body.flag|tojson}}|{{body.nothing}}|{{body.ratio}}|{{body.tags[0]}}|{{body.meta.k}}|{{timestamp}}|{{timestamp()}}|{{timestamp(10)}}|{{random_int()}}|{{random_string()}}|{{request_body}}",
+                &ctx_val,
+            )
+            .unwrap();
+        let parts: Vec<&str> = rendered.split('|').collect();
+        assert_eq!(parts[0], "POST");
+        assert_eq!(parts[1], "/webhooks/stripe");
+        assert_eq!(parts[2], "10.0.0.5");
+        assert_eq!(parts[3], "req-42");
+        assert_eq!(parts[4], "stripe");
+        assert_eq!(parts[5], "True");
+        assert_eq!(parts[6], "true");
+        assert_eq!(parts[7], "");
+        assert_eq!(parts[8], "1.5");
+        assert_eq!(parts[9], "alpha");
+        assert_eq!(parts[10], "v");
+        assert!(chrono::DateTime::parse_from_rfc3339(parts[11]).is_ok());
+        assert!(chrono::DateTime::parse_from_rfc3339(parts[12]).is_ok());
+        assert!(chrono::DateTime::parse_from_rfc3339(parts[13]).is_ok());
+        assert!(parts[14].parse::<i64>().is_ok());
+        assert_eq!(parts[15].len(), 16);
+        assert!(parts[16].contains("\"ratio\":1.5"));
+
+        // Static bypass & fallback rendering
+        assert_eq!(
+            default_engine
+                .render_body("Missing", 0, "plain text", &ctx_val)
+                .unwrap(),
+            "plain text"
+        );
+        assert_eq!(
+            default_engine
+                .render_header("Missing", 0, "X-Static", "value", &ctx_val)
+                .unwrap(),
+            "value"
+        );
+        assert_eq!(
+            default_engine.render_str("plain", &ctx_val).unwrap(),
+            "plain"
+        );
+
+        // Helper & render error branches
+        assert!(default_engine.render_str("{{uuid(1)}}", &ctx_val).is_err());
+        assert!(default_engine
+            .render_str("{{timestamp('bad')}}", &ctx_val)
+            .is_err());
+        assert!(default_engine
+            .render_str("{{timestamp(1, 2)}}", &ctx_val)
+            .is_err());
+        assert!(default_engine
+            .render_str("{{random_int(10, 1)}}", &ctx_val)
+            .is_err());
+
+        // Template enumeration + invalid JSON raw body fallback
+        let mut bad_json_ctx = sample_ctx();
+        bad_json_ctx.body = Some("not-json".to_string());
+        let bad_val =
+            RequestTemplateContext::into_value(&bad_json_ctx, 1, "req-0".to_string(), None);
+        assert!(default_engine
+            .render_str("{{body.field}}|{{debug()}}", &bad_val)
+            .unwrap()
+            .starts_with('|'));
+
+        // Compile-time validation failures in TemplateEngine::try_new
+        let bad_body_ep = Endpoint {
+            name: "BadBody".to_string(),
+            method: "GET".to_string(),
+            path: "/b".to_string(),
+            stateful: false,
+            state_key: None,
+            schema: None,
+            schema_file: None,
+            path_regex: None,
+            headers_regex: None,
+            query_regex: None,
+            responses: vec![Response {
+                status: 200,
+                delay: None,
+                body: Some("{{ broken".to_string()),
+                headers: HashMap::new(),
+                condition: None,
+                probability: None,
+                default: true,
+            }],
+        };
+        assert!(TemplateEngine::try_new(std::slice::from_ref(&bad_body_ep)).is_err());
+
+        let mut bad_hdr_ep = bad_body_ep;
+        bad_hdr_ep.responses[0].body = None;
+        bad_hdr_ep.responses[0]
+            .headers
+            .insert("X-Test".to_string(), "{% if %}".to_string());
+        assert!(TemplateEngine::try_new(std::slice::from_ref(&bad_hdr_ep)).is_err());
     }
 }
