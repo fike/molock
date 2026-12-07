@@ -5,11 +5,15 @@ use crate::config::Endpoint;
 use crate::rules::RuleError;
 use anyhow::Context;
 use regex::Regex;
-use std::collections::HashMap;
+use std::borrow::Cow;
+use std::collections::{BTreeMap, HashMap};
 
 #[derive(Clone)]
 pub struct RuleMatcher {
     endpoints: Vec<Endpoint>,
+    routers: HashMap<String, matchit::Router<Vec<usize>>>,
+    dynamic_fallback_indices: HashMap<String, Vec<usize>>,
+    custom_regex_indices: HashMap<String, Vec<usize>>,
     path_patterns: HashMap<String, Regex>,
     custom_path_regexes: HashMap<String, Regex>,
     headers_regexes: HashMap<String, HashMap<String, Regex>>,
@@ -17,7 +21,7 @@ pub struct RuleMatcher {
 }
 
 impl RuleMatcher {
-    /// Creates a new `RuleMatcher`, validating all configured regex patterns.
+    /// Creates a new `RuleMatcher`, validating all configured regex patterns and indexing routes.
     ///
     /// # Errors
     ///
@@ -28,26 +32,32 @@ impl RuleMatcher {
         let mut headers_regexes = HashMap::new();
         let mut query_regexes = HashMap::new();
 
-        // Sort endpoints by specificity:
-        // 1. Static paths (no : or *)
-        // 2. Paths with parameters (:)
-        // 3. Paths with wildcards (*)
-        // Among those, longer paths come first.
+        // Sort endpoints by precedence:
+        // 1. Static paths > Parameterized (:param) > Wildcards (*)
+        // 2. Longer paths before shorter paths
+        // 3. More constrained endpoints (headers/query/path regex) before less constrained
         endpoints.sort_by(|a, b| {
             let a_score = Self::path_specificity_score(&a.path);
             let b_score = Self::path_specificity_score(&b.path);
 
-            if a_score == b_score {
-                b.path.len().cmp(&a.path.len()) // Longer path first
-            } else {
-                b_score.cmp(&a_score) // Higher score first
-            }
+            b_score
+                .cmp(&a_score)
+                .then_with(|| b.path.len().cmp(&a.path.len()))
+                .then_with(|| Self::constraint_count(b).cmp(&Self::constraint_count(a)))
         });
 
-        for endpoint in &endpoints {
-            let normalized_path = Self::normalize_path(&endpoint.path);
+        // Pre-compile regexes first and index route groups per HTTP method.
+        let mut pattern_groups: HashMap<String, BTreeMap<String, Vec<usize>>> = HashMap::new();
+        let mut dynamic_fallback_indices: HashMap<String, Vec<usize>> = HashMap::new();
+        let mut custom_regex_indices: HashMap<String, Vec<usize>> = HashMap::new();
 
-            if normalized_path.contains(':') || normalized_path.contains('*') {
+        for (idx, endpoint) in endpoints.iter().enumerate() {
+            let normalized_path = Self::normalize_path(&endpoint.path);
+            let method_upper = endpoint.method.to_ascii_uppercase();
+
+            if !Self::is_simple_segment_pattern(&normalized_path)
+                && (normalized_path.contains(':') || normalized_path.contains('*'))
+            {
                 let re = Self::compile_path_pattern(&normalized_path);
                 path_patterns.insert(endpoint.path.clone(), re);
             }
@@ -60,6 +70,10 @@ impl RuleMatcher {
                     )
                 })?;
                 custom_path_regexes.insert(endpoint.name.clone(), re);
+                custom_regex_indices
+                    .entry(method_upper.clone())
+                    .or_default()
+                    .push(idx);
             }
 
             if let Some(ref headers_regex_map) = endpoint.headers_regex {
@@ -89,10 +103,72 @@ impl RuleMatcher {
                 }
                 query_regexes.insert(endpoint.name.clone(), re_map);
             }
+
+            if endpoint.path_regex.is_some() {
+                continue;
+            }
+
+            if normalized_path.contains(':') || normalized_path.contains('*') {
+                dynamic_fallback_indices
+                    .entry(method_upper.clone())
+                    .or_default()
+                    .push(idx);
+            }
+
+            if let Some((pattern, wildcard_base)) = Self::to_matchit_pattern(&normalized_path) {
+                let method_groups = pattern_groups.entry(method_upper).or_default();
+                method_groups.entry(pattern).or_default().push(idx);
+                if let Some(base_path) = wildcard_base {
+                    method_groups.entry(base_path).or_default().push(idx);
+                }
+            } else if !normalized_path.contains(':') && !normalized_path.contains('*') {
+                // Unreachable in practice, kept for completeness
+                dynamic_fallback_indices
+                    .entry(method_upper)
+                    .or_default()
+                    .push(idx);
+            }
+        }
+
+        // Insert candidate groups into per-method matchit radix routers.
+        // Order insertion so higher-specificity patterns (fewer dynamic segments) are inserted cleanly;
+        // if matchit rejects an ambiguous sibling pattern (e.g. /{p0} vs /{*w} on same prefix),
+        // it remains covered in `dynamic_fallback_indices`.
+        let mut routers: HashMap<String, matchit::Router<Vec<usize>>> = HashMap::new();
+        for (method_upper, groups) in pattern_groups {
+            let mut router = matchit::Router::new();
+            let mut ordered_groups: Vec<(String, Vec<usize>)> = groups
+                .into_iter()
+                .map(|(pat, mut indices)| {
+                    indices.sort_unstable();
+                    indices.dedup();
+                    (pat, indices)
+                })
+                .collect();
+            ordered_groups.sort_by_key(|(_, indices)| indices[0]);
+
+            for (pat, indices) in ordered_groups {
+                if router.insert(pat, indices.clone()).is_err() {
+                    let fallback = dynamic_fallback_indices
+                        .entry(method_upper.clone())
+                        .or_default();
+                    fallback.extend(indices);
+                }
+            }
+
+            if let Some(fallback) = dynamic_fallback_indices.get_mut(&method_upper) {
+                fallback.sort_unstable();
+                fallback.dedup();
+            }
+
+            routers.insert(method_upper, router);
         }
 
         Ok(Self {
             endpoints,
+            routers,
+            dynamic_fallback_indices,
+            custom_regex_indices,
             path_patterns,
             custom_path_regexes,
             headers_regexes,
@@ -110,6 +186,12 @@ impl RuleMatcher {
         Self::try_new(endpoints).unwrap_or_else(|e| panic!("{e}"))
     }
 
+    fn constraint_count(endpoint: &Endpoint) -> usize {
+        endpoint.headers_regex.as_ref().map_or(0, HashMap::len)
+            + endpoint.query_regex.as_ref().map_or(0, HashMap::len)
+            + usize::from(endpoint.path_regex.is_some())
+    }
+
     fn path_specificity_score(path: &str) -> i32 {
         if path.contains('*') {
             0 // Wildcard is least specific
@@ -120,18 +202,84 @@ impl RuleMatcher {
         }
     }
 
-    fn normalize_path(path: &str) -> String {
-        let normalized = if path.len() > 1 && path.ends_with('/') {
-            path[..path.len() - 1].to_string()
-        } else {
-            path.to_string()
-        };
-
-        if normalized.is_empty() {
-            "/".to_string()
-        } else {
-            normalized
+    fn normalize_path(path: &str) -> Cow<'_, str> {
+        if path.is_empty() {
+            return Cow::Borrowed("/");
         }
+        let trimmed = if path.len() > 1 && path.ends_with('/') {
+            &path[..path.len() - 1]
+        } else {
+            path
+        };
+        if trimmed.is_empty() {
+            Cow::Borrowed("/")
+        } else {
+            Cow::Borrowed(trimmed)
+        }
+    }
+
+    fn split_segments(path: &str) -> impl Iterator<Item = &str> {
+        let stripped = path.strip_prefix('/').unwrap_or(path);
+        stripped
+            .split('/')
+            .filter(|s| !stripped.is_empty() || !s.is_empty())
+    }
+
+    fn is_simple_segment_pattern(normalized_path: &str) -> bool {
+        let segments: Vec<&str> = Self::split_segments(normalized_path).collect();
+        for (idx, seg) in segments.iter().enumerate() {
+            if *seg == "*" {
+                if idx + 1 != segments.len() {
+                    return false;
+                }
+            } else if seg.contains('*') || (seg.contains(':') && !seg.starts_with(':')) {
+                return false;
+            }
+        }
+        true
+    }
+
+    /// Translates a normalized Molock route path into `(matchit_pattern, optional_wildcard_base)`.
+    fn to_matchit_pattern(normalized_path: &str) -> Option<(String, Option<String>)> {
+        if !Self::is_simple_segment_pattern(normalized_path) {
+            return None;
+        }
+
+        if normalized_path == "/" {
+            return Some(("/".to_string(), None));
+        }
+
+        let segments: Vec<&str> = Self::split_segments(normalized_path).collect();
+        let mut out = String::new();
+        let mut base_prefix: Option<String> = None;
+
+        for (idx, seg) in segments.iter().enumerate() {
+            if *seg == "*" {
+                let prefix = if out.is_empty() {
+                    "/".to_string()
+                } else {
+                    out.clone()
+                };
+                base_prefix = Some(prefix);
+                out.push_str("/{*w}");
+                break;
+            }
+            out.push('/');
+            if seg.starts_with(':') {
+                use std::fmt::Write;
+                let _ = write!(out, "{{p{idx}}}");
+            } else {
+                for ch in seg.chars() {
+                    match ch {
+                        '{' => out.push_str("{{"),
+                        '}' => out.push_str("}}"),
+                        _ => out.push(ch),
+                    }
+                }
+            }
+        }
+
+        Some((out, base_prefix))
     }
 
     /// Finds a matching endpoint for the given method and path.
@@ -156,33 +304,59 @@ impl RuleMatcher {
         query: &str,
     ) -> Result<&Endpoint, RuleError> {
         let normalized_request_path = Self::normalize_path(path);
+        let method_upper = method.to_ascii_uppercase();
 
-        for endpoint in &self.endpoints {
-            if endpoint.method.to_uppercase() != method.to_uppercase() {
-                continue;
-            }
+        let radix_match =
+            self.routers.get(&method_upper).and_then(|router| {
+                router
+                    .at(&normalized_request_path)
+                    .ok()
+                    .and_then(|matched| {
+                        matched.value.iter().copied().find(|&idx| {
+                            self.matches_constraints(&self.endpoints[idx], headers, query)
+                        })
+                    })
+            });
 
-            // 1. Match Path (Exact/Param/Wildcard OR Custom Regex)
-            let path_matches = self.custom_path_regexes.get(&endpoint.name).map_or_else(
-                || self.matches_path(&endpoint.path, &normalized_request_path),
-                |re| re.is_match(&normalized_request_path),
-            );
+        let custom_match = self
+            .custom_regex_indices
+            .get(&method_upper)
+            .and_then(|indices| {
+                indices.iter().copied().find(|&idx| {
+                    let ep = &self.endpoints[idx];
+                    self.custom_path_regexes
+                        .get(&ep.name)
+                        .is_some_and(|re| re.is_match(&normalized_request_path))
+                        && self.matches_constraints(ep, headers, query)
+                })
+            });
 
-            if !path_matches {
-                continue;
-            }
+        let best_indexed = match (radix_match, custom_match) {
+            (Some(r), Some(c)) => Some(r.min(c)),
+            (Some(r), None) => Some(r),
+            (None, Some(c)) => Some(c),
+            (None, None) => None,
+        };
 
-            // 2. Match Headers (if configured)
-            if !self.matches_headers(&endpoint.name, headers) {
-                continue;
-            }
+        // Check if an earlier (higher-precedence) dynamic fallback route outranks or recovers a miss
+        let fallback_match = self
+            .dynamic_fallback_indices
+            .get(&method_upper)
+            .and_then(|indices| {
+                indices.iter().copied().find(|&idx| {
+                    if let Some(best) = best_indexed {
+                        if idx >= best {
+                            return false;
+                        }
+                    }
+                    let ep = &self.endpoints[idx];
+                    self.matches_path(&ep.path, &normalized_request_path)
+                        && self.matches_constraints(ep, headers, query)
+                })
+            });
 
-            // 3. Match Query (if configured)
-            if !self.matches_query(&endpoint.name, query) {
-                continue;
-            }
-
-            return Ok(endpoint);
+        if let Some(winner) = fallback_match.or(best_indexed) {
+            return Ok(&self.endpoints[winner]);
         }
 
         Err(RuleError::RouteNotFound {
@@ -191,11 +365,18 @@ impl RuleMatcher {
         })
     }
 
+    fn matches_constraints(
+        &self,
+        endpoint: &Endpoint,
+        headers: &HashMap<String, String>,
+        query: &str,
+    ) -> bool {
+        self.matches_headers(&endpoint.name, headers) && self.matches_query(&endpoint.name, query)
+    }
+
     fn matches_headers(&self, endpoint_name: &str, headers: &HashMap<String, String>) -> bool {
         if let Some(re_map) = self.headers_regexes.get(endpoint_name) {
             for (header_name, re) in re_map {
-                // Incoming header keys might not be lowercase in the HashMap,
-                // but we pre-lowercased our rule keys.
                 let found = headers
                     .iter()
                     .find(|(k, _)| k.to_lowercase() == *header_name);
@@ -206,7 +387,7 @@ impl RuleMatcher {
                             return false;
                         }
                     }
-                    None => return false, // Required header missing
+                    None => return false,
                 }
             }
         }
@@ -216,7 +397,6 @@ impl RuleMatcher {
     fn matches_query(&self, endpoint_name: &str, query: &str) -> bool {
         if let Some(re_map) = self.query_regexes.get(endpoint_name) {
             for (param_name, re) in re_map {
-                // Lazy scan query string for the parameter
                 let found = query
                     .split('&')
                     .filter_map(|s| s.split_once('='))
@@ -228,7 +408,7 @@ impl RuleMatcher {
                             return false;
                         }
                     }
-                    None => return false, // Required query param missing
+                    None => return false,
                 }
             }
         }
@@ -255,19 +435,53 @@ impl RuleMatcher {
                     }
                 }
             }
+            return params;
+        }
+
+        if !normalized_endpoint.contains(':') {
+            return params;
+        }
+
+        let mut req_segs = Self::split_segments(&normalized_request);
+        for ep_seg in Self::split_segments(&normalized_endpoint) {
+            if ep_seg == "*" {
+                break;
+            }
+            let Some(req_seg) = req_segs.next() else {
+                break;
+            };
+            if let Some(name) = ep_seg.strip_prefix(':') {
+                params.insert(name.to_string(), req_seg.to_string());
+            }
         }
 
         params
     }
 
     fn matches_path(&self, endpoint_path: &str, request_path: &str) -> bool {
-        self.path_patterns.get(endpoint_path).map_or_else(
-            || {
-                let normalized_endpoint = Self::normalize_path(endpoint_path);
-                normalized_endpoint == request_path
-            },
-            |pattern| pattern.is_match(request_path),
-        )
+        if let Some(pattern) = self.path_patterns.get(endpoint_path) {
+            return pattern.is_match(request_path);
+        }
+
+        let normalized_endpoint = Self::normalize_path(endpoint_path);
+        if !normalized_endpoint.contains(':') && !normalized_endpoint.contains('*') {
+            return normalized_endpoint == request_path;
+        }
+
+        let mut req_segs = Self::split_segments(request_path);
+        for ep_seg in Self::split_segments(&normalized_endpoint) {
+            if ep_seg == "*" {
+                return true;
+            }
+            let Some(req_seg) = req_segs.next() else {
+                return false;
+            };
+            if !ep_seg.starts_with(':') && ep_seg != req_seg {
+                return false;
+            }
+        }
+
+        req_segs.next().is_none()
     }
 
     fn compile_path_pattern(path: &str) -> Regex {
@@ -287,7 +501,6 @@ impl RuleMatcher {
                     pattern.push('/');
                 }
                 '*' => {
-                    // Handle trailing wildcard gracefully
                     if pattern.ends_with('/') {
                         pattern.push_str(".*");
                     } else {
@@ -302,7 +515,6 @@ impl RuleMatcher {
             }
         }
 
-        // If pattern ends with /.*, make the slash optional to match base path
         let final_pattern = if pattern.ends_with("/.*") {
             format!("{}(/.*)?", &pattern[..pattern.len() - 3])
         } else {
@@ -538,5 +750,141 @@ mod tests {
         assert!(matcher
             .find_match_with_context("GET", "/api", &HashMap::new(), "page=abc")
             .is_err());
+    }
+
+    #[test]
+    fn test_radix_scale_precedence_with_500_plus_routes() {
+        let mut endpoints = Vec::new();
+        for i in 0..550 {
+            endpoints.push(create_test_endpoint(
+                &format!("param_{i}"),
+                &format!("/api/v1/resource-{i}/:id"),
+            ));
+        }
+        endpoints.push(create_test_endpoint("wild_v1", "/api/v1/*"));
+        endpoints.push(create_test_endpoint("catch_all", "/*"));
+        endpoints.push(create_test_endpoint(
+            "static_250_me",
+            "/api/v1/resource-250/me",
+        ));
+
+        let matcher = RuleMatcher::new(endpoints);
+
+        assert_eq!(
+            matcher
+                .find_match("GET", "/api/v1/resource-250/me")
+                .unwrap()
+                .name,
+            "static_250_me"
+        );
+        assert_eq!(
+            matcher
+                .find_match("GET", "/api/v1/resource-250/999")
+                .unwrap()
+                .name,
+            "param_250"
+        );
+        assert_eq!(
+            matcher
+                .find_match("GET", "/api/v1/other/nested")
+                .unwrap()
+                .name,
+            "wild_v1"
+        );
+        assert_eq!(
+            matcher.find_match("GET", "/completely/other").unwrap().name,
+            "catch_all"
+        );
+    }
+
+    #[test]
+    fn test_overlapping_parameter_names_at_same_segment() {
+        let endpoints = vec![
+            create_test_endpoint("user_by_id", "/users/:id"),
+            create_test_endpoint("user_orders", "/users/:user_id/orders/:order_id"),
+        ];
+        let matcher = RuleMatcher::new(endpoints);
+
+        let ep1 = matcher.find_match("GET", "/users/42").unwrap();
+        assert_eq!(ep1.name, "user_by_id");
+        let params1 = matcher.extract_path_params(&ep1.path, "/users/42");
+        assert_eq!(params1.get("id").map(String::as_str), Some("42"));
+
+        let ep2 = matcher.find_match("GET", "/users/u7/orders/o99").unwrap();
+        assert_eq!(ep2.name, "user_orders");
+        let params2 = matcher.extract_path_params(&ep2.path, "/users/u7/orders/o99");
+        assert_eq!(params2.get("user_id").map(String::as_str), Some("u7"));
+        assert_eq!(params2.get("order_id").map(String::as_str), Some("o99"));
+    }
+
+    #[test]
+    fn test_backtracking_from_constrained_static_to_param_and_wildcard() {
+        let mut constrained_static = create_test_endpoint("static_auth", "/users/me");
+        constrained_static.headers_regex = Some(HashMap::from([(
+            "Authorization".to_string(),
+            "^Bearer .+$".to_string(),
+        )]));
+
+        let mut constrained_param = create_test_endpoint("param_versioned", "/users/:id");
+        constrained_param.query_regex = Some(HashMap::from([("v".to_string(), "^2$".to_string())]));
+
+        let wildcard = create_test_endpoint("wild_users", "/users/*");
+        let matcher = RuleMatcher::new(vec![wildcard, constrained_param, constrained_static]);
+
+        let auth_headers =
+            HashMap::from([("authorization".to_string(), "Bearer secret".to_string())]);
+        // Matches static when header matches
+        assert_eq!(
+            matcher
+                .find_match_with_context("GET", "/users/me", &auth_headers, "")
+                .unwrap()
+                .name,
+            "static_auth"
+        );
+        // Header fails -> backtracks to :id when query matches v=2
+        assert_eq!(
+            matcher
+                .find_match_with_context("GET", "/users/me", &HashMap::new(), "v=2")
+                .unwrap()
+                .name,
+            "param_versioned"
+        );
+        // Header and query both fail -> backtracks to /users/*
+        assert_eq!(
+            matcher
+                .find_match_with_context("GET", "/users/me", &HashMap::new(), "")
+                .unwrap()
+                .name,
+            "wild_users"
+        );
+    }
+
+    #[test]
+    fn test_constrained_route_wins_over_unconstrained_same_path() {
+        let unconstrained = create_test_endpoint("unconstrained", "/api");
+        let mut constrained = create_test_endpoint("constrained", "/api");
+        constrained.headers_regex = Some(HashMap::from([(
+            "X-Env".to_string(),
+            "^staging$".to_string(),
+        )]));
+
+        // Listed unconstrained first intentionally
+        let matcher = RuleMatcher::new(vec![unconstrained, constrained]);
+
+        let headers = HashMap::from([("x-env".to_string(), "staging".to_string())]);
+        assert_eq!(
+            matcher
+                .find_match_with_context("GET", "/api", &headers, "")
+                .unwrap()
+                .name,
+            "constrained"
+        );
+        assert_eq!(
+            matcher
+                .find_match_with_context("GET", "/api", &HashMap::new(), "")
+                .unwrap()
+                .name,
+            "unconstrained"
+        );
     }
 }
