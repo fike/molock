@@ -1,30 +1,35 @@
 # Build stage
-FROM rust:1.93 AS builder
+FROM rust:1.93-trixie AS builder
 
 # Install required system dependencies
-RUN apt-get update && apt-get install -y \
+RUN apt-get update && apt-get install -y --no-install-recommends \
     pkg-config \
     libssl-dev \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
 
-# Copy manifests
+# Copy manifests and pre-compile dependencies for layer caching
 COPY Cargo.toml Cargo.lock ./
+RUN mkdir -p src \
+    && echo "pub fn _dummy() {}" > src/lib.rs \
+    && echo "fn main() {}" > src/main.rs \
+    && cargo build --release --features otel \
+    && rm -rf src target/release/.fingerprint/molock-* target/release/deps/molock* target/release/deps/libmolock* target/release/molock
 
-# Copy source code
+# Copy source code, configs, and tests, then build and strip binary
 COPY src ./src
 COPY config ./config
 COPY tests ./tests
-
-# Build for release
-RUN cargo build --release --features otel
+RUN touch src/lib.rs src/main.rs \
+    && cargo build --release --features otel \
+    && strip /app/target/release/molock
 
 # Runtime stage
-FROM debian:bookworm-slim
+FROM debian:trixie-slim
 
 # Install runtime dependencies
-RUN apt-get update && apt-get install -y \
+RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
     curl \
     && rm -rf /var/lib/apt/lists/*

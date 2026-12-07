@@ -1,0 +1,26 @@
+# Build & coverage artifacts
+/target/
+/coverage/
+*.profraw
+tarpaulin-report.html
+
+# VCS, agent & issue tracker metadata
+/.git/
+/.github/
+/.agents/
+/.beads/
+/.claude/
+/.dolt/
+.aider.conf.yml
+.mcp.json
+AGENTS.md
+CLAUDE.md
+GEMINI.md
+
+# Docs, benchmarks & local scan outputs
+/benchmarks/
+/docs/
+*.sarif
+.uirapia-advisories.json
+.env*
+*.log
