@@ -37,6 +37,8 @@ docker-compose.override.yml
 # Test coverage
 coverage/
 *.profraw
+/tarpaulin-report.html
+/cobertura.xml
 
 # OS generated files
 Thumbs.db
