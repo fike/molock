@@ -3,8 +3,8 @@
 
 use anyhow::Context;
 use arc_swap::ArcSwap;
-use clap::Parser;
-use molock::config::ConfigLoader;
+use clap::{Parser, Subcommand};
+use molock::config::{ConfigLoader, OpenApiImporter};
 use molock::rules::RuleEngine;
 use molock::server::app::run_server_with_recorder;
 use molock::server::proxy::TrafficRecorder;
@@ -13,6 +13,20 @@ use molock::utils::shutdown_signal;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tracing::info;
+
+#[derive(Subcommand, Debug)]
+enum Commands {
+    /// Import an OpenAPI 3.x specification into a Molock YAML configuration file.
+    Import {
+        /// Path to the OpenAPI 3.0/3.1 YAML or JSON specification file.
+        #[arg(short = 'i', long)]
+        openapi: PathBuf,
+
+        /// Destination path for the generated Molock YAML configuration file.
+        #[arg(short, long)]
+        output: PathBuf,
+    },
+}
 
 #[derive(Parser, Debug)]
 #[command(author, version, about, long_about = None)]
@@ -25,6 +39,9 @@ struct Args {
 
     #[arg(long)]
     record: Option<PathBuf>,
+
+    #[command(subcommand)]
+    command: Option<Commands>,
 }
 
 #[tokio::main]
@@ -34,6 +51,22 @@ async fn main() -> anyhow::Result<()> {
 }
 
 async fn run(args: Args) -> anyhow::Result<()> {
+    if let Some(Commands::Import { openapi, output }) = args.command {
+        let cfg = OpenApiImporter::import_to_yaml_file(&openapi, &output).with_context(|| {
+            format!(
+                "Failed to import OpenAPI specification from {}",
+                openapi.display()
+            )
+        })?;
+        println!(
+            "Imported {} endpoint(s) from {} to {}",
+            cfg.endpoints.len(),
+            openapi.display(),
+            output.display()
+        );
+        return Ok(());
+    }
+
     let config = ConfigLoader::from_file(&args.config)
         .with_context(|| format!("Failed to load config from {}", args.config.display()))?;
 
@@ -173,10 +206,38 @@ mod tests {
             config: config_path,
             hot_reload: false,
             record: None,
+            command: None,
         };
 
         let result = run(args).await;
         assert!(result.is_err());
+    }
+
+    #[tokio::test]
+    async fn test_run_import_subcommand() {
+        let dir = tempdir().unwrap();
+        let spec_path = dir.path().join("api.yaml");
+        let output_path = dir.path().join("generated.yaml");
+        std::fs::write(
+            &spec_path,
+            "openapi: \"3.0.3\"\ninfo:\n  title: CLI\n  version: \"1.0\"\npaths:\n  /ping:\n    get:\n      responses:\n        \"200\":\n          description: pong\n",
+        )
+        .unwrap();
+
+        let args = Args {
+            config: PathBuf::from("unused.yaml"),
+            hot_reload: false,
+            record: None,
+            command: Some(Commands::Import {
+                openapi: spec_path,
+                output: output_path.clone(),
+            }),
+        };
+
+        run(args).await.unwrap();
+        let loaded = ConfigLoader::from_file(&output_path).unwrap();
+        assert_eq!(loaded.endpoints.len(), 1);
+        assert_eq!(loaded.endpoints[0].path, "/ping");
     }
 
     #[tokio::test]
@@ -190,6 +251,7 @@ mod tests {
             config: config_path,
             hot_reload: false,
             record: None,
+            command: None,
         };
 
         // This will at least cover the telemetry init and server creation

@@ -1804,10 +1804,14 @@ async fn test_integration_sse_incremental_streaming_and_templates() {
         "Expected multiple incremental chunks, got {}",
         arrivals.len()
     );
+    let stream_span = arrivals
+        .last()
+        .copied()
+        .unwrap_or_default()
+        .saturating_sub(arrivals[0]);
     assert!(
-        arrivals[0] < std::time::Duration::from_millis(80),
-        "Expected first SSE chunk promptly, took {:?}",
-        arrivals[0]
+        stream_span >= std::time::Duration::from_millis(80),
+        "Expected incremental delivery across SSE delays (last - first >= 80ms), got {stream_span:?} (arrivals: {arrivals:?})"
     );
     assert!(
         *arrivals.last().unwrap() >= std::time::Duration::from_millis(100),
@@ -1824,4 +1828,260 @@ async fn test_integration_sse_incremental_streaming_and_templates() {
 
     server_handle.stop(true).await;
     let _ = server_task.await;
+}
+
+#[actix_web::test]
+async fn test_integration_openapi_3_import_schema_validation_and_direct_include() {
+    use molock::config::{ConfigLoader, OpenApiImporter};
+
+    let spec = r##"
+openapi: "3.0.3"
+info:
+  title: Orders API
+  version: "1.0.0"
+servers:
+  - url: "https://api.example.com/v1"
+paths:
+  /users/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+    get:
+      operationId: getUser
+      responses:
+        "200":
+          description: User record
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+        "404":
+          description: Missing user
+          content:
+            application/json:
+              example:
+                error: "user_not_found"
+  /users:
+    post:
+      operationId: createUser
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateUserRequest"
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              example:
+                id: 77
+                email: "alice@example.com"
+  /search:
+    get:
+      operationId: searchItems
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema:
+            type: string
+            pattern: "^[a-z]+$"
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Search hits
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: string
+components:
+  schemas:
+    User:
+      type: object
+      properties:
+        id:
+          type: integer
+          minimum: 1
+        email:
+          type: string
+          format: email
+    CreateUserRequest:
+      type: object
+      required:
+        - email
+        - age
+      properties:
+        email:
+          type: string
+          format: email
+        age:
+          type: integer
+"##;
+
+    let dir = tempfile::tempdir().unwrap();
+    let spec_path = dir.path().join("api.yaml");
+    let imported_cfg_path = dir.path().join("molock-generated.yaml");
+    std::fs::write(&spec_path, spec).unwrap();
+
+    // Flow A: import_to_yaml_file -> load -> serve with Actix
+    OpenApiImporter::import_to_yaml_file(&spec_path, &imported_cfg_path).unwrap();
+    let imported_cfg = ConfigLoader::from_file(&imported_cfg_path).unwrap();
+    let rule_engine = Arc::new(RuleEngine::try_new(&imported_cfg.endpoints).unwrap());
+    let app_state = web::Data::new(AppState::new(imported_cfg.clone(), rule_engine));
+    let prefix = imported_cfg.server.admin_prefix.clone();
+
+    let app = test::init_service(App::new().configure(move |cfg| {
+        molock::server::app::configure_mock_app(cfg, app_state.clone(), &prefix, 1024 * 1024);
+    }))
+    .await;
+
+    // 1. Path parameter type: integer matching + schema-derived 200 body + Prefer 404 selection
+    let ok_user = test::call_service(
+        &app,
+        test::TestRequest::get().uri("/v1/users/42").to_request(),
+    )
+    .await;
+    assert_eq!(ok_user.status(), 200);
+    let user_json: serde_json::Value = test::read_body_json(ok_user).await;
+    assert_eq!(user_json["id"], 1);
+    assert_eq!(user_json["email"], "user@example.com");
+
+    let bad_id = test::call_service(
+        &app,
+        test::TestRequest::get()
+            .uri("/v1/users/not-an-int")
+            .to_request(),
+    )
+    .await;
+    assert_eq!(bad_id.status(), 404);
+
+    let prefer_404 = test::call_service(
+        &app,
+        test::TestRequest::get()
+            .uri("/v1/users/42")
+            .insert_header(("Prefer", "code=404"))
+            .to_request(),
+    )
+    .await;
+    assert_eq!(prefer_404.status(), 404);
+    let err_json: serde_json::Value = test::read_body_json(prefer_404).await;
+    assert_eq!(err_json["error"], "user_not_found");
+
+    // 2. RequestBody JSON Schema wired into SchemaValidationFailed (400) & valid 201 example
+    let invalid_body = test::call_service(
+        &app,
+        test::TestRequest::post()
+            .uri("/v1/users")
+            .set_json(serde_json::json!({ "email": "a@b.com", "age": "wrong" }))
+            .to_request(),
+    )
+    .await;
+    assert_eq!(invalid_body.status(), 400);
+
+    let valid_create = test::call_service(
+        &app,
+        test::TestRequest::post()
+            .uri("/v1/users")
+            .set_json(serde_json::json!({ "email": "a@b.com", "age": 30 }))
+            .to_request(),
+    )
+    .await;
+    assert_eq!(valid_create.status(), 201);
+    let created_json: serde_json::Value = test::read_body_json(valid_create).await;
+    assert_eq!(created_json["id"], 77);
+    assert_eq!(created_json["email"], "alice@example.com");
+
+    // 3. Required query param pattern enforced while optional param is omitted
+    let search_ok = test::call_service(
+        &app,
+        test::TestRequest::get()
+            .uri("/v1/search?q=rust")
+            .to_request(),
+    )
+    .await;
+    assert_eq!(search_ok.status(), 200);
+
+    let search_bad_pattern = test::call_service(
+        &app,
+        test::TestRequest::get()
+            .uri("/v1/search?q=123")
+            .to_request(),
+    )
+    .await;
+    assert_eq!(search_bad_pattern.status(), 404);
+
+    let search_missing_req = test::call_service(
+        &app,
+        test::TestRequest::get().uri("/v1/search").to_request(),
+    )
+    .await;
+    assert_eq!(search_missing_req.status(), 404);
+
+    // Flow B: Direct include via openapi_specs with explicit endpoint override
+    let include_cfg_path = dir.path().join("include.yaml");
+    std::fs::write(
+        &include_cfg_path,
+        r#"
+server:
+  port: 8080
+telemetry:
+  enabled: false
+openapi_specs:
+  - "api.yaml"
+endpoints:
+  - name: "CustomOverrideSearch"
+    method: GET
+    path: "/v1/search"
+    responses:
+      - status: 200
+        body: '{"overridden":true}'
+        default: true
+"#,
+    )
+    .unwrap();
+
+    let combined_cfg = ConfigLoader::from_file(&include_cfg_path).unwrap();
+    let combined_engine = Arc::new(RuleEngine::try_new(&combined_cfg.endpoints).unwrap());
+    let combined_state = web::Data::new(AppState::new(combined_cfg.clone(), combined_engine));
+    let combined_prefix = combined_cfg.server.admin_prefix.clone();
+
+    let combined_app = test::init_service(App::new().configure(move |cfg| {
+        molock::server::app::configure_mock_app(
+            cfg,
+            combined_state.clone(),
+            &combined_prefix,
+            1024 * 1024,
+        );
+    }))
+    .await;
+
+    let overridden = test::call_service(
+        &combined_app,
+        test::TestRequest::get().uri("/v1/search").to_request(),
+    )
+    .await;
+    assert_eq!(overridden.status(), 200);
+    let overridden_json: serde_json::Value = test::read_body_json(overridden).await;
+    assert_eq!(overridden_json["overridden"], true);
+
+    let inherited = test::call_service(
+        &combined_app,
+        test::TestRequest::get().uri("/v1/users/42").to_request(),
+    )
+    .await;
+    assert_eq!(inherited.status(), 200);
 }

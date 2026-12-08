@@ -196,3 +196,18 @@ Stream incremental `text/event-stream` responses using `sse` (or `stream`) with 
             data: "[DONE]"
             delay: "50ms"
 ```
+
+### OpenAPI 3.x Import & Spec-Driven Mocking
+
+Generate a standalone runnable Molock YAML configuration from an OpenAPI 3.0 or 3.1 specification (converting parameters, request body JSON schemas, and response examples/defaults):
+
+```bash
+molock import --openapi ./openapi.yaml --output ./molock-config.yaml
+```
+
+Or include one or more OpenAPI 3.x specs directly in your Molock config while overriding individual routes in `endpoints:`:
+
+```yaml
+openapi_specs:
+  - "./openapi.yaml"
+```

@@ -15,6 +15,9 @@ pub struct Config {
     pub telemetry: TelemetryConfig,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub proxy: Option<ProxyConfig>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub openapi_specs: Vec<String>,
+    #[serde(default)]
     pub endpoints: Vec<Endpoint>,
 }
 

@@ -118,6 +118,46 @@ impl ConfigLoader {
             }
         }
 
+        if !config.openapi_specs.is_empty() {
+            let mut existing_routes: std::collections::HashSet<(String, String)> = config
+                .endpoints
+                .iter()
+                .map(|ep| (ep.method.to_ascii_uppercase(), ep.path.clone()))
+                .collect();
+            let mut used_names: std::collections::HashSet<String> =
+                config.endpoints.iter().map(|ep| ep.name.clone()).collect();
+
+            for spec_entry in config.openapi_specs.clone() {
+                if spec_entry.trim().is_empty() {
+                    anyhow::bail!("Config 'openapi_specs' path cannot be empty");
+                }
+                let resolved_spec = Self::resolve_path_relative_to_config(&spec_entry, base_dir);
+                let imported = crate::config::openapi_import::OpenApiImporter::endpoints_from_file(
+                    &resolved_spec,
+                )?;
+                for mut ep in imported {
+                    let key = (ep.method.to_ascii_uppercase(), ep.path.clone());
+                    if existing_routes.contains(&key) {
+                        continue;
+                    }
+                    if !used_names.insert(ep.name.clone()) {
+                        let base = ep.name.clone();
+                        let mut suffix = 2_usize;
+                        loop {
+                            let candidate = format!("{base} (#{suffix})");
+                            if used_names.insert(candidate.clone()) {
+                                ep.name = candidate;
+                                break;
+                            }
+                            suffix += 1;
+                        }
+                    }
+                    existing_routes.insert(key);
+                    config.endpoints.push(ep);
+                }
+            }
+        }
+
         Ok(())
     }
 
@@ -1429,5 +1469,80 @@ endpoints:
                 "Expected error for invalid fault/sse config:\n{bad}"
             );
         }
+    }
+
+    #[test]
+    fn test_openapi_specs_include_and_override() {
+        let dir = tempfile::tempdir().unwrap();
+        let spec_path = dir.path().join("petstore.yaml");
+        fs::write(
+            &spec_path,
+            r#"
+openapi: "3.0.3"
+info:
+  title: Petstore
+  version: "1.0"
+paths:
+  /pets:
+    get:
+      operationId: listPets
+      responses:
+        "200":
+          description: ok
+          content:
+            application/json:
+              example:
+                - id: 1
+                  name: "Fido"
+    post:
+      operationId: createPet
+      responses:
+        "201":
+          description: created
+          content:
+            application/json:
+              example:
+                id: 2
+"#,
+        )
+        .unwrap();
+
+        let cfg_path = dir.path().join("molock-config.yaml");
+        fs::write(
+            &cfg_path,
+            r#"
+server:
+  port: 8080
+telemetry:
+  enabled: false
+openapi_specs:
+  - "petstore.yaml"
+endpoints:
+  - name: "OverrideGetPets"
+    method: GET
+    path: "/pets"
+    responses:
+      - status: 200
+        body: '[{"id":999,"name":"Override"}]'
+        default: true
+"#,
+        )
+        .unwrap();
+
+        let loaded = ConfigLoader::from_file(&cfg_path).unwrap();
+        assert_eq!(loaded.endpoints.len(), 2);
+        assert_eq!(loaded.endpoints[0].name, "OverrideGetPets");
+        assert_eq!(loaded.endpoints[1].name, "createPet");
+        assert_eq!(loaded.endpoints[1].method, "POST");
+
+        // Empty spec path or missing spec fails
+        assert!(ConfigLoader::parse_str(
+            "server:\n  port: 8080\ntelemetry:\n  enabled: false\nopenapi_specs:\n  - \"\"\n"
+        )
+        .is_err());
+        assert!(ConfigLoader::parse_str(
+            "server:\n  port: 8080\ntelemetry:\n  enabled: false\nopenapi_specs:\n  - \"missing.yaml\"\n"
+        )
+        .is_err());
     }
 }
