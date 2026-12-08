@@ -3,7 +3,7 @@
 /* global default_theme, default_dark_theme, default_light_theme, hljs, ClipboardJS */
 
 // Fix back button cache problem
-window.onunload = function() { };
+/* unload listener omitted for Permissions-Policy and bfcache compatibility */
 
 // Global variable, shared between modules
 function playground_text(playground, hidden = true) {
@@ -563,6 +563,7 @@ aria-label="Show hidden lines"></button>';
             // reflow after updating the display.
             sidebar.offsetHeight;
         }
+        if (sidebarToggleButton.tagName === 'BUTTON') { sidebarCheckbox.click(); }
     });
 
     function showSidebar() {

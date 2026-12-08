@@ -8,7 +8,7 @@
 
         <!-- Custom HTML head -->
 
-        <meta name="description" content="">
+        <meta name="description" content="High-performance HTTP mock server in Rust with OpenAPI 3.x mocking, traffic recording, chaos fault injection, SSE streaming, async webhooks, and native OpenTelemetry.">
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <meta name="theme-color" content="#ffffff">
 
@@ -20,7 +20,6 @@
         <link rel="stylesheet" href="css/print-9e4910d8.css" media="print">
 
         <!-- Fonts -->
-        <link rel="stylesheet" href="fonts/fonts-9644e21d.css">
 
         <!-- Highlight.js Stylesheets -->
         <link rel="stylesheet" id="mdbook-highlight-css" href="highlight-493f70e1.css">
@@ -28,6 +27,7 @@
         <link rel="stylesheet" id="mdbook-ayu-highlight-css" href="ayu-highlight-3fdfc3ac.css">
 
         <!-- Custom theme stylesheets -->
+        <link rel="stylesheet" href="theme/custom-7f1067e2.css">
 
 
         <!-- Provide site root and default themes to javascript -->
@@ -35,10 +35,10 @@
             const path_to_root = "";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-6ec76ac0.js";
+            window.path_to_searchindex_js = "searchindex-929d68be.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="toc-35b66e30.js"></script>
+        <script src="toc-9051d833.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -118,9 +118,9 @@
                 <div id="mdbook-menu-bar-hover-placeholder"></div>
                 <div id="mdbook-menu-bar" class="menu-bar sticky">
                     <div class="left-buttons">
-                        <label id="mdbook-sidebar-toggle" class="icon-button" for="mdbook-sidebar-toggle-anchor" title="Toggle Table of Contents" aria-label="Toggle Table of Contents" aria-controls="mdbook-sidebar">
+                        <button id="mdbook-sidebar-toggle" class="icon-button" type="button" title="Toggle Table of Contents" aria-label="Toggle Table of Contents" aria-controls="mdbook-sidebar">
                             <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M0 96C0 78.3 14.3 64 32 64H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32C14.3 128 0 113.7 0 96zM0 256c0-17.7 14.3-32 32-32H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32c-17.7 0-32-14.3-32-32zM448 416c0 17.7-14.3 32-32 32H32c-17.7 0-32-14.3-32-32s14.3-32 32-32H416c17.7 0 32 14.3 32 32z"/></svg></span>
-                        </label>
+                        </button>
                         <button id="mdbook-theme-toggle" class="icon-button" type="button" title="Change theme" aria-label="Change theme" aria-haspopup="true" aria-expanded="false" aria-controls="mdbook-theme-list">
                             <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M371.3 367.1c27.3-3.9 51.9-19.4 67.2-42.9L600.2 74.1c12.6-19.5 9.4-45.3-7.6-61.2S549.7-4.4 531.1 9.6L294.4 187.2c-24 18-38.2 46.1-38.4 76.1L371.3 367.1zm-19.6 25.4l-116-104.4C175.9 290.3 128 339.6 128 400c0 3.9 .2 7.8 .6 11.6c1.8 17.5-10.2 36.4-27.8 36.4H96c-17.7 0-32 14.3-32 32s14.3 32 32 32H240c61.9 0 112-50.1 112-112c0-2.5-.1-5-.2-7.5z"/></svg></span>
                         </button>
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Molock User Guide</h1>
+                    <div class="menu-title">Molock User Guide</div>
 
                     <div class="right-buttons">
                         <a href="print.html" title="Print this book" aria-label="Print this book">
@@ -181,27 +181,34 @@
                 <div id="mdbook-content" class="content">
                     <main>
                         <h1 id="introduction"><a class="header" href="#introduction">Introduction</a></h1>
-<p>Molock is a production-ready mock server designed for high-throughput environments, CI/CD pipelines, and stress testing. Built in Rust with Actix-web, it provides configurable and observable mock endpoints with native OpenTelemetry integration.</p>
-<h2 id="-core-pillars"><a class="header" href="#-core-pillars">🏛️ Core Pillars</a></h2>
-<p>Molock is built on three foundational pillars:</p>
-<ol>
-<li>🚀 <strong>Extreme Performance</strong>: Leveraging Rust and Actix-web for zero-allocation hot paths and maximum throughput (&gt;10k req/s).</li>
-<li>🔭 <strong>Native Observability</strong>: OpenTelemetry is a first-class citizen, providing out-of-the-box traces, metrics, and logs.</li>
-<li>🛡️ <strong>Rigorous Quality</strong>: Developed using strict Test-Driven Development (TDD) with &gt;80% line/branch coverage and SLSA Level 2 supply chain security.</li>
-</ol>
-<h2 id="-architecture"><a class="header" href="#-architecture">🏗️ Architecture</a></h2>
-<p>Molock follows a modular architecture designed for speed and extensibility:</p>
-<pre class="mermaid">graph TD
-    Client[HTTP Client] --&gt; Server[Actix-web Server]
-    Server --&gt; Engine[Rule Engine]
-    Engine --&gt; Matcher{Request Matcher}
-    Matcher --&gt;|Match| Exec[Executor]
-    Matcher --&gt;|No Match| Fallback[404 Default]
-    Exec --&gt; Template[Template Renderer]
-    Template --&gt; Response[HTTP Response]
-
-    Server -.-&gt; Telemetry[Tracing/Metrics/Logs]
-    Telemetry -.-&gt; Collector[OTel Collector]
+<p>Molock is a high-performance HTTP mock server written in Rust with Actix-web, designed for CI/CD pipelines, contract testing, and chaos engineering. It combines YAML-based and OpenAPI-driven mocking with native OpenTelemetry traces, metrics, and structured logs.</p>
+<h2 id="core-pillars"><a class="header" href="#core-pillars">Core Pillars</a></h2>
+<p>Molock is built around three engineering principles:</p>
+<ul>
+<li><strong>High Throughput Routing</strong>: Built on Actix-web and a <code>matchit</code> radix-tree router with pre-compiled MiniJinja templates and conditions. On lightweight health/user endpoints it reaches over <code>10k req/s</code> under concurrency (see <a href="https://github.com/fike/molock/blob/main/BENCHMARKING.md">Benchmarking</a> for hardware and payload methodology).</li>
+<li><strong>Native Observability</strong>: OpenTelemetry is integrated out of the box with OTLP traces, cached metrics, structured JSON logs, and W3C <code>traceparent</code> propagation across reverse proxies and async webhooks.</li>
+<li><strong>Supply Chain &amp; Test Rigor</strong>: Built with strict Test-Driven Development (TDD), <code>&gt;80%</code> CI coverage enforcement, automated AppSec scanning, and <a href="releases.html">SLSA Level 3 provenance</a> on release artifacts.</li>
+</ul>
+<h2 id="architecture"><a class="header" href="#architecture">Architecture</a></h2>
+<p>Incoming HTTP traffic splits between unshadowed internal admin endpoints (<code>/__molock/*</code>) and the mock rule pipeline (<code>matchit</code> routing, regex/JSON Schema matching, response templates, transport fault injection, SSE streaming, reverse proxy with <code>--record</code>, and asynchronous callbacks):</p>
+<pre class="mermaid">flowchart TD
+    Client["HTTP Client"] --&gt; Server["Actix-web HTTP Server"]
+    Server --&gt;|"/__molock/*"| Admin["Admin API &amp; Request Journal"]
+    Server --&gt;|"Mock Traffic"| Router["matchit Radix Router"]
+    Router --&gt; Match{"Rule, Regex &amp; Schema Match?"}
+    Match --&gt;|"Yes"| Exec["Response Executor"]
+    Exec --&gt; Mode{"Response Mode"}
+    Mode --&gt;|"Body / body_file"| Render["MiniJinja Template or Raw Bytes"]
+    Mode --&gt;|"sse"| SSE["SSE Stream"]
+    Mode --&gt;|"fault"| Fault["TCP/HTTP Fault Injection"]
+    Render --&gt; Resp["HTTP Response"]
+    SSE --&gt; Resp
+    Fault --&gt; Resp
+    Exec -.-&gt;|"callbacks"| Hook["Async Webhook Dispatcher"]
+    Match --&gt;|"No + proxy enabled"| Proxy["Upstream Proxy &amp; --record YAML"]
+    Match --&gt;|"No match"| NotFound["404 / 400 Error"]
+    Proxy --&gt; Resp
+    Server -.-&gt;|"OTLP gRPC/HTTP"| OTel["OTel Collector / Jaeger / Prometheus"]
 </pre>
 
 

@@ -9,7 +9,7 @@
 
         <!-- Custom HTML head -->
 
-        <meta name="description" content="">
+        <meta name="description" content="High-performance HTTP mock server in Rust with OpenAPI 3.x mocking, traffic recording, chaos fault injection, SSE streaming, async webhooks, and native OpenTelemetry.">
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <meta name="theme-color" content="#ffffff">
 
@@ -21,7 +21,6 @@
         <link rel="stylesheet" href="css/print-9e4910d8.css" media="print">
 
         <!-- Fonts -->
-        <link rel="stylesheet" href="fonts/fonts-9644e21d.css">
 
         <!-- Highlight.js Stylesheets -->
         <link rel="stylesheet" id="mdbook-highlight-css" href="highlight-493f70e1.css">
@@ -29,6 +28,7 @@
         <link rel="stylesheet" id="mdbook-ayu-highlight-css" href="ayu-highlight-3fdfc3ac.css">
 
         <!-- Custom theme stylesheets -->
+        <link rel="stylesheet" href="theme/custom-7f1067e2.css">
 
 
         <!-- Provide site root and default themes to javascript -->
@@ -36,10 +36,10 @@
             const path_to_root = "";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-6ec76ac0.js";
+            window.path_to_searchindex_js = "searchindex-929d68be.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="toc-35b66e30.js"></script>
+        <script src="toc-9051d833.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -119,9 +119,9 @@
                 <div id="mdbook-menu-bar-hover-placeholder"></div>
                 <div id="mdbook-menu-bar" class="menu-bar sticky">
                     <div class="left-buttons">
-                        <label id="mdbook-sidebar-toggle" class="icon-button" for="mdbook-sidebar-toggle-anchor" title="Toggle Table of Contents" aria-label="Toggle Table of Contents" aria-controls="mdbook-sidebar">
+                        <button id="mdbook-sidebar-toggle" class="icon-button" type="button" title="Toggle Table of Contents" aria-label="Toggle Table of Contents" aria-controls="mdbook-sidebar">
                             <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M0 96C0 78.3 14.3 64 32 64H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32C14.3 128 0 113.7 0 96zM0 256c0-17.7 14.3-32 32-32H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32c-17.7 0-32-14.3-32-32zM448 416c0 17.7-14.3 32-32 32H32c-17.7 0-32-14.3-32-32s14.3-32 32-32H416c17.7 0 32 14.3 32 32z"/></svg></span>
-                        </label>
+                        </button>
                         <button id="mdbook-theme-toggle" class="icon-button" type="button" title="Change theme" aria-label="Change theme" aria-haspopup="true" aria-expanded="false" aria-controls="mdbook-theme-list">
                             <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M371.3 367.1c27.3-3.9 51.9-19.4 67.2-42.9L600.2 74.1c12.6-19.5 9.4-45.3-7.6-61.2S549.7-4.4 531.1 9.6L294.4 187.2c-24 18-38.2 46.1-38.4 76.1L371.3 367.1zm-19.6 25.4l-116-104.4C175.9 290.3 128 339.6 128 400c0 3.9 .2 7.8 .6 11.6c1.8 17.5-10.2 36.4-27.8 36.4H96c-17.7 0-32 14.3-32 32s14.3 32 32 32H240c61.9 0 112-50.1 112-112c0-2.5-.1-5-.2-7.5z"/></svg></span>
                         </button>
@@ -138,7 +138,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Molock User Guide</h1>
+                    <div class="menu-title">Molock User Guide</div>
 
                     <div class="right-buttons">
                         <a href="print.html" title="Print this book" aria-label="Print this book">
@@ -179,136 +179,194 @@
                 <div id="mdbook-content" class="content">
                     <main>
                         <h1 id="introduction"><a class="header" href="#introduction">Introduction</a></h1>
-<p>Molock is a production-ready mock server designed for high-throughput environments, CI/CD pipelines, and stress testing. Built in Rust with Actix-web, it provides configurable and observable mock endpoints with native OpenTelemetry integration.</p>
-<h2 id="-core-pillars"><a class="header" href="#-core-pillars">🏛️ Core Pillars</a></h2>
-<p>Molock is built on three foundational pillars:</p>
-<ol>
-<li>🚀 <strong>Extreme Performance</strong>: Leveraging Rust and Actix-web for zero-allocation hot paths and maximum throughput (&gt;10k req/s).</li>
-<li>🔭 <strong>Native Observability</strong>: OpenTelemetry is a first-class citizen, providing out-of-the-box traces, metrics, and logs.</li>
-<li>🛡️ <strong>Rigorous Quality</strong>: Developed using strict Test-Driven Development (TDD) with &gt;80% line/branch coverage and SLSA Level 2 supply chain security.</li>
-</ol>
-<h2 id="-architecture"><a class="header" href="#-architecture">🏗️ Architecture</a></h2>
-<p>Molock follows a modular architecture designed for speed and extensibility:</p>
-<pre class="mermaid">graph TD
-    Client[HTTP Client] --&gt; Server[Actix-web Server]
-    Server --&gt; Engine[Rule Engine]
-    Engine --&gt; Matcher{Request Matcher}
-    Matcher --&gt;|Match| Exec[Executor]
-    Matcher --&gt;|No Match| Fallback[404 Default]
-    Exec --&gt; Template[Template Renderer]
-    Template --&gt; Response[HTTP Response]
-
-    Server -.-&gt; Telemetry[Tracing/Metrics/Logs]
-    Telemetry -.-&gt; Collector[OTel Collector]
+<p>Molock is a high-performance HTTP mock server written in Rust with Actix-web, designed for CI/CD pipelines, contract testing, and chaos engineering. It combines YAML-based and OpenAPI-driven mocking with native OpenTelemetry traces, metrics, and structured logs.</p>
+<h2 id="core-pillars"><a class="header" href="#core-pillars">Core Pillars</a></h2>
+<p>Molock is built around three engineering principles:</p>
+<ul>
+<li><strong>High Throughput Routing</strong>: Built on Actix-web and a <code>matchit</code> radix-tree router with pre-compiled MiniJinja templates and conditions. On lightweight health/user endpoints it reaches over <code>10k req/s</code> under concurrency (see <a href="https://github.com/fike/molock/blob/main/BENCHMARKING.md">Benchmarking</a> for hardware and payload methodology).</li>
+<li><strong>Native Observability</strong>: OpenTelemetry is integrated out of the box with OTLP traces, cached metrics, structured JSON logs, and W3C <code>traceparent</code> propagation across reverse proxies and async webhooks.</li>
+<li><strong>Supply Chain &amp; Test Rigor</strong>: Built with strict Test-Driven Development (TDD), <code>&gt;80%</code> CI coverage enforcement, automated AppSec scanning, and <a href="#release-notes--versions">SLSA Level 3 provenance</a> on release artifacts.</li>
+</ul>
+<h2 id="architecture"><a class="header" href="#architecture">Architecture</a></h2>
+<p>Incoming HTTP traffic splits between unshadowed internal admin endpoints (<code>/__molock/*</code>) and the mock rule pipeline (<code>matchit</code> routing, regex/JSON Schema matching, response templates, transport fault injection, SSE streaming, reverse proxy with <code>--record</code>, and asynchronous callbacks):</p>
+<pre class="mermaid">flowchart TD
+    Client["HTTP Client"] --&gt; Server["Actix-web HTTP Server"]
+    Server --&gt;|"/__molock/*"| Admin["Admin API &amp; Request Journal"]
+    Server --&gt;|"Mock Traffic"| Router["matchit Radix Router"]
+    Router --&gt; Match{"Rule, Regex &amp; Schema Match?"}
+    Match --&gt;|"Yes"| Exec["Response Executor"]
+    Exec --&gt; Mode{"Response Mode"}
+    Mode --&gt;|"Body / body_file"| Render["MiniJinja Template or Raw Bytes"]
+    Mode --&gt;|"sse"| SSE["SSE Stream"]
+    Mode --&gt;|"fault"| Fault["TCP/HTTP Fault Injection"]
+    Render --&gt; Resp["HTTP Response"]
+    SSE --&gt; Resp
+    Fault --&gt; Resp
+    Exec -.-&gt;|"callbacks"| Hook["Async Webhook Dispatcher"]
+    Match --&gt;|"No + proxy enabled"| Proxy["Upstream Proxy &amp; --record YAML"]
+    Match --&gt;|"No match"| NotFound["404 / 400 Error"]
+    Proxy --&gt; Resp
+    Server -.-&gt;|"OTLP gRPC/HTTP"| OTel["OTel Collector / Jaeger / Prometheus"]
 </pre>
 
 <div style="break-before: page; page-break-before: always;"></div>
 <h1 id="getting-started"><a class="header" href="#getting-started">Getting Started</a></h1>
-<p>To get started with Molock, you’ll need to install the project and run the server.</p>
-<h2 id="prerequisites"><a class="header" href="#prerequisites">Prerequisites</a></h2>
-<ul>
-<li><strong>Rust</strong>: Version 1.70 or higher.</li>
-<li><strong>Docker &amp; Docker Compose</strong>: For running the observability stack (Jaeger, Prometheus, Grafana).</li>
-<li><strong>Make</strong>: (Optional) For using the provided shortcuts in the <code>Makefile</code>.</li>
-</ul>
-<h2 id="installation"><a class="header" href="#installation">Installation</a></h2>
-<pre><code class="language-bash"># Clone the repository
-git clone https://github.com/fike/molock.git
+<p>Run Molock in under a minute with Docker, Cargo, or pre-built SLSA-verified binaries, or compile from source for local development.</p>
+<h2 id="run-with-docker-zero-config"><a class="header" href="#run-with-docker-zero-config">Run with Docker (Zero Config)</a></h2>
+<p>The official multi-arch image (<code>linux/amd64</code>, <code>linux/arm64</code>) bundles default mock routes so you can test immediately:</p>
+<pre><code class="language-bash">docker run --rm -p 8080:8080 ghcr.io/fike/molock:0.3.0
+</code></pre>
+<p>To use your own configuration file without shadowing the rest of <code>/etc/molock/config</code>, mount a single file and pass <code>--config</code>:</p>
+<pre><code class="language-bash">docker run --rm -p 8080:8080 \
+  -v "$(pwd)/molock.yaml:/etc/molock/molock.yaml:ro" \
+  ghcr.io/fike/molock:0.3.0 --config /etc/molock/molock.yaml
+</code></pre>
+<h2 id="install-with-cargo-or-binary-release"><a class="header" href="#install-with-cargo-or-binary-release">Install with Cargo or Binary Release</a></h2>
+<p>Install the latest release from <a href="https://crates.io/crates/molock">crates.io</a>:</p>
+<pre><code class="language-bash">cargo install molock --version 0.3.0
+</code></pre>
+<p>Pre-built Linux <code>x86_64</code> binaries with SLSA Level 3 provenance are also attached on <a href="#release-notes--versions">Release Notes</a>.</p>
+<h2 id="quickstart-with-openapi--hot-reload"><a class="header" href="#quickstart-with-openapi--hot-reload">Quickstart with OpenAPI &amp; Hot Reload</a></h2>
+<p>Generate a runnable Molock configuration directly from an OpenAPI 3.0 or 3.1 specification:</p>
+<pre><code class="language-bash">molock import --openapi ./openapi.yaml --output ./molock.yaml
+molock --config ./molock.yaml --hot-reload
+</code></pre>
+<p>You can also record live upstream API responses into a redacted replay configuration:</p>
+<pre><code class="language-bash">molock --config ./molock.yaml --record ./recorded.yaml
+</code></pre>
+<h2 id="verify-the-server-is-running"><a class="header" href="#verify-the-server-is-running">Verify the Server Is Running</a></h2>
+<p>Always distinguish between Molock’s built-in admin routes (<code>/__molock/*</code>) and your configured mock routes:</p>
+<pre><code class="language-bash"># Built-in unshadowed health check (Admin API)
+curl http://localhost:8080/__molock/health
+
+# Example user-defined mock endpoints from config/molock-config.yaml
+curl http://localhost:8080/health
+curl http://localhost:8080/users/123
+curl -i http://localhost:8080/users/unknown
+</code></pre>
+<p>See <a href="#admin-api--test-assertions">Admin API &amp; Test Assertions</a> for <code>/__molock/requests/verify</code>, <code>/__molock/state/reset</code>, and Swagger UI.</p>
+<h2 id="kubernetes-deployment-helm"><a class="header" href="#kubernetes-deployment-helm">Kubernetes Deployment (Helm)</a></h2>
+<p>Deploy Molock with the Helm chart located in <code>deployment/molock</code>:</p>
+<pre><code class="language-bash">helm install my-molock ./deployment/molock
+</code></pre>
+<p>Read the <a href="https://github.com/fike/molock/blob/main/deployment/molock/README.md">Helm Chart README</a> on GitHub for chart values and Kubernetes observability wiring.</p>
+<h2 id="build-from-source-contributors"><a class="header" href="#build-from-source-contributors">Build from Source (Contributors)</a></h2>
+<p>Requires the latest <strong>stable Rust toolchain</strong>, plus <strong>Docker &amp; Docker Compose v2</strong> if you plan to run the observability stack:</p>
+<pre><code class="language-bash">git clone https://github.com/fike/molock.git
 cd molock
 
-# Build the project
-make build
-
-# Run tests
-make test
-
-# Start the server with default configuration
-make run
-</code></pre>
-<h2 id="docker-deployment"><a class="header" href="#docker-deployment">Docker Deployment</a></h2>
-<p>You can pull and run the official Molock image from the GitHub Container Registry:</p>
-<pre><code class="language-bash">docker pull ghcr.io/fike/molock:latest
-docker run -p 8080:8080 -v $(pwd)/config:/etc/molock/config ghcr.io/fike/molock:latest
-</code></pre>
-<h2 id="kubernetes-deployment"><a class="header" href="#kubernetes-deployment">Kubernetes Deployment</a></h2>
-<p>Molock can be deployed to Kubernetes using the provided Helm chart located in <code>deployment/molock</code>.</p>
-<pre><code class="language-bash"># Install the chart
-helm install my-molock ./deployment/molock
-</code></pre>
-<p>See the <a href="../../../deployment/molock/README.html">Helm Chart README</a> for detailed configuration options.</p>
-<h2 id="immediate-usage"><a class="header" href="#immediate-usage">Immediate Usage</a></h2>
-<p>Once the server is running, you can test it with <code>curl</code>:</p>
-<pre><code class="language-bash"># Health check (with dynamic timestamp)
-curl http://localhost:8080/health
-
-# Path parameter matching
-curl http://localhost:8080/users/123
-
-# Regex/Condition matching (triggers 404 if not found)
-curl http://localhost:8080/users/unknown
+cargo build --release
+cargo test --all-features -- --test-threads=1
+cargo run --features otel -- --config config/molock-config.yaml
 </code></pre>
 <div style="break-before: page; page-break-before: always;"></div>
-<h1 id="configuration-guide"><a class="header" href="#configuration-guide">Configuration Guide</a></h1>
-<p>Molock is highly configurable via YAML files. The default configuration can be found in <code>config/molock-config.yaml</code>.</p>
+<h1 id="configuration--routing"><a class="header" href="#configuration--routing">Configuration &amp; Routing</a></h1>
+<p>Molock is configured via YAML (default: <code>config/molock-config.yaml</code>). Config files are validated at startup (ports, regex syntax, JSON Schemas, condition expressions, MiniJinja templates, delays, and external file paths).</p>
 <h2 id="server-configuration"><a class="header" href="#server-configuration">Server Configuration</a></h2>
-<p>The <code>server</code> section defines the basic network settings for the mock server.</p>
+<p>The <code>server</code> section configures listener binding, admin routing, and bounded request journaling:</p>
 <pre><code class="language-yaml">server:
   port: 8080
   workers: 4
   host: "0.0.0.0"
   max_request_size: 10485760  # 10MB
   admin_prefix: "/__molock"
-  # admin_port: 9091
-  max_journal_entries: 1000  # 0 disables request journaling
+  # admin_port: 9091        # Optional isolated port for admin/OpenAPI routes
+  max_journal_entries: 1000   # 0 disables request journaling
 </code></pre>
 <h2 id="telemetry-configuration"><a class="header" href="#telemetry-configuration">Telemetry Configuration</a></h2>
-<p>Molock has native support for OpenTelemetry.</p>
+<p>Configure OpenTelemetry trace/metric/log export in the <code>telemetry</code> block:</p>
 <pre><code class="language-yaml">telemetry:
   enabled: true
   service_name: "molock"
-  service_version: "0.1.0"
+  service_version: "0.3.0"    # Defaults to crate version if omitted
   endpoint: "http://localhost:4317"
-  protocol: "grpc"
+  protocol: "grpc"            # grpc | http
   sampling_rate: 1.0
   log_level: "info"
-  log_format: "json"
+  log_format: "json"          # json | pretty
 </code></pre>
-<h2 id="endpoints"><a class="header" href="#endpoints">Endpoints</a></h2>
-<p>Endpoints are the heart of Molock. Each endpoint consists of a <code>name</code>, <code>method</code>, <code>path</code>, and a list of <code>responses</code>.</p>
-<h3 id="request-matching"><a class="header" href="#request-matching">Request Matching</a></h3>
-<p>Molock matches incoming requests based on:</p>
+<h2 id="routing--request-matching"><a class="header" href="#routing--request-matching">Routing &amp; Request Matching</a></h2>
+<p>Endpoints are indexed by a <code>matchit</code> radix router with deterministic precedence: <strong>static paths</strong> match before <strong>parameterized segments</strong> (<code>:id</code>), which match before <strong>wildcards</strong> (<code>*</code>), and tighter constraint sets win ties.</p>
+<p>Each endpoint supports:</p>
 <ul>
-<li><strong>Method</strong>: HTTP method (GET, POST, etc.)</li>
-<li><strong>Path</strong>: Supports parameters (e.g., <code>/users/:id</code>) and regex.</li>
-<li><strong>Conditions</strong>: Logic applied to headers, query parameters, and body.</li>
+<li><strong><code>method</code> &amp; <code>path</code></strong>: HTTP method and route pattern (e.g. <code>/users/:id</code> or <code>/files/*path</code>).</li>
+<li><strong><code>path_regex</code></strong>: Additional regex constraint on the full request path.</li>
+<li><strong><code>headers_regex</code></strong>: Case-insensitive header name -&gt; regex map.</li>
+<li><strong><code>query_regex</code></strong>: Query parameter -&gt; regex map.</li>
+<li><strong><code>schema</code> / <code>schema_file</code></strong>: Inline JSON Schema or external JSON Schema file validating incoming request bodies (returns <code>400 Bad Request</code> on invalid/missing JSON).</li>
 </ul>
-<h3 id="response-features"><a class="header" href="#response-features">Response Features</a></h3>
+<p>Unmatched requests return <code>404 Not Found</code> unless an upstream <code>proxy</code> is active.</p>
+<h2 id="response-selection--payloads"><a class="header" href="#response-selection--payloads">Response Selection &amp; Payloads</a></h2>
+<p>Inside an endpoint’s <code>responses</code> list, Molock evaluates <code>condition</code> expressions top-to-bottom, applies optional <code>probability</code> (<code>0.0</code>–<code>1.0</code>), or falls back to the response marked <code>default: true</code>.</p>
 <ul>
-<li><strong>Status</strong>: The HTTP status code to return.</li>
-<li><strong>Body</strong>: The response payload, supporting templates (e.g., <code>{{id}}</code>).</li>
-<li><strong>Body File (<code>body_file</code>)</strong>: Path to an external static or binary fixture file (mutually exclusive with <code>body</code>). Set <code>template: true</code> to render UTF-8 file contents with MiniJinja.</li>
-<li><strong>Headers</strong>: Custom HTTP headers (also supporting templates).</li>
-<li><strong>Delay</strong>: Fixed (e.g., <code>50ms</code>) or random delays.</li>
-<li><strong>Probability</strong>: Failure injection or random response selection.</li>
-<li><strong>Stateful Logic</strong>: Simulate retries using state counters (e.g., <code>request_count</code>).</li>
+<li><strong>Inline <code>body</code> vs <code>body_file</code></strong>: Serve raw text, binary fixtures (<code>body_file</code> preloaded from disk), or dynamic MiniJinja templates (<code>template: true</code> enables rendering on <code>body_file</code>). <code>body</code> and <code>body_file</code> are mutually exclusive.</li>
+<li><strong>Delays</strong>: Fixed duration (<code>50ms</code>, <code>2s</code>) or randomized range (<code>100ms-500ms</code>).</li>
+<li><strong>Headers</strong>: Custom response headers, supporting MiniJinja interpolation.</li>
 </ul>
-<h3 id="example-dynamic-response"><a class="header" href="#example-dynamic-response">Example: Dynamic Response</a></h3>
-<pre><code class="language-yaml">  - name: "Get User"
+<pre><code class="language-yaml">endpoints:
+  - name: "Get User"
     method: GET
     path: "/users/:id"
+    headers_regex:
+      accept: "application/json"
     responses:
-      - status: 200
-        delay: 50ms
-        body: '{"id": "{{id}}", "name": "John Doe"}'
       - status: 404
         condition: "id == 'unknown'"
         body: '{"error": "User not found"}'
+        headers:
+          Content-Type: application/json
+      - status: 200
+        delay: "20ms-80ms"
+        body: '{"id": "{{id}}", "requestId": "{{request_id}}", "ts": "{{timestamp}}"}'
+        headers:
+          Content-Type: application/json
+          X-Request-ID: "{{request_id}}"
 </code></pre>
-<h2 id="error-injection-and-resilience-testing"><a class="header" href="#error-injection-and-resilience-testing">Error Injection and Resilience Testing</a></h2>
-<p>Molock is designed to help developers test how their applications handle failures. You can inject errors using probabilistic or stateful rules.</p>
-<h3 id="probabilistic-failures-chaos-engineering"><a class="header" href="#probabilistic-failures-chaos-engineering">Probabilistic Failures (Chaos Engineering)</a></h3>
-<p>Inject failures randomly to test circuit breakers and error handling logic.</p>
-<pre><code class="language-yaml">  - name: "Probabilistic Error"
+<h2 id="condition-operators-reference"><a class="header" href="#condition-operators-reference">Condition Operators Reference</a></h2>
+<p>Condition expressions compile once on load/reload and evaluate with zero YAML re-parsing:</p>
+<div class="table-wrapper" tabindex="0" role="region" aria-label="Scrollable table">
+<table>
+<thead>
+<tr><th style="text-align: left">Category</th><th style="text-align: left">Supported Syntax</th><th style="text-align: left">Example</th></tr>
+</thead>
+<tbody>
+<tr><td style="text-align: left">Comparisons</td><td style="text-align: left"><code>==</code>, <code>!=</code>, <code>&lt;</code>, <code>&lt;=</code>, <code>&gt;</code>, <code>&gt;=</code></td><td style="text-align: left"><code>request_count &gt; 2</code></td></tr>
+<tr><td style="text-align: left">Strings &amp; Regex</td><td style="text-align: left"><code>contains</code>, <code>starts_with</code>, <code>ends_with</code>, <code>matches</code></td><td style="text-align: left"><code>headers.authorization matches '^Bearer .+'</code></td></tr>
+<tr><td style="text-align: left">Membership</td><td style="text-align: left"><code>in [...]</code></td><td style="text-align: left"><code>id in ['42', '99']</code></td></tr>
+<tr><td style="text-align: left">Boolean Logic</td><td style="text-align: left"><code>and</code>, <code>or</code>, <code>not</code>, parentheses <code>(...)</code></td><td style="text-align: left"><code>query.page != null and query.page &gt;= 1</code></td></tr>
+<tr><td style="text-align: left">Roots &amp; Paths</td><td style="text-align: left"><code>id</code> (path param), <code>query.*</code>, <code>headers.*</code>, <code>body.*</code>, <code>.length</code></td><td style="text-align: left"><code>body.items.length == 0</code></td></tr>
+</tbody>
+</table>
+</div>
+<h2 id="built-in-template-variables"><a class="header" href="#built-in-template-variables">Built-in Template Variables</a></h2>
+<p>MiniJinja templates work in response <code>body</code>, <code>headers</code>, templated <code>body_file</code>, <code>sse</code> fields, and <code>callbacks</code>:</p>
+<div class="table-wrapper" tabindex="0" role="region" aria-label="Scrollable table">
+<table>
+<thead>
+<tr><th style="text-align: left">Variable</th><th style="text-align: left">Description</th></tr>
+</thead>
+<tbody>
+<tr><td style="text-align: left"><code>{{&lt;param&gt;}}</code></td><td style="text-align: left">Path parameter captured from <code>:param</code> (e.g. <code>{{id}}</code>)</td></tr>
+<tr><td style="text-align: left"><code>{{query.&lt;key&gt;}}</code></td><td style="text-align: left">URL query string parameter</td></tr>
+<tr><td style="text-align: left"><code>{{headers.&lt;name&gt;}}</code></td><td style="text-align: left">Incoming request header (lowercased)</td></tr>
+<tr><td style="text-align: left"><code>{{body.&lt;field&gt;}}</code></td><td style="text-align: left">Parsed JSON request body field</td></tr>
+<tr><td style="text-align: left"><code>{{request_body}}</code></td><td style="text-align: left">Raw request body string</td></tr>
+<tr><td style="text-align: left"><code>{{request_id}}</code></td><td style="text-align: left">Per-request UUID generated by Molock</td></tr>
+<tr><td style="text-align: left"><code>{{request_count}}</code></td><td style="text-align: left">Current stateful hit counter (<code>stateful: true</code>)</td></tr>
+<tr><td style="text-align: left"><code>{{client_ip}}</code></td><td style="text-align: left">Client IP string</td></tr>
+<tr><td style="text-align: left"><code>{{uuid}}</code></td><td style="text-align: left">Fresh UUID v4 per render</td></tr>
+<tr><td style="text-align: left"><code>{{timestamp}}</code></td><td style="text-align: left">Current UTC RFC 3339 timestamp</td></tr>
+</tbody>
+</table>
+</div>
+<p>Continue to <a href="#advanced-mocking">Advanced Mocking</a> for chaos fault injection, stateful retries, SSE streaming, OpenAPI import, upstream proxying, and async webhook callbacks.</p>
+<div style="break-before: page; page-break-before: always;"></div>
+<h1 id="advanced-mocking"><a class="header" href="#advanced-mocking">Advanced Mocking</a></h1>
+<p>Molock supports stateful counters, transport chaos faults, Server-Sent Events (SSE), OpenAPI 3.x import/validation, upstream reverse proxying with traffic recording, and asynchronous webhook callbacks.</p>
+<h2 id="probabilistic--stateful-resilience"><a class="header" href="#probabilistic--stateful-resilience">Probabilistic &amp; Stateful Resilience</a></h2>
+<p>Test circuit breakers, retries, and rate limits using <code>probability</code> or <code>stateful: true</code> (optionally scoped by <code>state_key</code> such as <code>"client_ip"</code>):</p>
+<pre><code class="language-yaml">endpoints:
+  - name: "Probabilistic Error"
     method: GET
     path: "/api/unstable"
     responses:
@@ -318,62 +376,43 @@ curl http://localhost:8080/users/unknown
       - status: 503
         probability: 0.1
         body: '{"error": "Service Unavailable"}'
-</code></pre>
-<h3 id="stateful-failure-patterns-retry-testing"><a class="header" href="#stateful-failure-patterns-retry-testing">Stateful Failure Patterns (Retry Testing)</a></h3>
-<p>Simulate flaky services that fail initially but succeed upon retry by using <code>stateful: true</code> and the <code>request_count</code> variable.</p>
-<pre><code class="language-yaml">  - name: "Flaky Service"
+
+  - name: "Flaky Service"
     method: GET
     path: "/api/retry"
     stateful: true
+    state_key: "client_ip"
     responses:
       - status: 500
         condition: "request_count &lt;= 2"
         body: '{"error": "Temporary Failure", "attempt": {{request_count}}}'
       - status: 200
-        condition: "request_count &gt; 2"
+        default: true
         body: '{"status": "Success", "after": "{{request_count}} attempts"}'
 </code></pre>
-<h3 id="simulating-rate-limits"><a class="header" href="#simulating-rate-limits">Simulating Rate Limits</a></h3>
-<p>You can simulate API rate limits (HTTP 429) using stateful counters.</p>
-<pre><code class="language-yaml">  - name: "Rate Limiter"
-    method: GET
-    path: "/api/limited"
-    stateful: true
-    responses:
-      - status: 200
-        condition: "request_count &lt;= 100"
-        body: '{"data": "some results"}'
-      - status: 429
-        condition: "request_count &gt; 100"
-        headers:
-          Retry-After: "3600"
-        body: '{"error": "Rate limit exceeded"}'
-</code></pre>
-<h3 id="upstream-proxy-fallback--recordreplay"><a class="header" href="#upstream-proxy-fallback--recordreplay">Upstream Proxy Fallback &amp; Record/Replay</a></h3>
-<p>Forward unmatched traffic (<code>mode: missing</code>) or all traffic in scope (<code>mode: all</code>) to an upstream service while propagating W3C <code>traceparent</code> / <code>tracestate</code> headers:</p>
-<pre><code class="language-yaml">proxy:
-  target_url: "https://api.example.com"
-  mode: missing            # missing | all
-  timeout: "10s"
-  preserve_host: false
-  strip_headers:
-    - "x-internal-token"
-  redact_headers:
-    - "authorization"
-    - "cookie"
-    - "set-cookie"
-    - "x-api-key"
-</code></pre>
-<p>Endpoints may also define an endpoint-level <code>proxy:</code> block (and omit <code>responses</code> when delegating directly). Pass <code>--record &lt;yaml-file-or-dir&gt;</code> to capture proxied exchanges into a replayable YAML configuration with redacted sensitive headers and external binary fixtures.</p>
-<h3 id="tcphttp-fault-injection"><a class="header" href="#tcphttp-fault-injection">TCP/HTTP Fault Injection</a></h3>
-<p>Simulate client transport and read failures directly from a <code>Response</code> using <code>fault</code>:</p>
+<p>Reset stateful counters anytime during tests via <code>POST /__molock/state/reset</code>.</p>
+<h2 id="tcp--http-chaos-fault-injection"><a class="header" href="#tcp--http-chaos-fault-injection">TCP &amp; HTTP Chaos Fault Injection</a></h2>
+<p>Simulate low-level transport and read failures on any <code>Response</code> using <code>fault</code>:</p>
+<div class="table-wrapper" tabindex="0" role="region" aria-label="Scrollable table">
+<table>
+<thead>
+<tr><th style="text-align: left">Mode (<code>type</code>)</th><th style="text-align: left">Behavior</th></tr>
+</thead>
+<tbody>
+<tr><td style="text-align: left"><code>empty_response</code></td><td style="text-align: left">Drops the TCP connection immediately before sending HTTP status or headers</td></tr>
+<tr><td style="text-align: left"><code>malformed_chunk</code></td><td style="text-align: left">Sends HTTP chunked framing and resets the socket without <code>0\r\n\r\n</code></td></tr>
+<tr><td style="text-align: left"><code>truncated_body</code></td><td style="text-align: left">Advertises full <code>Content-Length</code> and drops the connection mid-body</td></tr>
+<tr><td style="text-align: left"><code>slow_drip</code></td><td style="text-align: left">Trickles fixed <code>chunk_bytes</code> separated by <code>chunk_delay</code> (e.g. <code>100ms</code>)</td></tr>
+</tbody>
+</table>
+</div>
 <pre><code class="language-yaml">  - name: "Truncated Body Fault"
     method: GET
     path: "/api/corrupt"
     responses:
       - status: 200
         fault:
-          type: truncated_body   # empty_response | malformed_chunk | truncated_body | slow_drip
+          type: truncated_body
         body: '{"data":"payload truncated halfway"}'
 
   - name: "Slow Drip Read Timeout"
@@ -387,8 +426,8 @@ curl http://localhost:8080/users/unknown
           chunk_delay: "100ms"
         body: "trickled response body"
 </code></pre>
-<h3 id="server-sent-events-sse-streaming"><a class="header" href="#server-sent-events-sse-streaming">Server-Sent Events (SSE) Streaming</a></h3>
-<p>Stream incremental <code>text/event-stream</code> responses using <code>sse</code> (or <code>stream</code>) with per-event delays and MiniJinja template rendering on <code>event</code>, <code>id</code>, and <code>data</code>:</p>
+<h2 id="server-sent-events-sse-streaming"><a class="header" href="#server-sent-events-sse-streaming">Server-Sent Events (SSE) Streaming</a></h2>
+<p>Stream incremental <code>text/event-stream</code> responses using <code>sse</code> (or <code>stream</code>) with per-event <code>delay</code> and MiniJinja templates on <code>event</code>, <code>id</code>, and <code>data</code>:</p>
 <pre><code class="language-yaml">  - name: "LLM Token Stream"
     method: POST
     path: "/events/:topic"
@@ -405,16 +444,33 @@ curl http://localhost:8080/users/unknown
             data: "[DONE]"
             delay: "50ms"
 </code></pre>
-<h3 id="openapi-3x-import--spec-driven-mocking"><a class="header" href="#openapi-3x-import--spec-driven-mocking">OpenAPI 3.x Import &amp; Spec-Driven Mocking</a></h3>
-<p>Generate a standalone runnable Molock YAML configuration from an OpenAPI 3.0 or 3.1 specification (converting parameters, request body JSON schemas, and response examples/defaults):</p>
+<h2 id="openapi-3x-import--spec-driven-mocking"><a class="header" href="#openapi-3x-import--spec-driven-mocking">OpenAPI 3.x Import &amp; Spec-Driven Mocking</a></h2>
+<p>Convert an OpenAPI 3.0 or 3.1 YAML/JSON spec (with <code>servers</code> base paths, path parameter <code>path_regex</code>, request body JSON Schemas, and documented response codes) into a standalone Molock config:</p>
 <pre><code class="language-bash">molock import --openapi ./openapi.yaml --output ./molock-config.yaml
 </code></pre>
-<p>Or include one or more OpenAPI 3.x specs directly in your Molock config while overriding individual routes in <code>endpoints:</code>:</p>
+<p>Or include OpenAPI specs directly alongside custom route overrides in <code>endpoints:</code>:</p>
 <pre><code class="language-yaml">openapi_specs:
   - "./openapi.yaml"
 </code></pre>
-<h3 id="asynchronous-outbound-webhook-callbacks"><a class="header" href="#asynchronous-outbound-webhook-callbacks">Asynchronous Outbound Webhook Callbacks</a></h3>
-<p>Attach zero or more <code>callbacks</code> to a <code>Response</code> to return an immediate acknowledgement (such as <code>202 Accepted</code>) while dispatching templated outbound HTTP requests asynchronously with optional delays and OpenTelemetry trace propagation:</p>
+<p>Clients can request alternate documented status codes per call using the <code>Prefer: code=404</code> HTTP header.</p>
+<h2 id="upstream-reverse-proxy--traffic-recording"><a class="header" href="#upstream-reverse-proxy--traffic-recording">Upstream Reverse Proxy &amp; Traffic Recording</a></h2>
+<p>Forward unmatched traffic (<code>mode: missing</code>) or all traffic in scope (<code>mode: all</code>) to an upstream server while propagating W3C <code>traceparent</code> and <code>tracestate</code> headers:</p>
+<pre><code class="language-yaml">proxy:
+  target_url: "https://api.example.com"
+  mode: missing            # missing | all
+  timeout: "10s"
+  preserve_host: false
+  strip_headers:
+    - "x-internal-token"
+  redact_headers:
+    - "authorization"
+    - "cookie"
+    - "set-cookie"
+    - "x-api-key"
+</code></pre>
+<p>Pass <code>--record &lt;yaml-file-or-dir&gt;</code> on startup to save proxied exchanges into a replayable YAML configuration with sensitive header values automatically replaced by <code>&lt;REDACTED&gt;</code> and binary payloads externalized to fixtures.</p>
+<h2 id="asynchronous-outbound-webhook-callbacks"><a class="header" href="#asynchronous-outbound-webhook-callbacks">Asynchronous Outbound Webhook Callbacks</a></h2>
+<p>Attach one or more <code>callbacks</code> to any <code>Response</code> to return immediately (<code>202 Accepted</code>) while dispatching templated outbound HTTP requests asynchronously with delay scheduling and OpenTelemetry trace context propagation:</p>
 <pre><code class="language-yaml">  - name: "Async Payment"
     method: POST
     path: "/payments"
@@ -424,81 +480,149 @@ curl http://localhost:8080/users/unknown
         callbacks:
           - url: "{{body.webhook_url}}"
             method: POST
+            template: true
             delay: "200ms"
             timeout: "5s"
             headers:
               Content-Type: "application/json"
               X-Idempotency-Key: "{{uuid}}"
             body: '{"event":"payment.completed","order":"{{body.order_id}}"}'
+            # Or reference a payload on disk:
+            # body_file: "fixtures/webhook.json"
+</code></pre>
+<div style="break-before: page; page-break-before: always;"></div>
+<h1 id="admin-api--test-assertions"><a class="header" href="#admin-api--test-assertions">Admin API &amp; Test Assertions</a></h1>
+<p>Molock exposes internal management, request journal, test verification, state reset, and OpenAPI endpoints under <code>server.admin_prefix</code> (default: <code>/__molock</code>). These routes are never shadowed by user mock rules.</p>
+<p>If <code>server.admin_port</code> is configured (for example <code>9091</code>), Molock also starts an isolated admin HTTP server where the same endpoints are available both under <code>admin_prefix</code> and at root (<code>/</code>).</p>
+<h2 id="endpoints-overview"><a class="header" href="#endpoints-overview">Endpoints Overview</a></h2>
+<div class="table-wrapper" tabindex="0" role="region" aria-label="Scrollable table">
+<table>
+<thead>
+<tr><th style="text-align: left">Method &amp; Path</th><th style="text-align: left">Purpose</th></tr>
+</thead>
+<tbody>
+<tr><td style="text-align: left"><code>GET /__molock/health</code></td><td style="text-align: left">Unshadowed server health status (<code>{"status":"healthy"}</code>)</td></tr>
+<tr><td style="text-align: left"><code>GET /__molock/metrics</code></td><td style="text-align: left">Admin metrics status indicator</td></tr>
+<tr><td style="text-align: left"><code>GET /__molock/requests</code></td><td style="text-align: left">Query captured requests (<code>method</code>, <code>path</code>, <code>endpoint</code>, <code>matched</code>, <code>limit</code>)</td></tr>
+<tr><td style="text-align: left"><code>DELETE /__molock/requests</code></td><td style="text-align: left">Clear all entries in the in-memory request journal</td></tr>
+<tr><td style="text-align: left"><code>POST /__molock/requests/verify</code></td><td style="text-align: left">Assert expected call counts and request attributes (<code>200</code> pass / <code>409</code> fail)</td></tr>
+<tr><td style="text-align: left"><code>POST /__molock/state/reset</code></td><td style="text-align: left">Reset all stateful counters (<code>{}</code>) or one key (<code>{"key":"..."}</code>)</td></tr>
+<tr><td style="text-align: left"><code>GET /__molock/api-docs/openapi.json</code></td><td style="text-align: left">Generated OpenAPI 3.0 spec for the Molock API</td></tr>
+<tr><td style="text-align: left"><code>GET /__molock/swagger-ui/</code></td><td style="text-align: left">Interactive Swagger UI</td></tr>
+</tbody>
+</table>
+</div>
+<h2 id="request-journal--verification-ci-assertions"><a class="header" href="#request-journal--verification-ci-assertions">Request Journal &amp; Verification (<code>CI Assertions</code>)</a></h2>
+<p>Configure <code>server.max_journal_entries</code> (default <code>1000</code>; set <code>0</code> to disable recording). Test suites can inspect recorded requests or execute strict call-count assertions after exercising the system under test:</p>
+<pre><code class="language-bash"># Query recent matched requests to /retry
+curl "http://localhost:8080/__molock/requests?path=/retry&amp;matched=true"
+
+# Verify exact call count, headers, and body substring
+curl -X POST http://localhost:8080/__molock/requests/verify \
+  -H "Content-Type: application/json" \
+  -d '{
+    "method": "POST",
+    "path_regex": "^/orders/[0-9]+$",
+    "headers": {"content-type": "application/json"},
+    "body_contains": "\"amount\":",
+    "exact": 1
+  }'
+</code></pre>
+<p><code>POST /__molock/requests/verify</code> accepts <code>exact</code>, <code>at_least</code>, and <code>at_most</code> bounds alongside filters (<code>method</code>, <code>path</code>, <code>path_regex</code>, <code>endpoint</code>, <code>matched</code>, <code>headers</code>, <code>body_contains</code>). It returns <code>200 OK</code> with <code>"verified": true</code> when satisfied, or <code>409 Conflict</code> with matched count details when the assertion fails.</p>
+<p>Clear the journal between test cases:</p>
+<pre><code class="language-bash">curl -X DELETE http://localhost:8080/__molock/requests
+</code></pre>
+<h2 id="reset-stateful-mock-counters"><a class="header" href="#reset-stateful-mock-counters">Reset Stateful Mock Counters</a></h2>
+<p>Reset all <code>stateful: true</code> counters globally or reset a single <code>state_key</code> without restarting Molock:</p>
+<pre><code class="language-bash"># Reset all stateful counters
+curl -X POST http://localhost:8080/__molock/state/reset \
+  -H "Content-Type: application/json" \
+  -d '{}'
+
+# Reset one state key
+curl -X POST http://localhost:8080/__molock/state/reset \
+  -H "Content-Type: application/json" \
+  -d '{"key": "client_ip:127.0.0.1"}'
 </code></pre>
 <div style="break-before: page; page-break-before: always;"></div>
 <h1 id="observability"><a class="header" href="#observability">Observability</a></h1>
-<p>Molock is designed with observability as a core requirement. It integrates with OpenTelemetry to provide deep insights into its internal operations and the traffic it handles.</p>
-<h2 id="core-concepts"><a class="header" href="#core-concepts">Core Concepts</a></h2>
+<p>Molock integrates OpenTelemetry traces, metrics, and structured JSON logs across incoming mock requests, upstream proxy calls, and asynchronous outbound webhook callbacks.</p>
+<h2 id="core-telemetry-signals"><a class="header" href="#core-telemetry-signals">Core Telemetry Signals</a></h2>
 <ul>
-<li><strong>Traces</strong>: Every request handled by Molock generates a span, allowing you to trace the lifecycle of a mock request and see matching logic and delays.</li>
-<li><strong>Metrics</strong>: Molock exports Prometheus-compatible metrics for request counts, error rates, and latency histograms.</li>
-<li><strong>Logs</strong>: Structured JSON logs are correlated with trace IDs for easy troubleshooting.</li>
+<li><strong>Traces</strong>: Creates HTTP server spans following OpenTelemetry HTTP semantic conventions (<code>http.method</code>, <code>http.route</code>, <code>http.target</code>, <code>http.response.status_code</code>), plus <code>molock.fault.type</code> and <code>molock.sse.event_count</code>. Extracts and propagates W3C <code>traceparent</code> and <code>tracestate</code> headers across <code>proxy</code> and <code>callbacks</code>.</li>
+<li><strong>Metrics</strong>: Cached OTLP metric instruments (<code>http.server.request.count</code>, <code>http.server.request.duration</code>, <code>http.server.request.errors</code>, <code>molock.fault.injections</code>, <code>molock.sse.events</code>, <code>molock.callbacks.total</code>) exported to the OTel Collector for Prometheus scraping.</li>
+<li><strong>Logs</strong>: Structured JSON logs correlated with active span context (<code>RUST_LOG</code>, <code>telemetry.log_level</code>, <code>telemetry.log_format</code>).</li>
 </ul>
+<p>To compile Molock without OpenTelemetry dependencies, disable default features:</p>
+<pre><code class="language-bash">cargo build --no-default-features --features hot-reload
+</code></pre>
 <h2 id="local-observability-stack"><a class="header" href="#local-observability-stack">Local Observability Stack</a></h2>
-<p>You can start a complete monitoring stack locally using Docker Compose:</p>
+<p>Start the bundled stack (<code>otel-collector</code>, <code>jaeger</code>, <code>prometheus</code>, and <code>grafana</code>) using Docker Compose v2:</p>
 <pre><code class="language-bash">docker compose -f deployment/docker-compose.yml up -d
 </code></pre>
-<h3 id="accessing-the-tools"><a class="header" href="#accessing-the-tools">Accessing the Tools</a></h3>
-<ul>
-<li><strong>Jaeger (Traces)</strong>: <a href="http://localhost:16686">http://localhost:16686</a></li>
-<li><strong>Prometheus (Metrics)</strong>: <a href="http://localhost:9090">http://localhost:9090</a></li>
-<li><strong>Grafana (Dashboards)</strong>: <a href="http://localhost:3000">http://localhost:3000</a></li>
-</ul>
-<h2 id="validating-observability"><a class="header" href="#validating-observability">Validating Observability</a></h2>
-<p>We provide a script to verify that your OTel configuration is working correctly and that data is reaching the collector:</p>
-<pre><code class="language-bash">./tests/validate_observability.sh
+<div class="table-wrapper" tabindex="0" role="region" aria-label="Scrollable table">
+<table>
+<thead>
+<tr><th style="text-align: left">Service</th><th style="text-align: left">Purpose</th><th style="text-align: left">Address</th><th style="text-align: left">Credentials</th></tr>
+</thead>
+<tbody>
+<tr><td style="text-align: left">Molock</td><td style="text-align: left">Mock HTTP server</td><td style="text-align: left"><code>http://localhost:8080</code></td><td style="text-align: left">None</td></tr>
+<tr><td style="text-align: left">OTel Collector</td><td style="text-align: left">OTLP receiver &amp; Prometheus exporter</td><td style="text-align: left"><code>4317</code> (gRPC), <code>4318</code> (HTTP), <code>8889</code> (<code>/metrics</code>)</td><td style="text-align: left">None</td></tr>
+<tr><td style="text-align: left">Jaeger</td><td style="text-align: left">Distributed trace inspection</td><td style="text-align: left"><code>http://localhost:16686</code></td><td style="text-align: left">None</td></tr>
+<tr><td style="text-align: left">Prometheus</td><td style="text-align: left">Scraped metrics &amp; PromQL</td><td style="text-align: left"><code>http://localhost:9090</code></td><td style="text-align: left">None</td></tr>
+<tr><td style="text-align: left">Grafana</td><td style="text-align: left">Pre-provisioned Molock dashboards</td><td style="text-align: left"><code>http://localhost:3000</code></td><td style="text-align: left"><code>admin</code> / <code>admin</code></td></tr>
+</tbody>
+</table>
+</div>
+<h2 id="validating-end-to-end-telemetry"><a class="header" href="#validating-end-to-end-telemetry">Validating End-to-End Telemetry</a></h2>
+<p>Run the validation script against a running OTel Collector, Jaeger, and Prometheus stack (it sends traffic and asserts both Jaeger service discovery and Prometheus metric ingestion):</p>
+<pre><code class="language-bash">docker compose -f deployment/docker-compose.yml up -d otel-collector jaeger prometheus
+./tests/validate_observability.sh
+docker compose -f deployment/docker-compose.yml down
 </code></pre>
 <div style="break-before: page; page-break-before: always;"></div>
 <h1 id="contributing"><a class="header" href="#contributing">Contributing</a></h1>
-<p>Thank you for your interest in contributing to Molock!</p>
-<p>The source of truth for our contribution guidelines is the <a href="https://github.com/fike/molock/blob/main/CONTRIBUTING.md">CONTRIBUTING.md</a> file in the root of the repository.</p>
-<h2 id="key-principles"><a class="header" href="#key-principles">Key Principles</a></h2>
+<p>Thank you for contributing to Molock. Full governance details live in <a href="https://github.com/fike/molock/blob/main/CONTRIBUTING.md">CONTRIBUTING.md</a> in the repository root.</p>
+<h2 id="engineering-principles"><a class="header" href="#engineering-principles">Engineering Principles</a></h2>
 <ul>
-<li><strong>TDD (Test-Driven Development)</strong>: All features and bug fixes must have accompanying tests.</li>
-<li><strong>Zero-Warning Policy</strong>: Code must pass <code>clippy</code> and <code>fmt</code> without any warnings.</li>
-<li><strong>Branch Protocol</strong>: Never commit directly to <code>main</code>. Always use feature branches.</li>
-<li><strong>Observability</strong>: New features must include appropriate telemetry (spans, metrics, logs).</li>
+<li><strong>Test-Driven Development (TDD)</strong>: Write a failing unit or integration test before implementing a feature or bug fix.</li>
+<li><strong>Zero-Warning Policy</strong>: All Rust code must pass <code>rustfmt</code> and strict <code>clippy</code> checks (<code>-D warnings</code>).</li>
+<li><strong>Branch Protocol</strong>: Never commit or push directly to <code>main</code>. Create <code>&lt;type&gt;/&lt;short-description&gt;</code> branches (<code>feature/</code>, <code>fix/</code>, <code>docs/</code>, <code>chore/</code>) and open a Pull Request.</li>
+<li><strong>Observability</strong>: New server capabilities must emit appropriate OpenTelemetry spans, metrics, and structured logs.</li>
 </ul>
-<h2 id="development-workflow"><a class="header" href="#development-workflow">Development Workflow</a></h2>
-<ol>
-<li>Find an issue in our tracker (<code>bd ready</code>).</li>
-<li>Claim the issue (<code>bd update &lt;id&gt; --claim</code>).</li>
-<li>Create a feature branch.</li>
-<li>Implement your changes following the TDD cycle.</li>
-<li>Submit a Pull Request.</li>
-</ol>
+<h2 id="public-issues-vs-local-task-tracking"><a class="header" href="#public-issues-vs-local-task-tracking">Public Issues vs Local Task Tracking</a></h2>
+<ul>
+<li><strong>GitHub Issues &amp; Pull Requests</strong>: The authoritative public tracker for bug reports, feature proposals, and releases.</li>
+<li><strong>Beads (<code>bd</code>)</strong>: AI coding agents working locally in this repository also track execution graphs via <code>bd ready</code> / <code>bd update &lt;id&gt; --claim</code> / <code>bd close</code>. External human contributors can ignore <code>bd</code> and work directly with GitHub Issues and PRs.</li>
+</ul>
+<h2 id="local-verification-commands"><a class="header" href="#local-verification-commands">Local Verification Commands</a></h2>
+<p>Run these checks before opening a Pull Request:</p>
+<pre><code class="language-bash">cargo fmt -- --check
+cargo clippy --all-targets --all-features -- -D warnings
+cargo clippy --all-targets --no-default-features -- -D warnings
+cargo test --all-features -- --test-threads=1
+make security
+</code></pre>
 <div style="break-before: page; page-break-before: always;"></div>
 <h1 id="release-notes--versions"><a class="header" href="#release-notes--versions">Release Notes &amp; Versions</a></h1>
 <p>All official Molock releases ship with GitHub Release tarballs, SLSA Level 3 build provenance, signed multi-arch Docker images (<code>linux/amd64</code>, <code>linux/arm64</code>), and Rust crates on <code>crates.io</code>.</p>
 <h2 id="released-versions"><a class="header" href="#released-versions">Released Versions</a></h2>
-<div class="table-wrapper">
+<div class="table-wrapper" tabindex="0" role="region" aria-label="Scrollable table">
 <table>
 <thead>
-<tr><th style="text-align: left">Version</th><th style="text-align: center">Release Date</th><th style="text-align: left">Highlights</th><th style="text-align: left">Artifacts</th></tr>
+<tr><th style="text-align: left">Version</th><th style="text-align: center">Release Date</th><th style="text-align: left">Artifacts</th></tr>
 </thead>
 <tbody>
-<tr><td style="text-align: left"><strong><a href="https://github.com/fike/molock/releases/tag/v0.3.0">v0.3.0</a></strong> <em>(Latest)</em></td><td style="text-align: center">2026-12-08</td><td style="text-align: left">OpenAPI 3.x import/validation, async webhook callbacks, chaos fault injection &amp; SSE streaming, proxy &amp; <code>--record</code>, admin request journal/verify/state reset, MiniJinja templates, <code>body_file</code>, <code>matchit</code> router, <code>admin_prefix</code> / <code>admin_port</code></td><td style="text-align: left"><a href="https://github.com/fike/molock/releases/tag/v0.3.0">GitHub Release</a> · <a href="https://crates.io/crates/molock/0.3.0">crates.io</a> · <a href="https://docs.rs/molock/0.3.0">docs.rs</a> · <code>ghcr.io/fike/molock:0.3.0</code></td></tr>
-<tr><td style="text-align: left"><strong><a href="https://github.com/fike/molock/releases/tag/v0.2.2">v0.2.2</a></strong></td><td style="text-align: center">2026-05-25</td><td style="text-align: left">Automated <code>crates.io</code> publication workflow and expanded crate documentation</td><td style="text-align: left"><a href="https://github.com/fike/molock/releases/tag/v0.2.2">GitHub Release</a> · <a href="https://crates.io/crates/molock/0.2.2">crates.io</a> · <a href="https://docs.rs/molock/0.2.2">docs.rs</a> · <code>ghcr.io/fike/molock:0.2.2</code></td></tr>
-<tr><td style="text-align: left"><strong><a href="https://github.com/fike/molock/releases/tag/v0.2.1">v0.2.1</a></strong></td><td style="text-align: center">2026-05-23</td><td style="text-align: left">Fixed GitHub Release asset upload idempotency (<code>--clobber</code>)</td><td style="text-align: left"><a href="https://github.com/fike/molock/releases/tag/v0.2.1">GitHub Release</a> · <code>ghcr.io/fike/molock:0.2.1</code></td></tr>
-<tr><td style="text-align: left"><strong><a href="https://github.com/fike/molock/releases/tag/v0.2.0">v0.2.0</a></strong></td><td style="text-align: center">2026-05-21</td><td style="text-align: left">Helm chart (<code>deployment/molock</code>) and full OpenTelemetry Collector + Jaeger + Prometheus + Grafana stack</td><td style="text-align: left"><a href="https://github.com/fike/molock/releases/tag/v0.2.0">GitHub Release</a> · <a href="https://crates.io/crates/molock/0.2.0">crates.io</a> · <a href="https://docs.rs/molock/0.2.0">docs.rs</a> · <code>ghcr.io/fike/molock:0.2.0</code></td></tr>
-<tr><td style="text-align: left"><strong><a href="https://github.com/fike/molock/releases/tag/v0.1.0">v0.1.0</a></strong></td><td style="text-align: center">2026-02-21</td><td style="text-align: left">Initial release with dynamic routing, stateful counters, delays, OTel tracing/metrics, and SLSA provenance</td><td style="text-align: left"><a href="https://github.com/fike/molock/releases/tag/v0.1.0">GitHub Release</a> · <a href="https://crates.io/crates/molock/0.1.0">crates.io</a> · <a href="https://docs.rs/molock/0.1.0">docs.rs</a> · <code>ghcr.io/fike/molock:0.1.0</code></td></tr>
+<tr><td style="text-align: left"><strong><a href="https://github.com/fike/molock/releases/tag/v0.3.0">v0.3.0</a></strong> <em>(Latest)</em></td><td style="text-align: center">2026-12-08</td><td style="text-align: left"><a href="https://github.com/fike/molock/releases/tag/v0.3.0">GitHub Release</a> · <a href="https://crates.io/crates/molock/0.3.0">crates.io</a> · <a href="https://docs.rs/molock/0.3.0">docs.rs</a> · <code>ghcr.io/fike/molock:0.3.0</code></td></tr>
+<tr><td style="text-align: left"><strong><a href="https://github.com/fike/molock/releases/tag/v0.2.2">v0.2.2</a></strong></td><td style="text-align: center">2026-05-25</td><td style="text-align: left"><a href="https://github.com/fike/molock/releases/tag/v0.2.2">GitHub Release</a> · <a href="https://crates.io/crates/molock/0.2.2">crates.io</a> · <a href="https://docs.rs/molock/0.2.2">docs.rs</a> · <code>ghcr.io/fike/molock:0.2.2</code></td></tr>
+<tr><td style="text-align: left"><strong><a href="https://github.com/fike/molock/releases/tag/v0.2.1">v0.2.1</a></strong></td><td style="text-align: center">2026-05-23</td><td style="text-align: left"><a href="https://github.com/fike/molock/releases/tag/v0.2.1">GitHub Release</a> · <code>ghcr.io/fike/molock:0.2.1</code> (GitHub asset patch; no crate publish)</td></tr>
+<tr><td style="text-align: left"><strong><a href="https://github.com/fike/molock/releases/tag/v0.2.0">v0.2.0</a></strong></td><td style="text-align: center">2026-05-21</td><td style="text-align: left"><a href="https://github.com/fike/molock/releases/tag/v0.2.0">GitHub Release</a> · <a href="https://crates.io/crates/molock/0.2.0">crates.io</a> · <a href="https://docs.rs/molock/0.2.0">docs.rs</a> · <code>ghcr.io/fike/molock:0.2.0</code></td></tr>
+<tr><td style="text-align: left"><strong><a href="https://github.com/fike/molock/releases/tag/v0.1.0">v0.1.0</a></strong></td><td style="text-align: center">2026-02-21</td><td style="text-align: left"><a href="https://github.com/fike/molock/releases/tag/v0.1.0">GitHub Release</a> · <a href="https://crates.io/crates/molock/0.1.0">crates.io</a> · <a href="https://docs.rs/molock/0.1.0">docs.rs</a> · <code>ghcr.io/fike/molock:0.1.0</code></td></tr>
 </tbody>
 </table>
 </div>
-<h2 id="installing-a-specific-version"><a class="header" href="#installing-a-specific-version">Installing a Specific Version</a></h2>
-<p>Install via Cargo:</p>
-<pre><code class="language-bash">cargo install molock --version 0.3.0
-</code></pre>
-<p>Pull the signed multi-arch container image from GHCR:</p>
-<pre><code class="language-bash">docker pull ghcr.io/fike/molock:0.3.0
-</code></pre>
-<p>Download and verify the pre-built Linux <code>x86_64</code> binary with SLSA Level 3 provenance:</p>
+<h2 id="verify-slsa-level-3-release-binaries"><a class="header" href="#verify-slsa-level-3-release-binaries">Verify SLSA Level 3 Release Binaries</a></h2>
+<p>Download a pre-built Linux <code>x86_64</code> tarball and verify its SLSA provenance:</p>
 <pre><code class="language-bash">curl -LO https://github.com/fike/molock/releases/download/v0.3.0/molock-v0.3.0-x86_64-unknown-linux-gnu.tar.gz
 curl -LO https://github.com/fike/molock/releases/download/v0.3.0/molock-v0.3.0-x86_64-unknown-linux-gnu.tar.gz.intoto.jsonl
 slsa-verifier verify-artifact molock-v0.3.0-x86_64-unknown-linux-gnu.tar.gz \
@@ -507,19 +631,20 @@ slsa-verifier verify-artifact molock-v0.3.0-x86_64-unknown-linux-gnu.tar.gz \
   --tag-name v0.3.0
 </code></pre>
 <h2 id="detailed-release-notes"><a class="header" href="#detailed-release-notes">Detailed Release Notes</a></h2>
-<h2 id="030---2026-12-08"><a class="header" href="#030---2026-12-08"><a href="https://github.com/fike/molock/compare/v0.2.2...v0.3.0">0.3.0</a> - 2026-12-08</a></h2>
+<h2 id="030---2026-12-08"><a class="header" href="#030---2026-12-08">0.3.0 - 2026-12-08</a></h2>
+<p>Diff: <a href="https://github.com/fike/molock/compare/v0.2.2...v0.3.0">Compare v0.2.2…v0.3.0</a></p>
 <h3 id="added"><a class="header" href="#added">Added</a></h3>
 <ul>
-<li><strong>OpenAPI 3.x import &amp; direct spec mocking</strong> (<code>molock import --openapi ... --output ...</code> and <code>openapi_specs</code> includes with <code>servers</code> base path extraction, <code>path_regex</code>, JSON Schema request validation, and <code>Prefer: code=...</code> response selection) (#79).</li>
-<li><strong>Asynchronous outbound webhook callbacks</strong> (<code>callbacks</code>) with delay scheduling, MiniJinja templating, external <code>body_file</code> support, and W3C <code>traceparent</code>/<code>tracestate</code> OpenTelemetry propagation (#80).</li>
-<li><strong>Chaos fault injection &amp; SSE streaming</strong> (<code>empty_response</code>, <code>malformed_chunk</code>, <code>truncated_body</code>, <code>slow_drip</code>, plus incremental <code>text/event-stream</code> responses with <code>sse</code>) (#78).</li>
-<li><strong>Upstream reverse proxy &amp; traffic recording</strong> (<code>proxy</code> in <code>missing</code> or <code>all</code> mode, <code>--record &lt;file&gt;</code> YAML generator with automatic redaction of sensitive headers to <code>&lt;REDACTED&gt;</code>) (#77).</li>
-<li><strong>Admin request journal &amp; state control API</strong> (<code>GET/DELETE /__molock/requests</code>, <code>POST /__molock/requests/verify</code>, <code>POST /__molock/state/reset</code>) (#76).</li>
-<li><strong>External <code>body_file</code> &amp; binary payloads</strong> allowing static, binary, or templated payloads loaded from disk (#75).</li>
-<li><strong>Pre-compiled MiniJinja templates</strong> for dynamic response bodies and headers (#74).</li>
-<li><strong>Pre-compiled conditional expression engine</strong> for deterministic response selection (#73).</li>
-<li><strong>Namespaced admin API &amp; dedicated <code>admin_port</code></strong> (<code>admin_prefix</code> defaulting to <code>/__molock</code>) (#71).</li>
-<li><strong>AppSec CI &amp; local guardrails</strong> integrating Uirapia SAST, Secrets, Reachable SCA, IaC/MCP scanning, and SARIF uploads (#65).</li>
+<li><strong>OpenAPI 3.x import &amp; direct spec mocking</strong>: added <code>molock import --openapi ... --output ...</code> and <code>openapi_specs</code> includes with <code>servers</code> base path extraction, <code>path_regex</code>, JSON Schema request validation, and <code>Prefer: code=...</code> response selection (#79).</li>
+<li><strong>Asynchronous outbound webhook callbacks</strong>: added <code>callbacks</code> with delay scheduling, MiniJinja templating, external <code>body_file</code> support, and W3C <code>traceparent</code>/<code>tracestate</code> OpenTelemetry propagation (#80).</li>
+<li><strong>Chaos fault injection &amp; SSE streaming</strong>: added <code>empty_response</code>, <code>malformed_chunk</code>, <code>truncated_body</code>, and <code>slow_drip</code> fault modes, plus incremental <code>text/event-stream</code> responses with <code>sse</code> (#78).</li>
+<li><strong>Upstream reverse proxy &amp; traffic recording</strong>: added <code>proxy</code> in <code>missing</code> or <code>all</code> mode and <code>--record &lt;file&gt;</code> YAML generator with automatic redaction of sensitive headers to <code>&lt;REDACTED&gt;</code> (#77).</li>
+<li><strong>Admin request journal &amp; state control API</strong>: added <code>GET/DELETE /__molock/requests</code>, <code>POST /__molock/requests/verify</code>, and <code>POST /__molock/state/reset</code> (#76).</li>
+<li><strong>External <code>body_file</code> &amp; binary payloads</strong>: added support for serving static, binary, or templated payloads loaded from disk (#75).</li>
+<li><strong>Pre-compiled MiniJinja templates</strong>: added template rendering for dynamic response bodies and headers (#74).</li>
+<li><strong>Pre-compiled conditional expression engine</strong>: added deterministic condition evaluation for response selection (#73).</li>
+<li><strong>Namespaced admin API &amp; dedicated <code>admin_port</code></strong>: added configurable <code>admin_prefix</code> (default <code>/__molock</code>) and optional isolated admin listener (#71).</li>
+<li><strong>AppSec CI &amp; local guardrails</strong>: integrated Uirapia SAST, Secrets, Reachable SCA, IaC/MCP scanning, and SARIF uploads (#65).</li>
 </ul>
 <h3 id="changed"><a class="header" href="#changed">Changed</a></h3>
 <ul>
@@ -535,22 +660,26 @@ slsa-verifier verify-artifact molock-v0.3.0-x86_64-unknown-linux-gnu.tar.gz \
 <li>Fixed <code>--no-default-features</code> (and <code>--no-default-features --features hot-reload</code>) compilation and feature-matrix tests when <code>otel</code> is disabled.</li>
 <li>Fixed the <code>mdbook-mermaid</code> release asset URL in <code>.github/workflows/docs.yml</code> (<code>v0.17.1</code> compatible with <code>mdbook</code> <code>0.5.4</code>).</li>
 </ul>
-<h2 id="022---2026-05-25"><a class="header" href="#022---2026-05-25"><a href="https://github.com/fike/molock/compare/v0.2.1...v0.2.2">0.2.2</a> - 2026-05-25</a></h2>
+<h2 id="022---2026-05-25"><a class="header" href="#022---2026-05-25">0.2.2 - 2026-05-25</a></h2>
+<p>Diff: <a href="https://github.com/fike/molock/compare/v0.2.1...v0.2.2">Compare v0.2.1…v0.2.2</a></p>
 <h3 id="changed-1"><a class="header" href="#changed-1">Changed</a></h3>
 <ul>
 <li>Automated <code>crates.io</code> publication in the release workflow and expanded crate documentation.</li>
 </ul>
-<h2 id="021---2026-05-23"><a class="header" href="#021---2026-05-23"><a href="https://github.com/fike/molock/compare/v0.2.0...v0.2.1">0.2.1</a> - 2026-05-23</a></h2>
+<h2 id="021---2026-05-23"><a class="header" href="#021---2026-05-23">0.2.1 - 2026-05-23</a></h2>
+<p>Diff: <a href="https://github.com/fike/molock/compare/v0.2.0...v0.2.1">Compare v0.2.0…v0.2.1</a></p>
 <h3 id="fixed-1"><a class="header" href="#fixed-1">Fixed</a></h3>
 <ul>
 <li>Added <code>--clobber</code> to release asset uploads so existing GitHub Releases can be updated cleanly (#44).</li>
 </ul>
-<h2 id="020---2026-05-21"><a class="header" href="#020---2026-05-21"><a href="https://github.com/fike/molock/compare/v0.1.0...v0.2.0">0.2.0</a> - 2026-05-21</a></h2>
+<h2 id="020---2026-05-21"><a class="header" href="#020---2026-05-21">0.2.0 - 2026-05-21</a></h2>
+<p>Diff: <a href="https://github.com/fike/molock/compare/v0.1.0...v0.2.0">Compare v0.1.0…v0.2.0</a></p>
 <h3 id="added-1"><a class="header" href="#added-1">Added</a></h3>
 <ul>
 <li>Helm chart deployment (<code>deployment/molock</code>) and OpenTelemetry Collector, Jaeger, Prometheus, and Grafana observability integration.</li>
 </ul>
-<h2 id="010---2026-02-21"><a class="header" href="#010---2026-02-21"><a href="https://github.com/fike/molock/releases/tag/v0.1.0">0.1.0</a> - 2026-02-21</a></h2>
+<h2 id="010---2026-02-21"><a class="header" href="#010---2026-02-21">0.1.0 - 2026-02-21</a></h2>
+<p>Release: <a href="https://github.com/fike/molock/releases/tag/v0.1.0">GitHub Release v0.1.0</a></p>
 <h3 id="added-2"><a class="header" href="#added-2">Added</a></h3>
 <ul>
 <li>Initial release of Molock HTTP mock server with dynamic routing, stateful counters, delays, OpenTelemetry tracing/metrics, and SLSA Level 3 provenance workflows.</li>

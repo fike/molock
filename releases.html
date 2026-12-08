@@ -8,7 +8,7 @@
 
         <!-- Custom HTML head -->
 
-        <meta name="description" content="">
+        <meta name="description" content="High-performance HTTP mock server in Rust with OpenAPI 3.x mocking, traffic recording, chaos fault injection, SSE streaming, async webhooks, and native OpenTelemetry.">
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <meta name="theme-color" content="#ffffff">
 
@@ -20,7 +20,6 @@
         <link rel="stylesheet" href="css/print-9e4910d8.css" media="print">
 
         <!-- Fonts -->
-        <link rel="stylesheet" href="fonts/fonts-9644e21d.css">
 
         <!-- Highlight.js Stylesheets -->
         <link rel="stylesheet" id="mdbook-highlight-css" href="highlight-493f70e1.css">
@@ -28,6 +27,7 @@
         <link rel="stylesheet" id="mdbook-ayu-highlight-css" href="ayu-highlight-3fdfc3ac.css">
 
         <!-- Custom theme stylesheets -->
+        <link rel="stylesheet" href="theme/custom-7f1067e2.css">
 
 
         <!-- Provide site root and default themes to javascript -->
@@ -35,10 +35,10 @@
             const path_to_root = "";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-6ec76ac0.js";
+            window.path_to_searchindex_js = "searchindex-929d68be.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="toc-35b66e30.js"></script>
+        <script src="toc-9051d833.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -118,9 +118,9 @@
                 <div id="mdbook-menu-bar-hover-placeholder"></div>
                 <div id="mdbook-menu-bar" class="menu-bar sticky">
                     <div class="left-buttons">
-                        <label id="mdbook-sidebar-toggle" class="icon-button" for="mdbook-sidebar-toggle-anchor" title="Toggle Table of Contents" aria-label="Toggle Table of Contents" aria-controls="mdbook-sidebar">
+                        <button id="mdbook-sidebar-toggle" class="icon-button" type="button" title="Toggle Table of Contents" aria-label="Toggle Table of Contents" aria-controls="mdbook-sidebar">
                             <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M0 96C0 78.3 14.3 64 32 64H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32C14.3 128 0 113.7 0 96zM0 256c0-17.7 14.3-32 32-32H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32c-17.7 0-32-14.3-32-32zM448 416c0 17.7-14.3 32-32 32H32c-17.7 0-32-14.3-32-32s14.3-32 32-32H416c17.7 0 32 14.3 32 32z"/></svg></span>
-                        </label>
+                        </button>
                         <button id="mdbook-theme-toggle" class="icon-button" type="button" title="Change theme" aria-label="Change theme" aria-haspopup="true" aria-expanded="false" aria-controls="mdbook-theme-list">
                             <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M371.3 367.1c27.3-3.9 51.9-19.4 67.2-42.9L600.2 74.1c12.6-19.5 9.4-45.3-7.6-61.2S549.7-4.4 531.1 9.6L294.4 187.2c-24 18-38.2 46.1-38.4 76.1L371.3 367.1zm-19.6 25.4l-116-104.4C175.9 290.3 128 339.6 128 400c0 3.9 .2 7.8 .6 11.6c1.8 17.5-10.2 36.4-27.8 36.4H96c-17.7 0-32 14.3-32 32s14.3 32 32 32H240c61.9 0 112-50.1 112-112c0-2.5-.1-5-.2-7.5z"/></svg></span>
                         </button>
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Molock User Guide</h1>
+                    <div class="menu-title">Molock User Guide</div>
 
                     <div class="right-buttons">
                         <a href="print.html" title="Print this book" aria-label="Print this book">
@@ -183,28 +183,22 @@
                         <h1 id="release-notes--versions"><a class="header" href="#release-notes--versions">Release Notes &amp; Versions</a></h1>
 <p>All official Molock releases ship with GitHub Release tarballs, SLSA Level 3 build provenance, signed multi-arch Docker images (<code>linux/amd64</code>, <code>linux/arm64</code>), and Rust crates on <code>crates.io</code>.</p>
 <h2 id="released-versions"><a class="header" href="#released-versions">Released Versions</a></h2>
-<div class="table-wrapper">
+<div class="table-wrapper" tabindex="0" role="region" aria-label="Scrollable table">
 <table>
 <thead>
-<tr><th style="text-align: left">Version</th><th style="text-align: center">Release Date</th><th style="text-align: left">Highlights</th><th style="text-align: left">Artifacts</th></tr>
+<tr><th style="text-align: left">Version</th><th style="text-align: center">Release Date</th><th style="text-align: left">Artifacts</th></tr>
 </thead>
 <tbody>
-<tr><td style="text-align: left"><strong><a href="https://github.com/fike/molock/releases/tag/v0.3.0">v0.3.0</a></strong> <em>(Latest)</em></td><td style="text-align: center">2026-12-08</td><td style="text-align: left">OpenAPI 3.x import/validation, async webhook callbacks, chaos fault injection &amp; SSE streaming, proxy &amp; <code>--record</code>, admin request journal/verify/state reset, MiniJinja templates, <code>body_file</code>, <code>matchit</code> router, <code>admin_prefix</code> / <code>admin_port</code></td><td style="text-align: left"><a href="https://github.com/fike/molock/releases/tag/v0.3.0">GitHub Release</a> · <a href="https://crates.io/crates/molock/0.3.0">crates.io</a> · <a href="https://docs.rs/molock/0.3.0">docs.rs</a> · <code>ghcr.io/fike/molock:0.3.0</code></td></tr>
-<tr><td style="text-align: left"><strong><a href="https://github.com/fike/molock/releases/tag/v0.2.2">v0.2.2</a></strong></td><td style="text-align: center">2026-05-25</td><td style="text-align: left">Automated <code>crates.io</code> publication workflow and expanded crate documentation</td><td style="text-align: left"><a href="https://github.com/fike/molock/releases/tag/v0.2.2">GitHub Release</a> · <a href="https://crates.io/crates/molock/0.2.2">crates.io</a> · <a href="https://docs.rs/molock/0.2.2">docs.rs</a> · <code>ghcr.io/fike/molock:0.2.2</code></td></tr>
-<tr><td style="text-align: left"><strong><a href="https://github.com/fike/molock/releases/tag/v0.2.1">v0.2.1</a></strong></td><td style="text-align: center">2026-05-23</td><td style="text-align: left">Fixed GitHub Release asset upload idempotency (<code>--clobber</code>)</td><td style="text-align: left"><a href="https://github.com/fike/molock/releases/tag/v0.2.1">GitHub Release</a> · <code>ghcr.io/fike/molock:0.2.1</code></td></tr>
-<tr><td style="text-align: left"><strong><a href="https://github.com/fike/molock/releases/tag/v0.2.0">v0.2.0</a></strong></td><td style="text-align: center">2026-05-21</td><td style="text-align: left">Helm chart (<code>deployment/molock</code>) and full OpenTelemetry Collector + Jaeger + Prometheus + Grafana stack</td><td style="text-align: left"><a href="https://github.com/fike/molock/releases/tag/v0.2.0">GitHub Release</a> · <a href="https://crates.io/crates/molock/0.2.0">crates.io</a> · <a href="https://docs.rs/molock/0.2.0">docs.rs</a> · <code>ghcr.io/fike/molock:0.2.0</code></td></tr>
-<tr><td style="text-align: left"><strong><a href="https://github.com/fike/molock/releases/tag/v0.1.0">v0.1.0</a></strong></td><td style="text-align: center">2026-02-21</td><td style="text-align: left">Initial release with dynamic routing, stateful counters, delays, OTel tracing/metrics, and SLSA provenance</td><td style="text-align: left"><a href="https://github.com/fike/molock/releases/tag/v0.1.0">GitHub Release</a> · <a href="https://crates.io/crates/molock/0.1.0">crates.io</a> · <a href="https://docs.rs/molock/0.1.0">docs.rs</a> · <code>ghcr.io/fike/molock:0.1.0</code></td></tr>
+<tr><td style="text-align: left"><strong><a href="https://github.com/fike/molock/releases/tag/v0.3.0">v0.3.0</a></strong> <em>(Latest)</em></td><td style="text-align: center">2026-12-08</td><td style="text-align: left"><a href="https://github.com/fike/molock/releases/tag/v0.3.0">GitHub Release</a> · <a href="https://crates.io/crates/molock/0.3.0">crates.io</a> · <a href="https://docs.rs/molock/0.3.0">docs.rs</a> · <code>ghcr.io/fike/molock:0.3.0</code></td></tr>
+<tr><td style="text-align: left"><strong><a href="https://github.com/fike/molock/releases/tag/v0.2.2">v0.2.2</a></strong></td><td style="text-align: center">2026-05-25</td><td style="text-align: left"><a href="https://github.com/fike/molock/releases/tag/v0.2.2">GitHub Release</a> · <a href="https://crates.io/crates/molock/0.2.2">crates.io</a> · <a href="https://docs.rs/molock/0.2.2">docs.rs</a> · <code>ghcr.io/fike/molock:0.2.2</code></td></tr>
+<tr><td style="text-align: left"><strong><a href="https://github.com/fike/molock/releases/tag/v0.2.1">v0.2.1</a></strong></td><td style="text-align: center">2026-05-23</td><td style="text-align: left"><a href="https://github.com/fike/molock/releases/tag/v0.2.1">GitHub Release</a> · <code>ghcr.io/fike/molock:0.2.1</code> (GitHub asset patch; no crate publish)</td></tr>
+<tr><td style="text-align: left"><strong><a href="https://github.com/fike/molock/releases/tag/v0.2.0">v0.2.0</a></strong></td><td style="text-align: center">2026-05-21</td><td style="text-align: left"><a href="https://github.com/fike/molock/releases/tag/v0.2.0">GitHub Release</a> · <a href="https://crates.io/crates/molock/0.2.0">crates.io</a> · <a href="https://docs.rs/molock/0.2.0">docs.rs</a> · <code>ghcr.io/fike/molock:0.2.0</code></td></tr>
+<tr><td style="text-align: left"><strong><a href="https://github.com/fike/molock/releases/tag/v0.1.0">v0.1.0</a></strong></td><td style="text-align: center">2026-02-21</td><td style="text-align: left"><a href="https://github.com/fike/molock/releases/tag/v0.1.0">GitHub Release</a> · <a href="https://crates.io/crates/molock/0.1.0">crates.io</a> · <a href="https://docs.rs/molock/0.1.0">docs.rs</a> · <code>ghcr.io/fike/molock:0.1.0</code></td></tr>
 </tbody>
 </table>
 </div>
-<h2 id="installing-a-specific-version"><a class="header" href="#installing-a-specific-version">Installing a Specific Version</a></h2>
-<p>Install via Cargo:</p>
-<pre><code class="language-bash">cargo install molock --version 0.3.0
-</code></pre>
-<p>Pull the signed multi-arch container image from GHCR:</p>
-<pre><code class="language-bash">docker pull ghcr.io/fike/molock:0.3.0
-</code></pre>
-<p>Download and verify the pre-built Linux <code>x86_64</code> binary with SLSA Level 3 provenance:</p>
+<h2 id="verify-slsa-level-3-release-binaries"><a class="header" href="#verify-slsa-level-3-release-binaries">Verify SLSA Level 3 Release Binaries</a></h2>
+<p>Download a pre-built Linux <code>x86_64</code> tarball and verify its SLSA provenance:</p>
 <pre><code class="language-bash">curl -LO https://github.com/fike/molock/releases/download/v0.3.0/molock-v0.3.0-x86_64-unknown-linux-gnu.tar.gz
 curl -LO https://github.com/fike/molock/releases/download/v0.3.0/molock-v0.3.0-x86_64-unknown-linux-gnu.tar.gz.intoto.jsonl
 slsa-verifier verify-artifact molock-v0.3.0-x86_64-unknown-linux-gnu.tar.gz \
@@ -213,19 +207,20 @@ slsa-verifier verify-artifact molock-v0.3.0-x86_64-unknown-linux-gnu.tar.gz \
   --tag-name v0.3.0
 </code></pre>
 <h2 id="detailed-release-notes"><a class="header" href="#detailed-release-notes">Detailed Release Notes</a></h2>
-<h2 id="030---2026-12-08"><a class="header" href="#030---2026-12-08"><a href="https://github.com/fike/molock/compare/v0.2.2...v0.3.0">0.3.0</a> - 2026-12-08</a></h2>
+<h2 id="030---2026-12-08"><a class="header" href="#030---2026-12-08">0.3.0 - 2026-12-08</a></h2>
+<p>Diff: <a href="https://github.com/fike/molock/compare/v0.2.2...v0.3.0">Compare v0.2.2…v0.3.0</a></p>
 <h3 id="added"><a class="header" href="#added">Added</a></h3>
 <ul>
-<li><strong>OpenAPI 3.x import &amp; direct spec mocking</strong> (<code>molock import --openapi ... --output ...</code> and <code>openapi_specs</code> includes with <code>servers</code> base path extraction, <code>path_regex</code>, JSON Schema request validation, and <code>Prefer: code=...</code> response selection) (#79).</li>
-<li><strong>Asynchronous outbound webhook callbacks</strong> (<code>callbacks</code>) with delay scheduling, MiniJinja templating, external <code>body_file</code> support, and W3C <code>traceparent</code>/<code>tracestate</code> OpenTelemetry propagation (#80).</li>
-<li><strong>Chaos fault injection &amp; SSE streaming</strong> (<code>empty_response</code>, <code>malformed_chunk</code>, <code>truncated_body</code>, <code>slow_drip</code>, plus incremental <code>text/event-stream</code> responses with <code>sse</code>) (#78).</li>
-<li><strong>Upstream reverse proxy &amp; traffic recording</strong> (<code>proxy</code> in <code>missing</code> or <code>all</code> mode, <code>--record &lt;file&gt;</code> YAML generator with automatic redaction of sensitive headers to <code>&lt;REDACTED&gt;</code>) (#77).</li>
-<li><strong>Admin request journal &amp; state control API</strong> (<code>GET/DELETE /__molock/requests</code>, <code>POST /__molock/requests/verify</code>, <code>POST /__molock/state/reset</code>) (#76).</li>
-<li><strong>External <code>body_file</code> &amp; binary payloads</strong> allowing static, binary, or templated payloads loaded from disk (#75).</li>
-<li><strong>Pre-compiled MiniJinja templates</strong> for dynamic response bodies and headers (#74).</li>
-<li><strong>Pre-compiled conditional expression engine</strong> for deterministic response selection (#73).</li>
-<li><strong>Namespaced admin API &amp; dedicated <code>admin_port</code></strong> (<code>admin_prefix</code> defaulting to <code>/__molock</code>) (#71).</li>
-<li><strong>AppSec CI &amp; local guardrails</strong> integrating Uirapia SAST, Secrets, Reachable SCA, IaC/MCP scanning, and SARIF uploads (#65).</li>
+<li><strong>OpenAPI 3.x import &amp; direct spec mocking</strong>: added <code>molock import --openapi ... --output ...</code> and <code>openapi_specs</code> includes with <code>servers</code> base path extraction, <code>path_regex</code>, JSON Schema request validation, and <code>Prefer: code=...</code> response selection (#79).</li>
+<li><strong>Asynchronous outbound webhook callbacks</strong>: added <code>callbacks</code> with delay scheduling, MiniJinja templating, external <code>body_file</code> support, and W3C <code>traceparent</code>/<code>tracestate</code> OpenTelemetry propagation (#80).</li>
+<li><strong>Chaos fault injection &amp; SSE streaming</strong>: added <code>empty_response</code>, <code>malformed_chunk</code>, <code>truncated_body</code>, and <code>slow_drip</code> fault modes, plus incremental <code>text/event-stream</code> responses with <code>sse</code> (#78).</li>
+<li><strong>Upstream reverse proxy &amp; traffic recording</strong>: added <code>proxy</code> in <code>missing</code> or <code>all</code> mode and <code>--record &lt;file&gt;</code> YAML generator with automatic redaction of sensitive headers to <code>&lt;REDACTED&gt;</code> (#77).</li>
+<li><strong>Admin request journal &amp; state control API</strong>: added <code>GET/DELETE /__molock/requests</code>, <code>POST /__molock/requests/verify</code>, and <code>POST /__molock/state/reset</code> (#76).</li>
+<li><strong>External <code>body_file</code> &amp; binary payloads</strong>: added support for serving static, binary, or templated payloads loaded from disk (#75).</li>
+<li><strong>Pre-compiled MiniJinja templates</strong>: added template rendering for dynamic response bodies and headers (#74).</li>
+<li><strong>Pre-compiled conditional expression engine</strong>: added deterministic condition evaluation for response selection (#73).</li>
+<li><strong>Namespaced admin API &amp; dedicated <code>admin_port</code></strong>: added configurable <code>admin_prefix</code> (default <code>/__molock</code>) and optional isolated admin listener (#71).</li>
+<li><strong>AppSec CI &amp; local guardrails</strong>: integrated Uirapia SAST, Secrets, Reachable SCA, IaC/MCP scanning, and SARIF uploads (#65).</li>
 </ul>
 <h3 id="changed"><a class="header" href="#changed">Changed</a></h3>
 <ul>
@@ -241,22 +236,26 @@ slsa-verifier verify-artifact molock-v0.3.0-x86_64-unknown-linux-gnu.tar.gz \
 <li>Fixed <code>--no-default-features</code> (and <code>--no-default-features --features hot-reload</code>) compilation and feature-matrix tests when <code>otel</code> is disabled.</li>
 <li>Fixed the <code>mdbook-mermaid</code> release asset URL in <code>.github/workflows/docs.yml</code> (<code>v0.17.1</code> compatible with <code>mdbook</code> <code>0.5.4</code>).</li>
 </ul>
-<h2 id="022---2026-05-25"><a class="header" href="#022---2026-05-25"><a href="https://github.com/fike/molock/compare/v0.2.1...v0.2.2">0.2.2</a> - 2026-05-25</a></h2>
+<h2 id="022---2026-05-25"><a class="header" href="#022---2026-05-25">0.2.2 - 2026-05-25</a></h2>
+<p>Diff: <a href="https://github.com/fike/molock/compare/v0.2.1...v0.2.2">Compare v0.2.1…v0.2.2</a></p>
 <h3 id="changed-1"><a class="header" href="#changed-1">Changed</a></h3>
 <ul>
 <li>Automated <code>crates.io</code> publication in the release workflow and expanded crate documentation.</li>
 </ul>
-<h2 id="021---2026-05-23"><a class="header" href="#021---2026-05-23"><a href="https://github.com/fike/molock/compare/v0.2.0...v0.2.1">0.2.1</a> - 2026-05-23</a></h2>
+<h2 id="021---2026-05-23"><a class="header" href="#021---2026-05-23">0.2.1 - 2026-05-23</a></h2>
+<p>Diff: <a href="https://github.com/fike/molock/compare/v0.2.0...v0.2.1">Compare v0.2.0…v0.2.1</a></p>
 <h3 id="fixed-1"><a class="header" href="#fixed-1">Fixed</a></h3>
 <ul>
 <li>Added <code>--clobber</code> to release asset uploads so existing GitHub Releases can be updated cleanly (#44).</li>
 </ul>
-<h2 id="020---2026-05-21"><a class="header" href="#020---2026-05-21"><a href="https://github.com/fike/molock/compare/v0.1.0...v0.2.0">0.2.0</a> - 2026-05-21</a></h2>
+<h2 id="020---2026-05-21"><a class="header" href="#020---2026-05-21">0.2.0 - 2026-05-21</a></h2>
+<p>Diff: <a href="https://github.com/fike/molock/compare/v0.1.0...v0.2.0">Compare v0.1.0…v0.2.0</a></p>
 <h3 id="added-1"><a class="header" href="#added-1">Added</a></h3>
 <ul>
 <li>Helm chart deployment (<code>deployment/molock</code>) and OpenTelemetry Collector, Jaeger, Prometheus, and Grafana observability integration.</li>
 </ul>
-<h2 id="010---2026-02-21"><a class="header" href="#010---2026-02-21"><a href="https://github.com/fike/molock/releases/tag/v0.1.0">0.1.0</a> - 2026-02-21</a></h2>
+<h2 id="010---2026-02-21"><a class="header" href="#010---2026-02-21">0.1.0 - 2026-02-21</a></h2>
+<p>Release: <a href="https://github.com/fike/molock/releases/tag/v0.1.0">GitHub Release v0.1.0</a></p>
 <h3 id="added-2"><a class="header" href="#added-2">Added</a></h3>
 <ul>
 <li>Initial release of Molock HTTP mock server with dynamic routing, stateful counters, delays, OpenTelemetry tracing/metrics, and SLSA Level 3 provenance workflows.</li>
@@ -307,8 +306,6 @@ slsa-verifier verify-artifact molock-v0.3.0-x86_64-unknown-linux-gnu.tar.gz \
         <script src="book-609e4cb8.js"></script>
 
         <!-- Custom JS scripts -->
-        <script src="mermaid-eefea253.min.js"></script>
-        <script src="mermaid-init-53b67c53.js"></script>
 
 
 
