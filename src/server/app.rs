@@ -3,6 +3,7 @@
 
 use crate::config::Config;
 use crate::rules::RuleEngine;
+use crate::server::callback::CallbackDispatcher;
 use crate::server::journal::RequestJournal;
 use crate::server::openapi::ApiDoc;
 use crate::server::proxy::{ProxyEngine, TrafficRecorder};
@@ -223,6 +224,7 @@ pub struct AppState {
     pub journal: Arc<RequestJournal>,
     pub proxy_engine: Arc<ProxyEngine>,
     pub recorder: Option<Arc<TrafficRecorder>>,
+    pub callback_dispatcher: Arc<CallbackDispatcher>,
 }
 
 impl AppState {
@@ -242,6 +244,7 @@ impl AppState {
             journal,
             proxy_engine: Arc::new(ProxyEngine::new()),
             recorder: None,
+            callback_dispatcher: Arc::new(CallbackDispatcher::new()),
         }
     }
 
@@ -258,6 +261,7 @@ impl AppState {
             journal,
             proxy_engine: Arc::new(ProxyEngine::new()),
             recorder: None,
+            callback_dispatcher: Arc::new(CallbackDispatcher::new()),
         }
     }
 

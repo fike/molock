@@ -2085,3 +2085,157 @@ endpoints:
     .await;
     assert_eq!(inherited.status(), 200);
 }
+
+#[actix_web::test]
+async fn test_integration_async_webhook_callbacks_delay_templating_otel_and_failure_resilience() {
+    use molock::config::types::{CallbackConfig, Delay};
+    use wiremock::matchers::{method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    let receiver = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/hooks/payment"))
+        .respond_with(ResponseTemplate::new(200).set_body_string("ack"))
+        .mount(&receiver)
+        .await;
+
+    let dead = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let dead_addr = dead.local_addr().unwrap();
+    drop(dead);
+
+    let config = Config {
+        endpoints: vec![Endpoint {
+            name: "AsyncPayments".to_string(),
+            method: "POST".to_string(),
+            path: "/payments".to_string(),
+            responses: vec![Response {
+                status: 202,
+                body: Some(r#"{"status":"accepted"}"#.to_string()),
+                default: true,
+                callbacks: vec![
+                    CallbackConfig {
+                        url: "{{body.webhook_url}}".to_string(),
+                        method: "POST".to_string(),
+                        headers: HashMap::from([
+                            ("X-Order-Id".to_string(), "{{body.order_id}}".to_string()),
+                            ("Content-Type".to_string(), "application/json".to_string()),
+                        ]),
+                        body: Some(
+                            r#"{"event":"payment.completed","order":"{{body.order_id}}"}"#
+                                .to_string(),
+                        ),
+                        delay: Some(Delay::Fixed("250ms".to_string())),
+                        timeout: "2s".to_string(),
+                        ..CallbackConfig::default()
+                    },
+                    CallbackConfig {
+                        url: format!("http://{dead_addr}/dead-hook"),
+                        timeout: "200ms".to_string(),
+                        ..CallbackConfig::default()
+                    },
+                ],
+                ..Response::default()
+            }],
+            ..Endpoint::default()
+        }],
+        ..Config::default()
+    };
+
+    let rule_engine = Arc::new(RuleEngine::try_new(&config.endpoints).unwrap());
+    let app_state = web::Data::new(AppState::new(config.clone(), rule_engine));
+    let prefix = config.server.admin_prefix.clone();
+
+    let app = test::init_service(
+        App::new()
+            .wrap(molock::telemetry::tracer::tracing_middleware())
+            .configure(move |cfg| {
+                molock::server::app::configure_mock_app(
+                    cfg,
+                    app_state.clone(),
+                    &prefix,
+                    1024 * 1024,
+                );
+            }),
+    )
+    .await;
+
+    let webhook_url = format!("{}/hooks/payment", receiver.uri());
+    let started = std::time::Instant::now();
+    let primary_resp = test::call_service(
+        &app,
+        test::TestRequest::post()
+            .uri("/payments")
+            .insert_header(("Content-Type", "application/json"))
+            .insert_header((
+                "traceparent",
+                "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+            ))
+            .set_json(serde_json::json!({
+                "order_id": "ord-99",
+                "webhook_url": webhook_url,
+            }))
+            .to_request(),
+    )
+    .await;
+
+    let primary_elapsed = started.elapsed();
+    assert_eq!(primary_resp.status(), 202);
+    assert!(
+        primary_elapsed < std::time::Duration::from_millis(220),
+        "Primary 202 response must return before 250ms callback delay, took {primary_elapsed:?}"
+    );
+    assert!(
+        receiver.received_requests().await.unwrap().is_empty(),
+        "Webhook should not fire synchronously before primary response returns"
+    );
+
+    // Wait asynchronously for background callback task to fire after its 250ms delay
+    let mut delivered = Vec::new();
+    for _ in 0..125 {
+        delivered = receiver.received_requests().await.unwrap();
+        if !delivered.is_empty() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert_eq!(
+        delivered.len(),
+        1,
+        "Expected async webhook callback arrival"
+    );
+
+    let hook = &delivered[0];
+    assert_eq!(
+        hook.headers.get("x-order-id").and_then(|v| v.to_str().ok()),
+        Some("ord-99")
+    );
+    let body_json: serde_json::Value = serde_json::from_slice(&hook.body).unwrap();
+    assert_eq!(
+        body_json,
+        serde_json::json!({ "event": "payment.completed", "order": "ord-99" })
+    );
+    let tp = hook
+        .headers
+        .get("traceparent")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    assert!(
+        tp.contains("4bf92f3577b34da6a3ce929d0e0e4736"),
+        "Expected propagated OTel trace ID in callback traceparent, got '{tp}'"
+    );
+
+    // Ensure failing second callback did not affect subsequent requests to the worker
+    let follow_up = test::call_service(
+        &app,
+        test::TestRequest::post()
+            .uri("/payments")
+            .insert_header(("Content-Type", "application/json"))
+            .set_json(serde_json::json!({
+                "order_id": "ord-100",
+                "webhook_url": webhook_url,
+            }))
+            .to_request(),
+    )
+    .await;
+    assert_eq!(follow_up.status(), 202);
+}

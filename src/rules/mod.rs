@@ -49,6 +49,17 @@ pub struct PreparedSseEvent {
     pub delay: Option<std::time::Duration>,
 }
 
+/// Rendered outbound webhook / callback ready for asynchronous background dispatch.
+#[derive(Debug, Clone)]
+pub struct PreparedCallback {
+    pub url: String,
+    pub method: String,
+    pub headers: HashMap<String, String>,
+    pub body: actix_web::web::Bytes,
+    pub delay: Option<std::time::Duration>,
+    pub timeout: std::time::Duration,
+}
+
 /// Formats a single Server-Sent Event (`text/event-stream`) frame ending in a blank line.
 #[must_use]
 pub fn format_sse_frame(
@@ -93,6 +104,8 @@ pub struct RuleResponse {
     pub fault: Option<crate::config::types::FaultConfig>,
     #[serde(skip)]
     pub sse_events: Option<Vec<PreparedSseEvent>>,
+    #[serde(skip)]
+    pub callbacks: Vec<PreparedCallback>,
 }
 
 #[derive(Debug, Clone)]

@@ -250,3 +250,19 @@ endpoints:
 # Optional OpenAPI 3.0 / 3.1 specifications to load directly into mock routes:
 # openapi_specs:
 #   - "./openapi.yaml"
+
+# Optional asynchronous outbound webhook / callback triggers on matched responses:
+# - name: "Async Payment Webhook"
+#   method: POST
+#   path: "/payments"
+#   responses:
+#     - status: 202
+#       body: '{"status":"accepted"}'
+#       callbacks:
+#         - url: "{{body.webhook_url}}"
+#           method: POST
+#           delay: "200ms"
+#           timeout: "5s"
+#           headers:
+#             Content-Type: "application/json"
+#           body: '{"event":"payment.completed","order":"{{body.order_id}}"}'

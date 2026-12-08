@@ -211,3 +211,25 @@ Or include one or more OpenAPI 3.x specs directly in your Molock config while ov
 openapi_specs:
   - "./openapi.yaml"
 ```
+
+### Asynchronous Outbound Webhook Callbacks
+
+Attach zero or more `callbacks` to a `Response` to return an immediate acknowledgement (such as `202 Accepted`) while dispatching templated outbound HTTP requests asynchronously with optional delays and OpenTelemetry trace propagation:
+
+```yaml
+  - name: "Async Payment"
+    method: POST
+    path: "/payments"
+    responses:
+      - status: 202
+        body: '{"status":"accepted"}'
+        callbacks:
+          - url: "{{body.webhook_url}}"
+            method: POST
+            delay: "200ms"
+            timeout: "5s"
+            headers:
+              Content-Type: "application/json"
+              X-Idempotency-Key: "{{uuid}}"
+            body: '{"event":"payment.completed","order":"{{body.order_id}}"}'
+```

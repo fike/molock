@@ -287,6 +287,64 @@ pub struct SseEvent {
     pub delay: Option<Delay>,
 }
 
+/// Asynchronous outbound HTTP webhook / callback triggered when a [`Response`] matches.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CallbackConfig {
+    pub url: String,
+    #[serde(default = "default_callback_method")]
+    pub method: String,
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub headers: HashMap<String, String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub body: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub body_file: Option<String>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub template: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delay: Option<Delay>,
+    #[serde(default = "default_callback_timeout")]
+    pub timeout: String,
+}
+
+fn default_callback_method() -> String {
+    "POST".to_string()
+}
+
+fn default_callback_timeout() -> String {
+    "10s".to_string()
+}
+
+impl Default for CallbackConfig {
+    fn default() -> Self {
+        Self {
+            url: String::new(),
+            method: default_callback_method(),
+            headers: HashMap::new(),
+            body: None,
+            body_file: None,
+            template: false,
+            delay: None,
+            timeout: default_callback_timeout(),
+        }
+    }
+}
+
+impl CallbackConfig {
+    /// Parses `timeout` into a positive `Duration`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `timeout` has an invalid duration format or is zero.
+    pub fn parse_timeout(&self) -> anyhow::Result<Duration> {
+        let duration = parse_duration_str(&self.timeout)?;
+        if duration.is_zero() {
+            anyhow::bail!("Callback timeout must be greater than 0");
+        }
+        Ok(duration)
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Response {
     pub status: u16,
@@ -310,6 +368,8 @@ pub struct Response {
     pub fault: Option<FaultConfig>,
     #[serde(default, alias = "stream", skip_serializing_if = "Option::is_none")]
     pub sse: Option<Vec<SseEvent>>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub callbacks: Vec<CallbackConfig>,
 }
 
 impl Default for Response {
@@ -326,6 +386,7 @@ impl Default for Response {
             default: false,
             fault: None,
             sse: None,
+            callbacks: Vec::new(),
         }
     }
 }
