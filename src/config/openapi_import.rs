@@ -1125,4 +1125,89 @@ components:
             .is_err()
         );
     }
+
+    #[test]
+    fn test_synthesize_all_schema_types_and_config_helpers() {
+        let spec = r##"
+openapi: "3.1.0"
+info:
+  title: Full Types
+  version: "1.0"
+servers:
+  - url: "/v2"
+paths:
+  /v{ver}/report:
+    get:
+      responses:
+        "200":
+          description: combined payload
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - type: object
+                    properties:
+                      created_at:
+                        type: string
+                        format: date-time
+                      on_date:
+                        type: string
+                        format: date
+                      homepage:
+                        type: string
+                        format: uri
+                  - type: object
+                    properties:
+                      score:
+                        type: number
+                        minimum: 4.5
+                      active:
+                        type: boolean
+                      tags:
+                        type: array
+                        items:
+                          type: string
+                          enum: ["alpha", "beta"]
+                      kind:
+                        oneOf:
+                          - const: "summary"
+                      note:
+                        type: string
+                        default: "default-note"
+                      empty_field:
+                        type: "null"
+  /plain:
+    post:
+      responses:
+        "200":
+          description: text response with literal braces
+          content:
+            text/plain:
+              example: "literal {{unclosed"
+"##;
+        let cfg = OpenApiImporter::config_from_str(spec).unwrap();
+        assert_eq!(cfg.endpoints.len(), 2);
+
+        let plain = &cfg.endpoints[0];
+        assert_eq!(plain.path, "/v2/plain");
+        assert_eq!(
+            plain.responses[0].body.as_deref(),
+            Some("{% raw %}literal {{unclosed{% endraw %}")
+        );
+
+        let report = &cfg.endpoints[1];
+        assert_eq!(report.path, "/v2/v:ver/report");
+        assert!(report.path_regex.is_some());
+        let body: Value =
+            serde_json::from_str(report.responses[0].body.as_deref().unwrap()).unwrap();
+        assert_eq!(body["created_at"], "2026-01-01T00:00:00Z");
+        assert_eq!(body["on_date"], "2026-01-01");
+        assert_eq!(body["homepage"], "https://example.com");
+        assert_eq!(body["score"], 4.5);
+        assert_eq!(body["active"], true);
+        assert_eq!(body["tags"], serde_json::json!(["alpha"]));
+        assert_eq!(body["kind"], "summary");
+        assert_eq!(body["note"], "default-note");
+        assert!(body["empty_field"].is_null());
+    }
 }

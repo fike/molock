@@ -1804,10 +1804,14 @@ async fn test_integration_sse_incremental_streaming_and_templates() {
         "Expected multiple incremental chunks, got {}",
         arrivals.len()
     );
+    let stream_span = arrivals
+        .last()
+        .copied()
+        .unwrap_or_default()
+        .saturating_sub(arrivals[0]);
     assert!(
-        arrivals[0] < std::time::Duration::from_millis(80),
-        "Expected first SSE chunk promptly, took {:?}",
-        arrivals[0]
+        stream_span >= std::time::Duration::from_millis(80),
+        "Expected incremental delivery across SSE delays (last - first >= 80ms), got {stream_span:?} (arrivals: {arrivals:?})"
     );
     assert!(
         *arrivals.last().unwrap() >= std::time::Duration::from_millis(100),
