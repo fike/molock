@@ -9,8 +9,8 @@ help:
 	@echo "  test-coverage - Run tests with coverage report"
 	@echo "  run          - Run the application"
 	@echo "  docker-build - Build Docker image"
-	@echo "  docker-run   - Run with docker-compose"
-	@echo "  docker-down  - Stop docker-compose services"
+	@echo "  docker-run   - Run with docker compose"
+	@echo "  docker-down  - Stop docker compose services"
 	@echo "  clean        - Clean build artifacts"
 	@echo "  lint         - Run clippy linter"
 	@echo "  fmt          - Format code with rustfmt"
@@ -52,7 +52,7 @@ docker-build:
 	docker build -f deployment/Dockerfile -t molock .
 
 docker-run:
-	docker-compose -f deployment/docker-compose.yml up
+	docker compose -f deployment/docker compose.yml up
 
 clean:
 	cargo clean
@@ -106,7 +106,7 @@ benchmark-post:
 benchmark-docker:
 	@echo "Starting observability stack and Molock in Docker..."
 	@echo "Building Docker image and starting services..."
-	docker-compose -f deployment/docker-compose.yml up -d --build
+	docker compose -f deployment/docker compose.yml up -d --build
 	@echo "Waiting for services to start (10 seconds)..."
 	@sleep 10
 	@echo "Running benchmarks against Dockerized Molock..."
@@ -120,15 +120,15 @@ benchmark-docker:
 	@echo "- Prometheus: http://localhost:9090"
 	@echo ""
 	@echo "To stop services: make docker-down"
-	@echo "To view logs: docker-compose -f deployment/docker-compose.yml logs -f"
+	@echo "To view logs: docker compose -f deployment/docker compose.yml logs -f"
 
 docker-down:
-	docker-compose -f deployment/docker-compose.yml down
+	docker compose -f deployment/docker compose.yml down
 
 observability-up:
 	@echo "Starting observability stack only..."
 	@echo "Note: Molock service will not be started"
-	docker-compose -f deployment/docker-compose.yml up -d otel-collector jaeger prometheus grafana
+	docker compose -f deployment/docker compose.yml up -d otel-collector jaeger prometheus grafana
 	@echo "Observability stack started:"
 	@echo "- Jaeger (traces): http://localhost:16686"
 	@echo "- Grafana (metrics): http://localhost:3000 (admin/admin)"
@@ -138,13 +138,13 @@ observability-up:
 	@echo "Or run benchmarks with: make benchmark-docker"
 
 observability-down:
-	docker-compose -f deployment/docker-compose.yml down
+	docker compose -f deployment/docker compose.yml down
 
 test-full:
 	@echo "Running unit and integration tests..."
 	cargo test --features otel
 	@echo "Starting observability stack for validation..."
-	docker-compose -f deployment/docker-compose.yml up -d otel-collector jaeger prometheus
+	docker compose -f deployment/docker compose.yml up -d otel-collector jaeger prometheus
 	@echo "Waiting for stack to be ready (10 seconds)..."
 	@sleep 10
 	@echo "Running observability validation script..."

@@ -258,6 +258,7 @@ mod tests {
         let _ = run(args).await;
     }
 
+    #[cfg(feature = "hot-reload")]
     #[tokio::test]
     async fn test_start_hot_reload_change() {
         let dir = tempdir().unwrap();
@@ -305,5 +306,34 @@ mod tests {
             updated,
             "Expected hot reload to swap in the new /reloaded endpoint"
         );
+    }
+
+    #[cfg(not(feature = "hot-reload"))]
+    #[tokio::test]
+    async fn test_start_hot_reload_without_feature_is_noop() {
+        let dir = tempdir().unwrap();
+        let config_path = dir.path().join("config.yaml");
+        std::fs::write(
+            &config_path,
+            "server:\n  host: 127.0.0.1\n  port: 0\n  workers: 1\n  max_request_size: 1048576\nendpoints: []\ntelemetry:\n  enabled: false\n",
+        )
+        .unwrap();
+
+        let rule_engine = Arc::new(RuleEngine::new(&[]));
+        let rule_engine_swap = Arc::new(ArcSwap::from(rule_engine));
+
+        start_hot_reload(&config_path, rule_engine_swap.clone());
+        assert!(rule_engine_swap
+            .load()
+            .execute(
+                "GET",
+                "/reloaded",
+                "",
+                &std::collections::HashMap::new(),
+                None,
+                "127.0.0.1",
+            )
+            .await
+            .is_err());
     }
 }

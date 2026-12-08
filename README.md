@@ -131,7 +131,7 @@ Molock integrates deeply with the OpenTelemetry ecosystem:
 Start the provided stack to visualize performance:
 
 ```bash
-docker-compose -f deployment/docker-compose.yml up -d
+docker compose -f deployment/docker-compose.yml up -d
 ```
 
 - **Jaeger**: [http://localhost:16686](http://localhost:16686)

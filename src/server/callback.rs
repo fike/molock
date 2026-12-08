@@ -325,16 +325,18 @@ mod tests {
     #[tokio::test]
     async fn test_execute_single_callback_success_and_otel_propagation() {
         let target = MockServer::start().await;
-        Mock::given(method("POST"))
+        let mock = Mock::given(method("POST"))
             .and(path("/webhook"))
             .and(header("x-event", "payment.done"))
+            .and(body_string(r#"{"ok":true}"#));
+        #[cfg(feature = "otel")]
+        let mock = mock
             .and(header(
                 "traceparent",
                 "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
             ))
-            .and(header("tracestate", "vendor=molock"))
-            .and(body_string(r#"{"ok":true}"#))
-            .respond_with(ResponseTemplate::new(204))
+            .and(header("tracestate", "vendor=molock"));
+        mock.respond_with(ResponseTemplate::new(204))
             .mount(&target)
             .await;
 

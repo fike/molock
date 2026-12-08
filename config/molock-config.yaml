@@ -10,7 +10,7 @@ server:
 telemetry:
   enabled: true
   service_name: "molock"
-  service_version: "0.1.0"
+  service_version: "0.3.0"
   endpoint: "http://localhost:4317"
   protocol: "grpc"
   sampling_rate: 1.0

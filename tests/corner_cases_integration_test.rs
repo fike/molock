@@ -2214,15 +2214,18 @@ async fn test_integration_async_webhook_callbacks_delay_templating_otel_and_fail
         body_json,
         serde_json::json!({ "event": "payment.completed", "order": "ord-99" })
     );
-    let tp = hook
-        .headers
-        .get("traceparent")
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or("");
-    assert!(
-        tp.contains("4bf92f3577b34da6a3ce929d0e0e4736"),
-        "Expected propagated OTel trace ID in callback traceparent, got '{tp}'"
-    );
+    #[cfg(feature = "otel")]
+    {
+        let tp = hook
+            .headers
+            .get("traceparent")
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("");
+        assert!(
+            tp.contains("4bf92f3577b34da6a3ce929d0e0e4736"),
+            "Expected propagated OTel trace ID in callback traceparent, got '{tp}'"
+        );
+    }
 
     // Ensure failing second callback did not affect subsequent requests to the worker
     let follow_up = test::call_service(
