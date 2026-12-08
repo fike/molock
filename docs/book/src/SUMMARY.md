@@ -5,3 +5,4 @@
 [Configuration Guide](configuration.md)
 [Observability](observability.md)
 [Contributing](contributing.md)
+[Release Notes](releases.md)
