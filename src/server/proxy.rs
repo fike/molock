@@ -483,6 +483,7 @@ impl TrafficRecorder {
                 ..TelemetryConfig::default()
             },
             proxy: None,
+            openapi_specs: Vec::new(),
             endpoints: guard.endpoints.clone(),
         };
 

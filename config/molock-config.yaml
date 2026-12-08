@@ -246,3 +246,7 @@ endpoints:
 #         - event: "done"
 #           delay: "50ms"
 #           data: "[DONE]"
+
+# Optional OpenAPI 3.0 / 3.1 specifications to load directly into mock routes:
+# openapi_specs:
+#   - "./openapi.yaml"
