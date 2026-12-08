@@ -1,31 +1,41 @@
 # Observability
 
-Molock is designed with observability as a core requirement. It integrates with OpenTelemetry to provide deep insights into its internal operations and the traffic it handles.
+Molock integrates OpenTelemetry traces, metrics, and structured JSON logs across incoming mock requests, upstream proxy calls, and asynchronous outbound webhook callbacks.
 
-## Core Concepts
+## Core Telemetry Signals
 
-- **Traces**: Every request handled by Molock generates a span, allowing you to trace the lifecycle of a mock request and see matching logic and delays.
-- **Metrics**: Molock exports Prometheus-compatible metrics for request counts, error rates, and latency histograms.
-- **Logs**: Structured JSON logs are correlated with trace IDs for easy troubleshooting.
+- **Traces**: Creates HTTP server spans following OpenTelemetry HTTP semantic conventions (`http.method`, `http.route`, `http.target`, `http.response.status_code`), plus `molock.fault.type` and `molock.sse.event_count`. Extracts and propagates W3C `traceparent` and `tracestate` headers across `proxy` and `callbacks`.
+- **Metrics**: Cached OTLP metric instruments (`http.server.request.count`, `http.server.request.duration`, `http.server.request.errors`, `molock.fault.injections`, `molock.sse.events`, `molock.callbacks.total`) exported to the OTel Collector for Prometheus scraping.
+- **Logs**: Structured JSON logs correlated with active span context (`RUST_LOG`, `telemetry.log_level`, `telemetry.log_format`).
+
+To compile Molock without OpenTelemetry dependencies, disable default features:
+
+```bash
+cargo build --no-default-features --features hot-reload
+```
 
 ## Local Observability Stack
 
-You can start a complete monitoring stack locally using Docker Compose:
+Start the bundled stack (`otel-collector`, `jaeger`, `prometheus`, and `grafana`) using Docker Compose v2:
 
 ```bash
 docker compose -f deployment/docker-compose.yml up -d
 ```
 
-### Accessing the Tools
+| Service | Purpose | Address | Credentials |
+| :--- | :--- | :--- | :--- |
+| Molock | Mock HTTP server | `http://localhost:8080` | None |
+| OTel Collector | OTLP receiver & Prometheus exporter | `4317` (gRPC), `4318` (HTTP), `8889` (`/metrics`) | None |
+| Jaeger | Distributed trace inspection | `http://localhost:16686` | None |
+| Prometheus | Scraped metrics & PromQL | `http://localhost:9090` | None |
+| Grafana | Pre-provisioned Molock dashboards | `http://localhost:3000` | `admin` / `admin` |
 
-- **Jaeger (Traces)**: [http://localhost:16686](http://localhost:16686)
-- **Prometheus (Metrics)**: [http://localhost:9090](http://localhost:9090)
-- **Grafana (Dashboards)**: [http://localhost:3000](http://localhost:3000)
+## Validating End-to-End Telemetry
 
-## Validating Observability
-
-We provide a script to verify that your OTel configuration is working correctly and that data is reaching the collector:
+Run the validation script against a running OTel Collector, Jaeger, and Prometheus stack (it sends traffic and asserts both Jaeger service discovery and Prometheus metric ingestion):
 
 ```bash
+docker compose -f deployment/docker-compose.yml up -d otel-collector jaeger prometheus
 ./tests/validate_observability.sh
+docker compose -f deployment/docker-compose.yml down
 ```

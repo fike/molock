@@ -6,12 +6,14 @@ on:
       - main
     paths:
       - 'docs/book/**'
+      - 'CHANGELOG.md'
       - '.github/workflows/docs.yml'
   pull_request:
     branches:
       - main
     paths:
       - 'docs/book/**'
+      - 'CHANGELOG.md'
       - '.github/workflows/docs.yml'
 
 jobs:
@@ -37,6 +39,7 @@ jobs:
         run: |
           mdbook-mermaid install docs/book
           mdbook build docs/book
+          python3 docs/book/scripts/postprocess_book.py docs/book/book
 
       - name: Deploy to GitHub Pages
         uses: peaceiris/actions-gh-pages@v3

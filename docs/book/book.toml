@@ -1,5 +1,6 @@
 [book]
 authors = ["Molock Team"]
+description = "High-performance HTTP mock server in Rust with OpenAPI 3.x mocking, traffic recording, chaos fault injection, SSE streaming, async webhooks, and native OpenTelemetry."
 language = "en"
 src = "src"
 title = "Molock User Guide"
@@ -8,5 +9,8 @@ title = "Molock User Guide"
 command = "mdbook-mermaid"
 
 [output.html]
+additional-css = ["theme/custom.css"]
+default-theme = "light"
+preferred-dark-theme = "navy"
 git-repository-url = "https://github.com/fike/molock"
 edit-url-template = "https://github.com/fike/molock/edit/main/docs/book/{path}"

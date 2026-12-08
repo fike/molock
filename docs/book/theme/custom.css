@@ -1,0 +1,187 @@
+/* Custom Molock styling for mdBook: readable line length, WCAG AA contrast,
+ * compliant touch targets, accessible motion, and spacious tables/diagrams. */
+
+:root {
+    --content-max-width: 68ch;
+    --mono-font: ui-monospace, "JetBrains Mono", "Fira Code", SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+body {
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    line-height: 1.65;
+    overflow-wrap: break-word;
+}
+
+code,
+pre,
+.hljs {
+    font-family: var(--mono-font);
+}
+
+html {
+    scroll-padding-top: calc(var(--menu-bar-height, 50px) + 12px);
+}
+
+/* Balanced headings & orphan prevention */
+.content main {
+    max-width: var(--content-max-width);
+}
+
+.content h1,
+.content h2,
+.content h3,
+.content h4 {
+    text-wrap: balance;
+}
+
+.content p,
+.content li {
+    text-wrap: pretty;
+}
+
+.content main a:not(.header) {
+    text-decoration: underline;
+    text-decoration-thickness: 1.5px;
+    text-underline-offset: 3px;
+}
+
+.content :where(a, code) {
+    overflow-wrap: anywhere;
+}
+
+/* Calibrated theme palette tokens meeting WCAG AA across all themes */
+:root,
+html.light {
+    --links: #0d5c8c;
+    --icons: #475569;
+    --icons-hover: #0f172a;
+    --inline-code-color: #1f2937;
+    --quote-border: #cbd5e1;
+}
+
+html.rust {
+    --links: #124e78;
+    --icons: #3e3a34;
+    --icons-hover: #181614;
+    --inline-code-color: #2f2a24;
+}
+
+html.coal {
+    --links: #7ec4f6;
+    --icons: #a6b1bc;
+    --icons-hover: #f1f5f9;
+    --inline-code-color: #e2e8f0;
+}
+
+html.navy {
+    --links: #7cc4fa;
+    --icons: #a5b4cf;
+    --icons-hover: #f8fafc;
+    --inline-code-color: #e2e8f0;
+}
+
+html.ayu {
+    --links: #6ec4ff;
+    --icons: #9daab8;
+    --icons-hover: #f8fafc;
+}
+
+/* Visible keyboard focus across interactive surfaces */
+:focus-visible {
+    outline: 2px solid var(--links);
+    outline-offset: 2px;
+}
+
+/* WCAG 2.5.8 touch target sizing and spacing for menu bar & sidebar links */
+#mdbook-menu-bar .left-buttons,
+#mdbook-menu-bar .right-buttons {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+#mdbook-menu-bar .icon-button,
+#mdbook-menu-bar .right-buttons a {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 36px;
+    min-height: 36px;
+    padding: 6px;
+    border-radius: 6px;
+    box-sizing: border-box;
+    line-height: 1;
+}
+
+#mdbook-menu-bar .icon-button .fa-svg,
+#mdbook-menu-bar .right-buttons a .fa-svg {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    line-height: 1;
+}
+
+@media (pointer: coarse) {
+    #mdbook-menu-bar .icon-button,
+    #mdbook-menu-bar .right-buttons a {
+        min-width: 40px;
+        min-height: 40px;
+    }
+}
+
+.chapter li.chapter-item,
+.chapter li.header-item {
+    margin-block-start: 4px;
+    line-height: 1.4;
+}
+
+.chapter li a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 26px;
+    padding-block: 3px;
+}
+
+/* Comfortable table padding & scrollable region presentation */
+.content .table-wrapper {
+    overflow-x: auto;
+    max-width: 100%;
+    border: 1px solid var(--table-border-color);
+    border-radius: 8px;
+    margin-block: 1.25rem;
+}
+
+.content table {
+    width: 100%;
+    margin: 0;
+    border-collapse: collapse;
+    font-variant-numeric: tabular-nums;
+}
+
+.content table th,
+.content table td {
+    padding: 10px 14px;
+    line-height: 1.5;
+    vertical-align: top;
+}
+
+.content pre {
+    border-radius: 8px;
+}
+
+/* Give Mermaid flowchart edge labels comfortable breathing room */
+.mermaid .labelBkg {
+    padding: 4px 8px !important;
+    border-radius: 4px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+        transition-duration: 0.01ms !important;
+        animation-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
+    }
+}
