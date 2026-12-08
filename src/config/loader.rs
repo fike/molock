@@ -115,6 +115,26 @@ impl ConfigLoader {
                     let resolved_path = Self::resolve_path_relative_to_config(rel_or_abs, base_dir);
                     response.body_file = Some(resolved_path.to_string_lossy().into_owned());
                 }
+
+                for cb in &mut response.callbacks {
+                    if cb.body.is_some() && cb.body_file.is_some() {
+                        anyhow::bail!(
+                            "Endpoint '{}' callback cannot specify both 'body' and 'body_file'",
+                            endpoint.name
+                        );
+                    }
+                    if let Some(ref rel_or_abs) = cb.body_file {
+                        if rel_or_abs.trim().is_empty() {
+                            anyhow::bail!(
+                                "Endpoint '{}' callback has an empty 'body_file' path",
+                                endpoint.name
+                            );
+                        }
+                        let resolved_path =
+                            Self::resolve_path_relative_to_config(rel_or_abs, base_dir);
+                        cb.body_file = Some(resolved_path.to_string_lossy().into_owned());
+                    }
+                }
             }
         }
 
@@ -407,6 +427,32 @@ impl ConfigLoader {
                     }
                 }
             }
+            for (cb_idx, cb) in response.callbacks.iter().enumerate() {
+                if crate::rules::template::is_dynamic_template(&cb.url) {
+                    crate::rules::template::validate_template(&cb.url).with_context(|| {
+                        format!(
+                            "Invalid callback #{cb_idx} url template on endpoint '{}'",
+                            endpoint.name
+                        )
+                    })?;
+                }
+                if let Some(ref cb_body) = cb.body {
+                    crate::rules::template::validate_template(cb_body).with_context(|| {
+                        format!(
+                            "Invalid callback #{cb_idx} body template on endpoint '{}'",
+                            endpoint.name
+                        )
+                    })?;
+                }
+                for (hdr_name, hdr_val) in &cb.headers {
+                    crate::rules::template::validate_template(hdr_val).with_context(|| {
+                        format!(
+                            "Invalid callback #{cb_idx} header '{hdr_name}' template on endpoint '{}'",
+                            endpoint.name
+                        )
+                    })?;
+                }
+            }
         }
 
         Ok(())
@@ -480,6 +526,67 @@ impl ConfigLoader {
                     d.parse_duration()
                         .with_context(|| "Invalid SSE event delay format")?;
                 }
+            }
+        }
+
+        for cb in &response.callbacks {
+            Self::validate_callback(cb)?;
+        }
+
+        Ok(())
+    }
+
+    fn validate_callback(cb: &crate::config::types::CallbackConfig) -> anyhow::Result<()> {
+        if cb.url.trim().is_empty() {
+            anyhow::bail!("Callback 'url' cannot be empty");
+        }
+        if !crate::rules::template::is_dynamic_template(&cb.url) {
+            let parsed = reqwest::Url::parse(&cb.url)
+                .with_context(|| format!("Invalid callback url '{}'", cb.url))?;
+            let scheme = parsed.scheme();
+            if scheme != "http" && scheme != "https" {
+                anyhow::bail!("Callback url must use http:// or https:// scheme");
+            }
+            if parsed.host().is_none() {
+                anyhow::bail!("Callback url must have a host");
+            }
+        }
+
+        let trimmed_method = cb.method.trim();
+        if trimmed_method.is_empty()
+            || reqwest::Method::from_bytes(trimmed_method.as_bytes()).is_err()
+        {
+            anyhow::bail!("Invalid callback HTTP method '{}'", cb.method);
+        }
+
+        cb.parse_timeout()
+            .with_context(|| "Invalid callback timeout")?;
+
+        if let Some(ref delay) = cb.delay {
+            delay
+                .parse_duration()
+                .with_context(|| "Invalid callback delay format")?;
+        }
+
+        if cb.body.is_some() && cb.body_file.is_some() {
+            anyhow::bail!("Callback cannot specify both 'body' and 'body_file'");
+        }
+
+        if let Some(ref body_file) = cb.body_file {
+            if body_file.trim().is_empty() {
+                anyhow::bail!("Callback 'body_file' path cannot be empty");
+            }
+            let raw_bytes = fs::read(body_file)
+                .with_context(|| format!("Failed to read callback body_file '{body_file}'"))?;
+            if cb.template {
+                let text = std::str::from_utf8(&raw_bytes).with_context(|| {
+                    format!(
+                        "Callback body_file '{body_file}' with template: true must be valid UTF-8"
+                    )
+                })?;
+                crate::rules::template::validate_template(text).with_context(|| {
+                    format!("Invalid template in callback body_file '{body_file}'")
+                })?;
             }
         }
 
@@ -1544,5 +1651,92 @@ endpoints:
             "server:\n  port: 8080\ntelemetry:\n  enabled: false\nopenapi_specs:\n  - \"missing.yaml\"\n"
         )
         .is_err());
+    }
+
+    #[test]
+    fn test_callback_config_validation() {
+        let dir = tempfile::tempdir().unwrap();
+        let cb_tpl = dir.path().join("cb.json");
+        fs::write(&cb_tpl, r#"{"id":"{{uuid}}","order":"{{body.id}}"}"#).unwrap();
+        let cb_bin = dir.path().join("cb.bin");
+        fs::write(&cb_bin, [0x01_u8, 0x02, 0xFF]).unwrap();
+        let bad_tpl = dir.path().join("bad_cb.json");
+        fs::write(&bad_tpl, "{{ unclosed").unwrap();
+
+        let cfg_path = dir.path().join("callbacks.yaml");
+        fs::write(
+            &cfg_path,
+            r#"
+server:
+  port: 8080
+telemetry:
+  enabled: false
+endpoints:
+  - name: "PaymentAccepted"
+    method: POST
+    path: "/payments"
+    responses:
+      - status: 202
+        body: '{"accepted":true}'
+        callbacks:
+          - url: "{{body.webhook_url}}"
+            delay: "50ms"
+            timeout: "5s"
+            headers:
+              X-Event: "payment.done"
+              X-Trace: "{{uuid}}"
+            body: '{"id":"{{uuid}}"}'
+          - url: "https://hooks.example.com/tpl"
+            method: PUT
+            body_file: "cb.json"
+            template: true
+          - url: "https://hooks.example.com/bin"
+            body_file: "cb.bin"
+"#,
+        )
+        .unwrap();
+
+        let loaded = ConfigLoader::from_file(&cfg_path).unwrap();
+        let cbs = &loaded.endpoints[0].responses[0].callbacks;
+        assert_eq!(cbs.len(), 3);
+        assert_eq!(cbs[0].method, "POST");
+        assert_eq!(
+            cbs[0].parse_timeout().unwrap(),
+            std::time::Duration::from_secs(5)
+        );
+        assert_eq!(cbs[1].method, "PUT");
+        assert!(cbs[1].template);
+        assert!(cbs[1].body_file.as_deref().unwrap().ends_with("cb.json"));
+        assert!(cbs[2].body_file.as_deref().unwrap().ends_with("cb.bin"));
+
+        let invalid_cases = [
+            "server:\n  port: 8080\ntelemetry:\n  enabled: false\nendpoints:\n  - name: B1\n    method: POST\n    path: /p\n    responses:\n      - status: 202\n        callbacks:\n          - url: \"\"\n",
+            "server:\n  port: 8080\ntelemetry:\n  enabled: false\nendpoints:\n  - name: B2\n    method: POST\n    path: /p\n    responses:\n      - status: 202\n        callbacks:\n          - url: \"ftp://bad.example.com/cb\"\n",
+            "server:\n  port: 8080\ntelemetry:\n  enabled: false\nendpoints:\n  - name: B3\n    method: POST\n    path: /p\n    responses:\n      - status: 202\n        callbacks:\n          - url: \"not-a-url\"\n",
+            "server:\n  port: 8080\ntelemetry:\n  enabled: false\nendpoints:\n  - name: B4\n    method: POST\n    path: /p\n    responses:\n      - status: 202\n        callbacks:\n          - url: \"{{ unclosed\"\n",
+            "server:\n  port: 8080\ntelemetry:\n  enabled: false\nendpoints:\n  - name: B5\n    method: POST\n    path: /p\n    responses:\n      - status: 202\n        callbacks:\n          - url: \"https://example.com/cb\"\n            method: \"BAD METHOD\"\n",
+            "server:\n  port: 8080\ntelemetry:\n  enabled: false\nendpoints:\n  - name: B6\n    method: POST\n    path: /p\n    responses:\n      - status: 202\n        callbacks:\n          - url: \"https://example.com/cb\"\n            method: \"\"\n",
+            "server:\n  port: 8080\ntelemetry:\n  enabled: false\nendpoints:\n  - name: B7\n    method: POST\n    path: /p\n    responses:\n      - status: 202\n        callbacks:\n          - url: \"https://example.com/cb\"\n            timeout: \"0ms\"\n",
+            "server:\n  port: 8080\ntelemetry:\n  enabled: false\nendpoints:\n  - name: B8\n    method: POST\n    path: /p\n    responses:\n      - status: 202\n        callbacks:\n          - url: \"https://example.com/cb\"\n            timeout: \"abc\"\n",
+            "server:\n  port: 8080\ntelemetry:\n  enabled: false\nendpoints:\n  - name: B9\n    method: POST\n    path: /p\n    responses:\n      - status: 202\n        callbacks:\n          - url: \"https://example.com/cb\"\n            delay: \"bad\"\n",
+            "server:\n  port: 8080\ntelemetry:\n  enabled: false\nendpoints:\n  - name: B10\n    method: POST\n    path: /p\n    responses:\n      - status: 202\n        callbacks:\n          - url: \"https://example.com/cb\"\n            body: \"x\"\n            body_file: \"cb.bin\"\n",
+            "server:\n  port: 8080\ntelemetry:\n  enabled: false\nendpoints:\n  - name: B11\n    method: POST\n    path: /p\n    responses:\n      - status: 202\n        callbacks:\n          - url: \"https://example.com/cb\"\n            body_file: \"missing_cb.json\"\n",
+            "server:\n  port: 8080\ntelemetry:\n  enabled: false\nendpoints:\n  - name: B12\n    method: POST\n    path: /p\n    responses:\n      - status: 202\n        callbacks:\n          - url: \"https://example.com/cb\"\n            body: \"{{ unclosed\"\n",
+            "server:\n  port: 8080\ntelemetry:\n  enabled: false\nendpoints:\n  - name: B13\n    method: POST\n    path: /p\n    responses:\n      - status: 202\n        callbacks:\n          - url: \"https://example.com/cb\"\n            headers:\n              X-Test: \"{{ unclosed\"\n",
+        ];
+        for bad in invalid_cases {
+            assert!(
+                ConfigLoader::parse_str(bad).is_err(),
+                "Expected error for invalid callback config:\n{bad}"
+            );
+        }
+
+        let bad_file_cfg = dir.path().join("bad_file_cb.yaml");
+        fs::write(
+            &bad_file_cfg,
+            "server:\n  port: 8080\ntelemetry:\n  enabled: false\nendpoints:\n  - name: BF\n    method: POST\n    path: /p\n    responses:\n      - status: 202\n        callbacks:\n          - url: \"https://example.com/cb\"\n            body_file: \"bad_cb.json\"\n            template: true\n",
+        )
+        .unwrap();
+        assert!(ConfigLoader::from_file(&bad_file_cfg).is_err());
     }
 }

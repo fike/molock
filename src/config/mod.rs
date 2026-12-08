@@ -8,5 +8,6 @@ pub mod types;
 pub use loader::ConfigLoader;
 pub use openapi_import::OpenApiImporter;
 pub use types::{
-    Config, Endpoint, FaultConfig, ProxyConfig, ProxyMode, Response, SseEvent, TelemetryConfig,
+    CallbackConfig, Config, Endpoint, FaultConfig, ProxyConfig, ProxyMode, Response, SseEvent,
+    TelemetryConfig,
 };

@@ -67,6 +67,9 @@ pub mod molock {
 
     /// Number of SSE events scheduled for streaming on the response.
     pub const SSE_EVENT_COUNT: &str = "molock.sse.event_count";
+
+    /// Outcome label for asynchronous outbound webhook callbacks (`success` or `error`).
+    pub const CALLBACK_STATUS: &str = "molock.callback.status";
 }
 
 /// Network semantic conventions
@@ -146,6 +149,12 @@ pub mod kv {
             super::molock::SSE_EVENT_COUNT,
             i64::try_from(count).unwrap_or(i64::MAX),
         )
+    }
+
+    /// Create a `KeyValue` for asynchronous callback outcome status
+    #[must_use]
+    pub fn callback_status(status: impl Into<String>) -> KeyValue {
+        KeyValue::new(super::molock::CALLBACK_STATUS, status.into())
     }
 }
 

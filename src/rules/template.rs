@@ -129,6 +129,66 @@ impl TemplateEngine {
                         }
                     }
                 }
+
+                for (cb_idx, cb) in response.callbacks.iter().enumerate() {
+                    if is_dynamic_template(&cb.url) {
+                        let key = callback_template_key(&endpoint.name, resp_idx, cb_idx, "url");
+                        env.add_template_owned(key, cb.url.clone()).with_context(|| {
+                            format!(
+                                "Invalid callback #{cb_idx} url template on endpoint '{}' response #{resp_idx}",
+                                endpoint.name
+                            )
+                        })?;
+                    }
+                    if let Some(ref cb_body) = cb.body {
+                        if is_dynamic_template(cb_body) {
+                            let key =
+                                callback_template_key(&endpoint.name, resp_idx, cb_idx, "body");
+                            env.add_template_owned(key, cb_body.clone()).with_context(|| {
+                                format!(
+                                    "Invalid callback #{cb_idx} body template on endpoint '{}' response #{resp_idx}",
+                                    endpoint.name
+                                )
+                            })?;
+                        }
+                    } else if let Some(ref cb_file) = cb.body_file {
+                        if cb.template {
+                            let text = std::fs::read_to_string(cb_file).with_context(|| {
+                                format!(
+                                    "Failed to read templated callback #{cb_idx} body_file '{cb_file}' on endpoint '{}' response #{resp_idx}",
+                                    endpoint.name
+                                )
+                            })?;
+                            if is_dynamic_template(&text) {
+                                let key = callback_template_key(
+                                    &endpoint.name,
+                                    resp_idx,
+                                    cb_idx,
+                                    "body_file",
+                                );
+                                env.add_template_owned(key, text).with_context(|| {
+                                    format!(
+                                        "Invalid callback #{cb_idx} body_file template on endpoint '{}' response #{resp_idx}",
+                                        endpoint.name
+                                    )
+                                })?;
+                            }
+                        }
+                    }
+                    for (hdr_name, hdr_val) in &cb.headers {
+                        if is_dynamic_template(hdr_val) {
+                            let field = format!("hdr:{hdr_name}");
+                            let key =
+                                callback_template_key(&endpoint.name, resp_idx, cb_idx, &field);
+                            env.add_template_owned(key, hdr_val.clone()).with_context(|| {
+                                format!(
+                                    "Invalid callback #{cb_idx} header '{hdr_name}' template on endpoint '{}' response #{resp_idx}",
+                                    endpoint.name
+                                )
+                            })?;
+                        }
+                    }
+                }
             }
         }
 
@@ -195,6 +255,27 @@ impl TemplateEngine {
         self.render_key_or_fallback(&key, source, ctx)
     }
 
+    /// Renders a callback field (`url`, `body`, `body_file`, or `hdr:<name>`), bypassing MiniJinja for static text.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if template evaluation fails.
+    pub fn render_callback_field(
+        &self,
+        endpoint_name: &str,
+        response_idx: usize,
+        callback_idx: usize,
+        field: &str,
+        source: &str,
+        ctx: &Value,
+    ) -> anyhow::Result<String> {
+        if !is_dynamic_template(source) {
+            return Ok(source.to_string());
+        }
+        let key = callback_template_key(endpoint_name, response_idx, callback_idx, field);
+        self.render_key_or_fallback(&key, source, ctx)
+    }
+
     /// Renders an ad-hoc template string directly against `ctx`.
     ///
     /// # Errors
@@ -236,6 +317,15 @@ fn header_template_key(endpoint_name: &str, resp_idx: usize, hdr_name: &str) -> 
 
 fn sse_template_key(endpoint_name: &str, resp_idx: usize, event_idx: usize, field: &str) -> String {
     format!("s\0{endpoint_name}\0{resp_idx}\0{event_idx}\0{field}")
+}
+
+fn callback_template_key(
+    endpoint_name: &str,
+    resp_idx: usize,
+    callback_idx: usize,
+    field: &str,
+) -> String {
+    format!("c\0{endpoint_name}\0{resp_idx}\0{callback_idx}\0{field}")
 }
 
 fn build_base_environment() -> Environment<'static> {

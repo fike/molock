@@ -23,6 +23,7 @@ struct MetricsInstruments {
     request_errors: opentelemetry::metrics::Counter<u64>,
     fault_injections: opentelemetry::metrics::Counter<u64>,
     sse_events: opentelemetry::metrics::Counter<u64>,
+    callbacks_total: opentelemetry::metrics::Counter<u64>,
 }
 
 #[cfg(feature = "otel")]
@@ -44,6 +45,7 @@ fn build_instruments() -> MetricsInstruments {
         request_errors: meter.u64_counter("http.server.request.errors").build(),
         fault_injections: meter.u64_counter("molock.fault.injections").build(),
         sse_events: meter.u64_counter("molock.sse.events").build(),
+        callbacks_total: meter.u64_counter("molock.callbacks.total").build(),
     }
 }
 
@@ -249,6 +251,22 @@ pub fn record_sse_events(method: &str, route: &str, count: u64) {
 #[cfg(not(feature = "otel"))]
 pub fn record_sse_events(_method: &str, _route: &str, _count: u64) {}
 
+/// Records an asynchronous outbound callback attempt outcome (`success` or `error`).
+#[cfg(feature = "otel")]
+pub fn record_callback(method: &str, route: &str, status_label: &str) {
+    let instruments = get_instruments();
+    let attrs = [
+        attributes::kv::http_method(method),
+        attributes::kv::http_route(route),
+        attributes::kv::callback_status(status_label),
+    ];
+    instruments.callbacks_total.add(1, &attrs);
+}
+
+/// Records an asynchronous outbound callback attempt outcome (no-op when OpenTelemetry is disabled).
+#[cfg(not(feature = "otel"))]
+pub fn record_callback(_method: &str, _route: &str, _status_label: &str) {}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -261,6 +279,12 @@ mod tests {
     #[test]
     fn test_record_latency() {
         record_latency("GET", "/test", 10.5);
+    }
+
+    #[test]
+    fn test_record_callback_metric() {
+        record_callback("POST", "/payments", "success");
+        record_callback("POST", "/payments", "error");
     }
 
     #[test]

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 pub mod app;
+pub mod callback;
 pub mod handlers;
 pub mod journal;
 pub mod openapi;

@@ -605,6 +605,15 @@ async fn process_request(
         meta.endpoint_name = response.matched_endpoint.clone();
     }
 
+    if !response.callbacks.is_empty() {
+        data.callback_dispatcher.spawn_callbacks(
+            response.callbacks,
+            &headers,
+            &response.matched_route,
+            request_id,
+        );
+    }
+
     let status_code = actix_web::http::StatusCode::from_u16(response.status).map_err(|e| {
         (
             anyhow::Error::from(e),

@@ -5,7 +5,7 @@ use crate::config::{Endpoint, Response};
 use crate::rules::condition::CompiledCondition;
 use crate::rules::state::StateManager;
 use crate::rules::template::{RequestTemplateContext, TemplateEngine};
-use crate::rules::{ExecutionContext, PreparedSseEvent, RuleResponse};
+use crate::rules::{ExecutionContext, PreparedCallback, PreparedSseEvent, RuleResponse};
 use actix_web::web::Bytes;
 use anyhow::Context;
 use rand::RngExt;
@@ -20,6 +20,7 @@ pub struct ResponseExecutor {
     compiled_conditions: Arc<HashMap<(String, usize), CompiledCondition>>,
     template_engine: Arc<TemplateEngine>,
     preloaded_files: Arc<HashMap<(String, usize), Bytes>>,
+    preloaded_callback_files: Arc<HashMap<(String, usize, usize), Bytes>>,
 }
 
 impl ResponseExecutor {
@@ -31,6 +32,7 @@ impl ResponseExecutor {
             compiled_conditions: Arc::new(HashMap::new()),
             template_engine: Arc::new(TemplateEngine::empty()),
             preloaded_files: Arc::new(HashMap::new()),
+            preloaded_callback_files: Arc::new(HashMap::new()),
         }
     }
 
@@ -46,6 +48,7 @@ impl ResponseExecutor {
     ) -> anyhow::Result<Self> {
         let mut compiled_conditions = HashMap::new();
         let mut preloaded_files = HashMap::new();
+        let mut preloaded_callback_files = HashMap::new();
         for endpoint in endpoints {
             for (idx, response) in endpoint.responses.iter().enumerate() {
                 if let Some(ref cond) = response.condition {
@@ -66,6 +69,18 @@ impl ResponseExecutor {
                     })?;
                     preloaded_files.insert((endpoint.name.clone(), idx), Bytes::from(bytes));
                 }
+                for (cb_idx, cb) in response.callbacks.iter().enumerate() {
+                    if let Some(ref cb_file) = cb.body_file {
+                        let bytes = std::fs::read(cb_file).with_context(|| {
+                            format!(
+                                "Failed to preload callback #{cb_idx} body_file '{cb_file}' for endpoint '{}'",
+                                endpoint.name
+                            )
+                        })?;
+                        preloaded_callback_files
+                            .insert((endpoint.name.clone(), idx, cb_idx), Bytes::from(bytes));
+                    }
+                }
             }
         }
         let template_engine = TemplateEngine::try_new(endpoints)?;
@@ -75,6 +90,7 @@ impl ResponseExecutor {
             compiled_conditions: Arc::new(compiled_conditions),
             template_engine: Arc::new(template_engine),
             preloaded_files: Arc::new(preloaded_files),
+            preloaded_callback_files: Arc::new(preloaded_callback_files),
         })
     }
 
@@ -253,17 +269,34 @@ impl ResponseExecutor {
             })
         });
 
-        let tmpl_ctx =
-            if has_dynamic_body || has_dynamic_header || uses_templated_file || has_dynamic_sse {
-                Some(RequestTemplateContext::into_value(
-                    context,
-                    request_count,
-                    request_id.clone(),
-                    body_json,
-                ))
-            } else {
-                None
-            };
+        let has_dynamic_callback = selected_response.callbacks.iter().any(|cb| {
+            crate::rules::template::is_dynamic_template(&cb.url)
+                || cb
+                    .body
+                    .as_deref()
+                    .is_some_and(crate::rules::template::is_dynamic_template)
+                || (cb.body_file.is_some() && cb.template)
+                || cb
+                    .headers
+                    .values()
+                    .any(|v| crate::rules::template::is_dynamic_template(v))
+        });
+
+        let tmpl_ctx = if has_dynamic_body
+            || has_dynamic_header
+            || uses_templated_file
+            || has_dynamic_sse
+            || has_dynamic_callback
+        {
+            Some(RequestTemplateContext::into_value(
+                context,
+                request_count,
+                request_id.clone(),
+                body_json,
+            ))
+        } else {
+            None
+        };
 
         let (body, raw_body) = if let Some(ref body_file) = selected_response.body_file {
             let file_bytes = match self
@@ -350,6 +383,13 @@ impl ResponseExecutor {
             None
         };
 
+        let callbacks = self.prepare_callbacks(
+            &endpoint.name,
+            selected_idx,
+            &selected_response.callbacks,
+            tmpl_ctx.as_ref(),
+        )?;
+
         Ok(RuleResponse {
             status: selected_response.status,
             body,
@@ -359,7 +399,127 @@ impl ResponseExecutor {
             matched_endpoint: Some(endpoint.name.clone()),
             fault: selected_response.fault.clone(),
             sse_events,
+            callbacks,
         })
+    }
+
+    fn prepare_callbacks(
+        &self,
+        endpoint_name: &str,
+        response_idx: usize,
+        raw_callbacks: &[crate::config::types::CallbackConfig],
+        tmpl_ctx: Option<&minijinja::Value>,
+    ) -> anyhow::Result<Vec<PreparedCallback>> {
+        let mut prepared = Vec::with_capacity(raw_callbacks.len());
+        for (cb_idx, cb) in raw_callbacks.iter().enumerate() {
+            let url = if let Some(ctx) = tmpl_ctx {
+                self.template_engine.render_callback_field(
+                    endpoint_name,
+                    response_idx,
+                    cb_idx,
+                    "url",
+                    &cb.url,
+                    ctx,
+                )?
+            } else {
+                cb.url.clone()
+            };
+
+            let mut headers = HashMap::with_capacity(cb.headers.len());
+            for (k, v) in &cb.headers {
+                let rendered = if let Some(ctx) = tmpl_ctx {
+                    let field = format!("hdr:{k}");
+                    self.template_engine.render_callback_field(
+                        endpoint_name,
+                        response_idx,
+                        cb_idx,
+                        &field,
+                        v,
+                        ctx,
+                    )?
+                } else {
+                    v.clone()
+                };
+                headers.insert(k.clone(), rendered);
+            }
+
+            let body = if let Some(ref cb_file) = cb.body_file {
+                let raw_bytes = match self.preloaded_callback_files.get(&(
+                    endpoint_name.to_string(),
+                    response_idx,
+                    cb_idx,
+                )) {
+                    Some(b) => b.clone(),
+                    None => Bytes::from(std::fs::read(cb_file).with_context(|| {
+                        format!("Failed to read callback body_file '{cb_file}'")
+                    })?),
+                };
+                if cb.template {
+                    let text = std::str::from_utf8(&raw_bytes).with_context(|| {
+                        format!(
+                            "Callback body_file '{cb_file}' with template: true must be valid UTF-8"
+                        )
+                    })?;
+                    if let Some(ctx) = tmpl_ctx {
+                        let rendered = self.template_engine.render_callback_field(
+                            endpoint_name,
+                            response_idx,
+                            cb_idx,
+                            "body_file",
+                            text,
+                            ctx,
+                        )?;
+                        Bytes::from(rendered)
+                    } else {
+                        raw_bytes
+                    }
+                } else {
+                    raw_bytes
+                }
+            } else if let Some(ref raw_body) = cb.body {
+                if let Some(ctx) = tmpl_ctx {
+                    let rendered = self.template_engine.render_callback_field(
+                        endpoint_name,
+                        response_idx,
+                        cb_idx,
+                        "body",
+                        raw_body,
+                        ctx,
+                    )?;
+                    Bytes::from(rendered)
+                } else {
+                    Bytes::from(raw_body.clone())
+                }
+            } else {
+                Bytes::new()
+            };
+
+            let delay = if let Some(ref d) = cb.delay {
+                let (min, max) = d.parse_range()?;
+                if min == max {
+                    Some(min)
+                } else {
+                    let mut rng = rand::rng();
+                    let sampled =
+                        u64::try_from(rng.random_range(min.as_millis()..=max.as_millis()))
+                            .unwrap_or(u64::MAX);
+                    Some(Duration::from_millis(sampled))
+                }
+            } else {
+                None
+            };
+
+            let timeout = cb.parse_timeout()?;
+            prepared.push(PreparedCallback {
+                url,
+                method: cb.method.trim().to_ascii_uppercase(),
+                headers,
+                body,
+                delay,
+                timeout,
+            });
+        }
+        Ok(prepared)
     }
 
     fn prepare_sse_events(
@@ -981,5 +1141,66 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(fault_resp.fault, Some(FaultConfig::TruncatedBody));
+    }
+
+    #[tokio::test]
+    async fn test_execute_templated_callbacks_and_body_file() {
+        use crate::config::types::{CallbackConfig, Delay};
+
+        let dir = tempfile::tempdir().unwrap();
+        let cb_tpl = dir.path().join("cb_tpl.json");
+        std::fs::write(&cb_tpl, r#"{"event":"file.cb","id":"{{body.id}}"}"#).unwrap();
+
+        let endpoints = vec![Endpoint {
+            name: "AsyncOrder".to_string(),
+            method: "POST".to_string(),
+            path: "/orders".to_string(),
+            responses: vec![Response {
+                status: 202,
+                body: Some(r#"{"accepted":true}"#.to_string()),
+                default: true,
+                callbacks: vec![
+                    CallbackConfig {
+                        url: "{{body.webhook_url}}".to_string(),
+                        method: "post".to_string(),
+                        headers: HashMap::from([(
+                            "X-Idempotency".to_string(),
+                            "{{uuid}}".to_string(),
+                        )]),
+                        body: Some(r#"{"order":"{{body.id}}"}"#.to_string()),
+                        delay: Some(Delay::Fixed("25ms".to_string())),
+                        timeout: "3s".to_string(),
+                        ..CallbackConfig::default()
+                    },
+                    CallbackConfig {
+                        url: "https://hooks.example.com/file".to_string(),
+                        body_file: Some(cb_tpl.to_string_lossy().into_owned()),
+                        template: true,
+                        ..CallbackConfig::default()
+                    },
+                ],
+                ..Response::default()
+            }],
+            ..Endpoint::default()
+        }];
+
+        let executor =
+            ResponseExecutor::try_new(&endpoints, Arc::new(StateManager::new())).unwrap();
+        let mut ctx = create_test_context();
+        ctx.body = Some(r#"{"id":"ord-77","webhook_url":"http://127.0.0.1:9999/cb"}"#.to_string());
+
+        let res = executor.execute(&endpoints[0], &ctx).await.unwrap();
+        assert_eq!(res.callbacks.len(), 2);
+        assert_eq!(res.callbacks[0].url, "http://127.0.0.1:9999/cb");
+        assert_eq!(res.callbacks[0].method, "POST");
+        assert_eq!(res.callbacks[0].body.as_ref(), br#"{"order":"ord-77"}"#);
+        assert_eq!(res.callbacks[0].delay, Some(Duration::from_millis(25)));
+        assert_eq!(res.callbacks[0].timeout, Duration::from_secs(3));
+        assert!(uuid::Uuid::parse_str(&res.callbacks[0].headers["X-Idempotency"]).is_ok());
+
+        assert_eq!(
+            res.callbacks[1].body.as_ref(),
+            br#"{"event":"file.cb","id":"ord-77"}"#
+        );
     }
 }
