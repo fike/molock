@@ -93,7 +93,7 @@ config:
   telemetry:
     enabled: true
     service_name: "molock"
-    service_version: "0.2.0"
+    service_version: "0.3.0"
     # Update this to your OTel collector endpoint in the cluster
     endpoint: "http://otel-collector:4317"
     protocol: "grpc"

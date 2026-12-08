@@ -13,8 +13,10 @@ use opentelemetry_otlp::WithExportConfig;
 #[cfg(feature = "otel")]
 use std::sync::{Arc, Mutex, OnceLock};
 #[cfg(feature = "otel")]
+use tracing::error;
+use tracing::info;
+#[cfg(feature = "otel")]
 use tracing::warn;
-use tracing::{error, info};
 
 #[cfg(feature = "otel")]
 struct MetricsInstruments {

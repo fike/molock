@@ -94,6 +94,7 @@ pub mod network {
 }
 
 /// Helper functions for creating OpenTelemetry `KeyValue` pairs with semantic conventions
+#[cfg(feature = "otel")]
 pub mod kv {
     use opentelemetry::KeyValue;
 
@@ -203,6 +204,7 @@ mod tests {
         assert_eq!(network::PEER_PORT, "network.peer.port");
     }
 
+    #[cfg(feature = "otel")]
     #[test]
     fn test_kv_http_method() {
         let kv = kv::http_method("GET");
@@ -210,6 +212,7 @@ mod tests {
         assert_eq!(kv.value.to_string(), "GET");
     }
 
+    #[cfg(feature = "otel")]
     #[test]
     fn test_kv_http_route() {
         let kv = kv::http_route("/api/users");
@@ -217,6 +220,7 @@ mod tests {
         assert_eq!(kv.value.to_string(), "/api/users");
     }
 
+    #[cfg(feature = "otel")]
     #[test]
     fn test_kv_http_target() {
         let kv = kv::http_target("/api/users?page=1");
@@ -224,6 +228,7 @@ mod tests {
         assert_eq!(kv.value.to_string(), "/api/users?page=1");
     }
 
+    #[cfg(feature = "otel")]
     #[test]
     fn test_kv_http_response_status_code() {
         let kv = kv::http_response_status_code(200);
@@ -239,6 +244,7 @@ mod tests {
         assert_eq!(kv.value.to_string(), "500");
     }
 
+    #[cfg(feature = "otel")]
     #[test]
     fn test_kv_span_kind() {
         let kv = kv::span_kind("server");
@@ -246,6 +252,7 @@ mod tests {
         assert_eq!(kv.value.to_string(), "server");
     }
 
+    #[cfg(feature = "otel")]
     #[test]
     fn test_kv_error_type() {
         let kv = kv::error_type("timeout");
@@ -253,6 +260,7 @@ mod tests {
         assert_eq!(kv.value.to_string(), "timeout");
     }
 
+    #[cfg(feature = "otel")]
     #[test]
     fn test_kv_with_different_input_types() {
         let kv1 = kv::http_method(String::from("POST"));

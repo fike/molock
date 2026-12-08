@@ -13,7 +13,7 @@ Molock is designed with observability as a core requirement. It integrates with 
 You can start a complete monitoring stack locally using Docker Compose:
 
 ```bash
-docker-compose -f deployment/docker-compose.yml up -d
+docker compose -f deployment/docker-compose.yml up -d
 ```
 
 ### Accessing the Tools

@@ -2,18 +2,25 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use crate::config::TelemetryConfig;
+#[cfg(feature = "otel")]
 use crate::telemetry::attributes;
+#[cfg(feature = "otel")]
 use crate::telemetry::otel_direct;
 use actix_web::dev::{Service, ServiceRequest, ServiceResponse, Transform};
 use futures::future::LocalBoxFuture;
+#[cfg(feature = "otel")]
 use opentelemetry::KeyValue;
+#[cfg(feature = "otel")]
 use opentelemetry_otlp::WithExportConfig;
 
 use std::future::ready;
 use std::rc::Rc;
+#[cfg(feature = "otel")]
 use std::sync::Arc;
 use std::task::{Context as TaskContext, Poll};
-use tracing::{info, warn, Instrument};
+#[cfg(feature = "otel")]
+use tracing::warn;
+use tracing::{info, Instrument};
 use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
 use tracing_subscriber::Registry;

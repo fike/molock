@@ -3,6 +3,7 @@
 
 pub mod attributes;
 pub mod metrics;
+#[cfg(feature = "otel")]
 pub mod otel_direct;
 pub mod tracer;
 
