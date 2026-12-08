@@ -10,6 +10,7 @@ command = "mdbook-mermaid"
 
 [output.html]
 additional-css = ["theme/custom.css"]
+additional-js = ["theme/mermaid-zoom.js"]
 default-theme = "light"
 preferred-dark-theme = "navy"
 git-repository-url = "https://github.com/fike/molock"
