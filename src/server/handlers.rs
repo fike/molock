@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Molock Team
 // SPDX-License-Identifier: Apache-2.0
 
-use crate::config::types::{ProxyConfig, ProxyMode};
+use crate::config::types::{FaultConfig, ProxyConfig, ProxyMode};
 use crate::rules::RuleError;
 use crate::server::app::AppState;
 use crate::server::journal::{
@@ -11,10 +11,12 @@ use crate::server::openapi::{
     HealthResponse, JournalClearResponse, JournalListResponse, MetricsResponse, StateResetRequest,
     StateResetResponse,
 };
-use crate::telemetry::metrics::{record_error, record_latency, record_request};
+use crate::telemetry::metrics::{
+    record_error, record_fault_injection, record_latency, record_request, record_sse_events,
+};
 use actix_web::{http::header, web, HttpRequest, HttpResponse, Responder};
 use std::collections::HashMap;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use tracing::{info, Instrument, Span};
 
 /// Health check handler.
@@ -328,6 +330,104 @@ async fn forward_via_proxy(
     }
 }
 
+fn build_fault_response(
+    mut builder: actix_web::HttpResponseBuilder,
+    fault: FaultConfig,
+    payload: web::Bytes,
+) -> HttpResponse {
+    match fault {
+        FaultConfig::EmptyResponse => {
+            builder.streaming(futures::stream::once(std::future::ready(Err::<
+                web::Bytes,
+                _,
+            >(
+                std::io::Error::new(std::io::ErrorKind::ConnectionReset, "fault: empty_response"),
+            ))))
+        }
+        FaultConfig::MalformedChunk => {
+            let chunk = if payload.is_empty() {
+                web::Bytes::from_static(b"partial-chunk")
+            } else {
+                payload
+            };
+            let stream = futures::stream::unfold((0_u8, chunk), |(step, data)| async move {
+                match step {
+                    0 => Some((Ok::<_, std::io::Error>(data.clone()), (1, data))),
+                    1 => {
+                        tokio::time::sleep(Duration::from_millis(5)).await;
+                        Some((
+                            Err(std::io::Error::new(
+                                std::io::ErrorKind::ConnectionReset,
+                                "fault: malformed_chunk",
+                            )),
+                            (2, data),
+                        ))
+                    }
+                    _ => None,
+                }
+            });
+            builder
+                .insert_header((header::CONNECTION, "close"))
+                .streaming(stream)
+        }
+        FaultConfig::TruncatedBody => {
+            let (declared_len, partial) = if payload.len() >= 2 {
+                let len = payload.len();
+                (len as u64, payload.slice(0..len / 2))
+            } else {
+                (64_u64, web::Bytes::from_static(b"trunc"))
+            };
+            let stream = futures::stream::unfold((0_u8, partial), |(step, data)| async move {
+                match step {
+                    0 => Some((Ok::<_, std::io::Error>(data.clone()), (1, data))),
+                    1 => {
+                        tokio::time::sleep(Duration::from_millis(5)).await;
+                        Some((
+                            Err(std::io::Error::new(
+                                std::io::ErrorKind::UnexpectedEof,
+                                "fault: truncated_body",
+                            )),
+                            (2, data),
+                        ))
+                    }
+                    _ => None,
+                }
+            });
+            builder
+                .no_chunking(declared_len)
+                .insert_header((header::CONNECTION, "close"))
+                .streaming(stream)
+        }
+        FaultConfig::SlowDrip {
+            chunk_bytes,
+            chunk_delay,
+        } => {
+            let delay_dur = crate::config::types::Delay::Fixed(chunk_delay)
+                .parse_duration()
+                .unwrap_or(Duration::from_millis(100));
+            let step_size = chunk_bytes.max(1);
+            let buf = if payload.is_empty() {
+                web::Bytes::from_static(b"slow-drip-payload")
+            } else {
+                payload
+            };
+            let stream =
+                futures::stream::unfold((buf, 0_usize), move |(data, offset)| async move {
+                    if offset >= data.len() {
+                        return None;
+                    }
+                    if !delay_dur.is_zero() {
+                        tokio::time::sleep(delay_dur).await;
+                    }
+                    let end = (offset + step_size).min(data.len());
+                    let slice = data.slice(offset..end);
+                    Some((Ok::<_, std::io::Error>(slice), (data, end)))
+                });
+            builder.streaming(stream)
+        }
+    }
+}
+
 /// Processes an incoming HTTP request and executes matching rules.
 ///
 /// Returns `(HttpResponse, route_label, optional_journal_meta)` on completion, or
@@ -514,11 +614,53 @@ async fn process_request(
     })?;
     let mut builder = HttpResponse::build(status_code);
 
+    let has_content_type = response
+        .headers
+        .keys()
+        .any(|k| k.eq_ignore_ascii_case("content-type"));
+    let has_cache_control = response
+        .headers
+        .keys()
+        .any(|k| k.eq_ignore_ascii_case("cache-control"));
+
     for (k, v) in response.headers {
         builder.insert_header((k, v));
     }
 
-    let http_resp = if let Some(raw) = response.raw_body {
+    let http_resp = if let Some(sse_events) = response.sse_events {
+        let count = u64::try_from(sse_events.len()).unwrap_or(u64::MAX);
+        Span::current().record("molock.sse.event_count", count);
+        record_sse_events(&method, &response.matched_route, count);
+
+        if !has_content_type {
+            builder.insert_header((header::CONTENT_TYPE, "text/event-stream"));
+        }
+        if !has_cache_control {
+            builder.insert_header((header::CACHE_CONTROL, "no-cache"));
+        }
+
+        let stream = futures::stream::unfold(sse_events.into_iter(), |mut iter| async move {
+            let ev = iter.next()?;
+            if let Some(d) = ev.delay {
+                if !d.is_zero() {
+                    tokio::time::sleep(d).await;
+                }
+            }
+            Some((Ok::<_, std::io::Error>(ev.frame), iter))
+        });
+        builder.streaming(stream)
+    } else if let Some(fault) = response.fault {
+        let kind = fault.kind_label();
+        Span::current().record("molock.fault.type", kind);
+        record_fault_injection(&method, &response.matched_route, kind);
+        record_error(&method, &response.matched_route, kind);
+
+        let payload = response
+            .raw_body
+            .or_else(|| response.body.map(web::Bytes::from))
+            .unwrap_or_default();
+        build_fault_response(builder, fault, payload)
+    } else if let Some(raw) = response.raw_body {
         builder.body(raw)
     } else if let Some(text) = response.body {
         builder.body(text)

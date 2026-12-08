@@ -1558,3 +1558,270 @@ async fn test_integration_proxy_record_and_offline_replay() {
         web::Bytes::from_static(png_bytes)
     );
 }
+
+#[actix_web::test]
+async fn test_integration_fault_injection_transport_errors_and_slow_drip() {
+    use molock::config::types::FaultConfig;
+
+    let config = Config {
+        endpoints: vec![
+            Endpoint {
+                name: "FaultEmpty".to_string(),
+                method: "GET".to_string(),
+                path: "/fault/empty".to_string(),
+                responses: vec![Response {
+                    status: 200,
+                    fault: Some(FaultConfig::EmptyResponse),
+                    default: true,
+                    ..Response::default()
+                }],
+                ..Endpoint::default()
+            },
+            Endpoint {
+                name: "FaultMalformed".to_string(),
+                method: "GET".to_string(),
+                path: "/fault/malformed".to_string(),
+                responses: vec![Response {
+                    status: 200,
+                    fault: Some(FaultConfig::MalformedChunk),
+                    body: Some("partial-body".to_string()),
+                    default: true,
+                    ..Response::default()
+                }],
+                ..Endpoint::default()
+            },
+            Endpoint {
+                name: "FaultTruncated".to_string(),
+                method: "GET".to_string(),
+                path: "/fault/truncated".to_string(),
+                responses: vec![Response {
+                    status: 200,
+                    fault: Some(FaultConfig::TruncatedBody),
+                    body: Some("0123456789abcdef".to_string()),
+                    default: true,
+                    ..Response::default()
+                }],
+                ..Endpoint::default()
+            },
+            Endpoint {
+                name: "FaultSlowDrip".to_string(),
+                method: "GET".to_string(),
+                path: "/fault/slow".to_string(),
+                responses: vec![Response {
+                    status: 200,
+                    fault: Some(FaultConfig::SlowDrip {
+                        chunk_bytes: 4,
+                        chunk_delay: "50ms".to_string(),
+                    }),
+                    body: Some("0123456789abcdef".to_string()),
+                    default: true,
+                    ..Response::default()
+                }],
+                ..Endpoint::default()
+            },
+        ],
+        ..Config::default()
+    };
+
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let rule_engine = Arc::new(RuleEngine::new(&config.endpoints));
+    let app_state = web::Data::new(AppState::new(config.clone(), rule_engine));
+    let prefix = config.server.admin_prefix.clone();
+
+    let server = actix_web::HttpServer::new(move || {
+        let state = app_state.clone();
+        let p = prefix.clone();
+        App::new().configure(move |cfg| {
+            molock::server::app::configure_mock_app(cfg, state, &p, 1024 * 1024);
+        })
+    })
+    .workers(1)
+    .listen(listener)
+    .unwrap()
+    .run();
+
+    let server_handle = server.handle();
+    let server_task = tokio::spawn(server);
+    let base = format!("http://127.0.0.1:{port}");
+    let client = reqwest::Client::new();
+
+    // 1. EmptyResponse drops connection before HTTP headers arrive
+    let empty_res = client.get(format!("{base}/fault/empty")).send().await;
+    assert!(
+        empty_res.is_err(),
+        "Expected EmptyResponse to trigger transport error"
+    );
+
+    // 2. MalformedChunk cuts connection before closing 0-byte chunk terminator
+    let malformed_failed = match client.get(format!("{base}/fault/malformed")).send().await {
+        Ok(resp) => resp.bytes().await.is_err(),
+        Err(_) => true,
+    };
+    assert!(
+        malformed_failed,
+        "Expected MalformedChunk to fail body read"
+    );
+
+    // 3. TruncatedBody declares full Content-Length then closes early
+    let truncated_failed = match client.get(format!("{base}/fault/truncated")).send().await {
+        Ok(resp) => resp.bytes().await.is_err(),
+        Err(_) => true,
+    };
+    assert!(
+        truncated_failed,
+        "Expected TruncatedBody to trigger unexpected EOF on body read"
+    );
+
+    // 4. SlowDrip triggers client timeout on short deadline and completes incrementally on generous timeout
+    let short_client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_millis(60))
+        .build()
+        .unwrap();
+    let short_failed = match short_client.get(format!("{base}/fault/slow")).send().await {
+        Ok(resp) => resp.bytes().await.is_err(),
+        Err(_) => true,
+    };
+    assert!(short_failed, "Expected SlowDrip to time out short client");
+
+    let long_client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(2))
+        .build()
+        .unwrap();
+    let started = std::time::Instant::now();
+    let slow_resp = long_client
+        .get(format!("{base}/fault/slow"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(slow_resp.status(), 200);
+    let slow_body = slow_resp.bytes().await.unwrap();
+    assert_eq!(slow_body.as_ref(), b"0123456789abcdef");
+    assert!(
+        started.elapsed() >= std::time::Duration::from_millis(150),
+        "Expected SlowDrip to take >= 150ms for 4 chunks at 50ms, took {:?}",
+        started.elapsed()
+    );
+
+    server_handle.stop(true).await;
+    let _ = server_task.await;
+}
+
+#[actix_web::test]
+async fn test_integration_sse_incremental_streaming_and_templates() {
+    use molock::config::types::{Delay, SseEvent};
+
+    let config = Config {
+        endpoints: vec![Endpoint {
+            name: "SseStream".to_string(),
+            method: "POST".to_string(),
+            path: "/events/:topic".to_string(),
+            responses: vec![Response {
+                status: 200,
+                sse: Some(vec![
+                    SseEvent {
+                        event: Some("open".to_string()),
+                        id: Some("evt-1".to_string()),
+                        retry: Some(1500),
+                        data: "topic={{topic}} user={{body.user}}".to_string(),
+                        delay: None,
+                    },
+                    SseEvent {
+                        event: None,
+                        id: Some("evt-2".to_string()),
+                        retry: None,
+                        data: "alpha\nbeta".to_string(),
+                        delay: Some(Delay::Fixed("60ms".to_string())),
+                    },
+                    SseEvent {
+                        event: Some("close".to_string()),
+                        id: None,
+                        retry: None,
+                        data: "done".to_string(),
+                        delay: Some(Delay::Fixed("60ms".to_string())),
+                    },
+                ]),
+                default: true,
+                ..Response::default()
+            }],
+            ..Endpoint::default()
+        }],
+        ..Config::default()
+    };
+
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let rule_engine = Arc::new(RuleEngine::new(&config.endpoints));
+    let app_state = web::Data::new(AppState::new(config.clone(), rule_engine));
+    let prefix = config.server.admin_prefix.clone();
+
+    let server = actix_web::HttpServer::new(move || {
+        let state = app_state.clone();
+        let p = prefix.clone();
+        App::new().configure(move |cfg| {
+            molock::server::app::configure_mock_app(cfg, state, &p, 1024 * 1024);
+        })
+    })
+    .workers(1)
+    .listen(listener)
+    .unwrap()
+    .run();
+
+    let server_handle = server.handle();
+    let server_task = tokio::spawn(server);
+    let url = format!("http://127.0.0.1:{port}/events/payments");
+
+    let client = reqwest::Client::new();
+    let started = std::time::Instant::now();
+    let mut resp = client
+        .post(&url)
+        .header("Content-Type", "application/json")
+        .body(r#"{"user":"carol"}"#)
+        .send()
+        .await
+        .unwrap();
+
+    assert_eq!(resp.status(), 200);
+    let content_type = resp
+        .headers()
+        .get("content-type")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    assert!(
+        content_type.contains("text/event-stream"),
+        "Unexpected Content-Type: {content_type}"
+    );
+
+    let mut payload = Vec::new();
+    let mut arrivals = Vec::new();
+    while let Some(chunk) = resp.chunk().await.unwrap() {
+        arrivals.push(started.elapsed());
+        payload.extend_from_slice(&chunk);
+    }
+
+    assert!(
+        arrivals.len() >= 2,
+        "Expected multiple incremental chunks, got {}",
+        arrivals.len()
+    );
+    assert!(
+        arrivals[0] < std::time::Duration::from_millis(80),
+        "Expected first SSE chunk promptly, took {:?}",
+        arrivals[0]
+    );
+    assert!(
+        *arrivals.last().unwrap() >= std::time::Duration::from_millis(100),
+        "Expected staggered SSE stream >= 100ms total, took {:?}",
+        arrivals.last()
+    );
+
+    let expected = concat!(
+        "event: open\nid: evt-1\nretry: 1500\ndata: topic=payments user=carol\n\n",
+        "id: evt-2\ndata: alpha\ndata: beta\n\n",
+        "event: close\ndata: done\n\n",
+    );
+    assert_eq!(String::from_utf8(payload).unwrap(), expected);
+
+    server_handle.stop(true).await;
+    let _ = server_task.await;
+}

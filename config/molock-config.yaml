@@ -220,3 +220,29 @@ endpoints:
 #     - "cookie"
 #     - "set-cookie"
 #     - "x-api-key"
+
+# Optional fault injection & Server-Sent Events (SSE) response blocks:
+# - name: "Slow or Broken Upstream Fault"
+#   method: GET
+#   path: "/fault/slow"
+#   responses:
+#     - status: 200
+#       fault:
+#         type: slow_drip # empty_response | malformed_chunk | truncated_body | slow_drip
+#         chunk_bytes: 8
+#         chunk_delay: "50ms"
+#       body: "slow-streamed payload"
+#
+# - name: "SSE Token Stream"
+#   method: GET
+#   path: "/events/stream"
+#   responses:
+#     - status: 200
+#       sse:
+#         - event: "token"
+#           id: "1"
+#           retry: 1500
+#           data: '{"chunk":"hello"}'
+#         - event: "done"
+#           delay: "50ms"
+#           data: "[DONE]"

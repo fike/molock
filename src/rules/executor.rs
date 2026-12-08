@@ -5,7 +5,7 @@ use crate::config::{Endpoint, Response};
 use crate::rules::condition::CompiledCondition;
 use crate::rules::state::StateManager;
 use crate::rules::template::{RequestTemplateContext, TemplateEngine};
-use crate::rules::{ExecutionContext, RuleResponse};
+use crate::rules::{ExecutionContext, PreparedSseEvent, RuleResponse};
 use actix_web::web::Bytes;
 use anyhow::Context;
 use rand::RngExt;
@@ -239,17 +239,31 @@ impl ResponseExecutor {
             .any(|v| crate::rules::template::is_dynamic_template(v));
         let uses_templated_file =
             selected_response.body_file.is_some() && selected_response.template;
+        let has_dynamic_sse = selected_response.sse.as_ref().is_some_and(|evs| {
+            evs.iter().any(|ev| {
+                crate::rules::template::is_dynamic_template(&ev.data)
+                    || ev
+                        .event
+                        .as_deref()
+                        .is_some_and(crate::rules::template::is_dynamic_template)
+                    || ev
+                        .id
+                        .as_deref()
+                        .is_some_and(crate::rules::template::is_dynamic_template)
+            })
+        });
 
-        let tmpl_ctx = if has_dynamic_body || has_dynamic_header || uses_templated_file {
-            Some(RequestTemplateContext::into_value(
-                context,
-                request_count,
-                request_id.clone(),
-                body_json,
-            ))
-        } else {
-            None
-        };
+        let tmpl_ctx =
+            if has_dynamic_body || has_dynamic_header || uses_templated_file || has_dynamic_sse {
+                Some(RequestTemplateContext::into_value(
+                    context,
+                    request_count,
+                    request_id.clone(),
+                    body_json,
+                ))
+            } else {
+                None
+            };
 
         let (body, raw_body) = if let Some(ref body_file) = selected_response.body_file {
             let file_bytes = match self
@@ -325,6 +339,17 @@ impl ResponseExecutor {
             headers.insert("X-Request-Count".to_string(), request_count.to_string());
         }
 
+        let sse_events = if let Some(ref raw_events) = selected_response.sse {
+            Some(self.prepare_sse_events(
+                &endpoint.name,
+                selected_idx,
+                raw_events,
+                tmpl_ctx.as_ref(),
+            )?)
+        } else {
+            None
+        };
+
         Ok(RuleResponse {
             status: selected_response.status,
             body,
@@ -332,7 +357,74 @@ impl ResponseExecutor {
             headers,
             matched_route: endpoint.path.clone(),
             matched_endpoint: Some(endpoint.name.clone()),
+            fault: selected_response.fault.clone(),
+            sse_events,
         })
+    }
+
+    fn prepare_sse_events(
+        &self,
+        endpoint_name: &str,
+        response_idx: usize,
+        raw_events: &[crate::config::types::SseEvent],
+        tmpl_ctx: Option<&minijinja::Value>,
+    ) -> anyhow::Result<Vec<PreparedSseEvent>> {
+        let mut prepared = Vec::with_capacity(raw_events.len());
+        for (ev_idx, ev) in raw_events.iter().enumerate() {
+            let render_opt =
+                |field: &str, opt: Option<&String>| -> anyhow::Result<Option<String>> {
+                    match (opt, tmpl_ctx) {
+                        (Some(src), Some(ctx)) => self
+                            .template_engine
+                            .render_sse_field(endpoint_name, response_idx, ev_idx, field, src, ctx)
+                            .map(Some),
+                        (Some(src), None) => Ok(Some(src.clone())),
+                        (None, _) => Ok(None),
+                    }
+                };
+
+            let ev_name = render_opt("event", ev.event.as_ref())?;
+            let ev_id = render_opt("id", ev.id.as_ref())?;
+            let ev_data = if let Some(ctx) = tmpl_ctx {
+                self.template_engine.render_sse_field(
+                    endpoint_name,
+                    response_idx,
+                    ev_idx,
+                    "data",
+                    &ev.data,
+                    ctx,
+                )?
+            } else {
+                ev.data.clone()
+            };
+
+            let delay = if let Some(ref d) = ev.delay {
+                let (min, max) = d.parse_range()?;
+                if min == max {
+                    Some(min)
+                } else {
+                    let mut rng = rand::rng();
+                    let sampled =
+                        u64::try_from(rng.random_range(min.as_millis()..=max.as_millis()))
+                            .unwrap_or(u64::MAX);
+                    Some(Duration::from_millis(sampled))
+                }
+            } else {
+                None
+            };
+
+            let frame = crate::rules::format_sse_frame(
+                ev_name.as_deref(),
+                ev_id.as_deref(),
+                ev.retry,
+                &ev_data,
+            );
+            prepared.push(PreparedSseEvent {
+                frame: Bytes::from(frame),
+                delay,
+            });
+        }
+        Ok(prepared)
     }
 
     fn evaluate_endpoint_condition(
@@ -800,5 +892,94 @@ mod tests {
         assert_eq!(fb_bin.raw_body, Some(Bytes::from(raw_bytes)));
         let fb_tpl = fallback_exec.execute(&endpoints[1], &ctx).await.unwrap();
         assert_eq!(fb_tpl.body.as_deref(), Some("hello world"));
+    }
+
+    #[test]
+    fn test_format_sse_frame_cases() {
+        assert_eq!(
+            crate::rules::format_sse_frame(
+                Some("open\r\ninject"),
+                Some("id-1\n"),
+                Some(1500),
+                "line1\r\nline2"
+            ),
+            "event: openinject\nid: id-1\nretry: 1500\ndata: line1\ndata: line2\n\n"
+        );
+        assert_eq!(
+            crate::rules::format_sse_frame(None, None, None, ""),
+            "data: \n\n"
+        );
+    }
+
+    #[tokio::test]
+    async fn test_execute_templated_sse_and_fault_passthrough() {
+        use crate::config::types::{FaultConfig, SseEvent};
+
+        let endpoints = vec![
+            Endpoint {
+                name: "SseTemplated".to_string(),
+                method: "POST".to_string(),
+                path: "/events/:topic".to_string(),
+                responses: vec![Response {
+                    status: 200,
+                    sse: Some(vec![
+                        SseEvent {
+                            event: Some("msg-{{topic}}".to_string()),
+                            id: Some("{{request_count}}".to_string()),
+                            retry: Some(1000),
+                            data: "user={{body.user}}".to_string(),
+                            delay: Some(crate::config::types::Delay::Fixed("15ms".to_string())),
+                        },
+                        SseEvent {
+                            data: "static-end".to_string(),
+                            ..SseEvent::default()
+                        },
+                    ]),
+                    default: true,
+                    ..Response::default()
+                }],
+                stateful: true,
+                ..Endpoint::default()
+            },
+            Endpoint {
+                name: "FaultPass".to_string(),
+                method: "GET".to_string(),
+                path: "/fault".to_string(),
+                responses: vec![Response {
+                    status: 200,
+                    fault: Some(FaultConfig::TruncatedBody),
+                    body: Some("abcdef".to_string()),
+                    default: true,
+                    ..Response::default()
+                }],
+                ..Endpoint::default()
+            },
+        ];
+
+        let executor =
+            ResponseExecutor::try_new(&endpoints, Arc::new(StateManager::new())).unwrap();
+        let mut ctx = create_test_context();
+        ctx.method = "POST".to_string();
+        ctx.path = "/events/orders".to_string();
+        ctx.path_params
+            .insert("topic".to_string(), "orders".to_string());
+        ctx.body = Some(r#"{"user":"alice"}"#.to_string());
+
+        let sse_resp = executor.execute(&endpoints[0], &ctx).await.unwrap();
+        let evs = sse_resp.sse_events.unwrap();
+        assert_eq!(evs.len(), 2);
+        assert_eq!(
+            evs[0].frame.as_ref(),
+            b"event: msg-orders\nid: 1\nretry: 1000\ndata: user=alice\n\n"
+        );
+        assert_eq!(evs[0].delay, Some(Duration::from_millis(15)));
+        assert_eq!(evs[1].frame.as_ref(), b"data: static-end\n\n");
+        assert!(evs[1].delay.is_none());
+
+        let fault_resp = executor
+            .execute(&endpoints[1], &create_test_context())
+            .await
+            .unwrap();
+        assert_eq!(fault_resp.fault, Some(FaultConfig::TruncatedBody));
     }
 }

@@ -60,6 +60,15 @@ pub mod error {
     pub const TYPE: &str = "error.type";
 }
 
+/// Molock-specific semantic conventions for fault injection and SSE streaming.
+pub mod molock {
+    /// Fault injection mode active on the response (`empty_response`, `malformed_chunk`, `truncated_body`, `slow_drip`).
+    pub const FAULT_TYPE: &str = "molock.fault.type";
+
+    /// Number of SSE events scheduled for streaming on the response.
+    pub const SSE_EVENT_COUNT: &str = "molock.sse.event_count";
+}
+
 /// Network semantic conventions
 pub mod network {
     #[allow(dead_code)]
@@ -122,6 +131,21 @@ pub mod kv {
     #[must_use]
     pub fn error_type(error_type: impl Into<String>) -> KeyValue {
         KeyValue::new(super::error::TYPE, error_type.into())
+    }
+
+    /// Create a `KeyValue` for fault injection mode
+    #[must_use]
+    pub fn fault_type(kind: impl Into<String>) -> KeyValue {
+        KeyValue::new(super::molock::FAULT_TYPE, kind.into())
+    }
+
+    /// Create a `KeyValue` for SSE event count
+    #[must_use]
+    pub fn sse_event_count(count: u64) -> KeyValue {
+        KeyValue::new(
+            super::molock::SSE_EVENT_COUNT,
+            i64::try_from(count).unwrap_or(i64::MAX),
+        )
     }
 }
 
