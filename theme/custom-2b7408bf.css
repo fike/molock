@@ -176,6 +176,121 @@ html.ayu {
     border-radius: 4px;
 }
 
+/* Mermaid click-to-zoom card & native modal lightbox */
+.mermaid-card {
+    border: 1px solid var(--table-border-color);
+    border-radius: 8px;
+    padding: 12px 16px 16px;
+    margin-block: 1.25rem;
+    background: var(--bg);
+}
+
+.mermaid-card-toolbar {
+    display: flex;
+    justify-content: flex-end;
+    margin-block-end: 8px;
+}
+
+.mermaid-card pre.mermaid {
+    cursor: zoom-in;
+    margin: 0;
+    text-align: center;
+}
+
+.mermaid-zoom-btn,
+.mermaid-lightbox-close {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 36px;
+    min-width: 36px;
+    padding: 6px 12px;
+    border-radius: 6px;
+    border: 1px solid var(--quote-border, var(--table-border-color));
+    background: var(--bg);
+    color: var(--fg);
+    font: inherit;
+    font-size: 0.875rem;
+    font-weight: 500;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.mermaid-zoom-btn:hover,
+.mermaid-lightbox-close:hover {
+    border-color: var(--links);
+    color: var(--links);
+}
+
+@media (pointer: coarse) {
+    .mermaid-zoom-btn,
+    .mermaid-lightbox-close {
+        min-height: 40px;
+        min-width: 40px;
+    }
+}
+
+dialog.mermaid-lightbox[open] {
+    display: flex;
+    flex-direction: column;
+}
+
+dialog.mermaid-lightbox {
+    box-sizing: border-box;
+    width: min(94vw, 1360px);
+    max-width: 94vw;
+    max-height: 92vh;
+    margin: auto;
+    padding: 0;
+    border: 1px solid var(--quote-border, var(--table-border-color));
+    border-radius: 12px;
+    background: var(--bg);
+    color: var(--fg);
+    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.35);
+}
+
+dialog.mermaid-lightbox:modal {
+    overscroll-behavior: contain;
+}
+
+dialog.mermaid-lightbox::backdrop {
+    overflow: hidden;
+    overscroll-behavior: contain;
+    background-color: rgba(15, 23, 42, 0.72);
+    backdrop-filter: blur(2px);
+}
+
+.mermaid-lightbox-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 16px;
+    border-block-end: 1px solid var(--table-border-color);
+    background: var(--bg);
+    flex-shrink: 0;
+}
+
+.mermaid-lightbox-title {
+    font-weight: 600;
+    font-size: 0.95rem;
+}
+
+.mermaid-lightbox-form {
+    margin: 0;
+}
+
+.mermaid-lightbox-stage {
+    overflow: auto;
+    padding: 20px;
+    flex: 1 1 auto;
+}
+
+.mermaid-lightbox-stage svg {
+    display: block;
+    margin-inline: auto;
+}
+
 @media (prefers-reduced-motion: reduce) {
     *,
     *::before,
