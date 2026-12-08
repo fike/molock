@@ -1,10 +1,10 @@
-# Configuration Guide
+# Configuration & Routing
 
-Molock is highly configurable via YAML files. The default configuration can be found in `config/molock-config.yaml`.
+Molock is configured via YAML (default: `config/molock-config.yaml`). Config files are validated at startup (ports, regex syntax, JSON Schemas, condition expressions, MiniJinja templates, delays, and external file paths).
 
 ## Server Configuration
 
-The `server` section defines the basic network settings for the mock server.
+The `server` section configures listener binding, admin routing, and bounded request journaling:
 
 ```yaml
 server:
@@ -13,223 +13,96 @@ server:
   host: "0.0.0.0"
   max_request_size: 10485760  # 10MB
   admin_prefix: "/__molock"
-  # admin_port: 9091
-  max_journal_entries: 1000  # 0 disables request journaling
+  # admin_port: 9091        # Optional isolated port for admin/OpenAPI routes
+  max_journal_entries: 1000   # 0 disables request journaling
 ```
 
 ## Telemetry Configuration
 
-Molock has native support for OpenTelemetry.
+Configure OpenTelemetry trace/metric/log export in the `telemetry` block:
 
 ```yaml
 telemetry:
   enabled: true
   service_name: "molock"
-  service_version: "0.1.0"
+  service_version: "0.3.0"    # Defaults to crate version if omitted
   endpoint: "http://localhost:4317"
-  protocol: "grpc"
+  protocol: "grpc"            # grpc | http
   sampling_rate: 1.0
   log_level: "info"
-  log_format: "json"
+  log_format: "json"          # json | pretty
 ```
 
-## Endpoints
+## Routing & Request Matching
 
-Endpoints are the heart of Molock. Each endpoint consists of a `name`, `method`, `path`, and a list of `responses`.
+Endpoints are indexed by a `matchit` radix router with deterministic precedence: **static paths** match before **parameterized segments** (`:id`), which match before **wildcards** (`*`), and tighter constraint sets win ties.
 
-### Request Matching
+Each endpoint supports:
 
-Molock matches incoming requests based on:
-- **Method**: HTTP method (GET, POST, etc.)
-- **Path**: Supports parameters (e.g., `/users/:id`) and regex.
-- **Conditions**: Logic applied to headers, query parameters, and body.
+- **`method` & `path`**: HTTP method and route pattern (e.g. `/users/:id` or `/files/*path`).
+- **`path_regex`**: Additional regex constraint on the full request path.
+- **`headers_regex`**: Case-insensitive header name -> regex map.
+- **`query_regex`**: Query parameter -> regex map.
+- **`schema` / `schema_file`**: Inline JSON Schema or external JSON Schema file validating incoming request bodies (returns `400 Bad Request` on invalid/missing JSON).
 
-### Response Features
+Unmatched requests return `404 Not Found` unless an upstream `proxy` is active.
 
-- **Status**: The HTTP status code to return.
-- **Body**: The response payload, supporting templates (e.g., `{{id}}`).
-- **Body File (`body_file`)**: Path to an external static or binary fixture file (mutually exclusive with `body`). Set `template: true` to render UTF-8 file contents with MiniJinja.
-- **Headers**: Custom HTTP headers (also supporting templates).
-- **Delay**: Fixed (e.g., `50ms`) or random delays.
-- **Probability**: Failure injection or random response selection.
-- **Stateful Logic**: Simulate retries using state counters (e.g., `request_count`).
+## Response Selection & Payloads
 
-### Example: Dynamic Response
+Inside an endpoint's `responses` list, Molock evaluates `condition` expressions top-to-bottom, applies optional `probability` (`0.0`–`1.0`), or falls back to the response marked `default: true`.
+
+- **Inline `body` vs `body_file`**: Serve raw text, binary fixtures (`body_file` preloaded from disk), or dynamic MiniJinja templates (`template: true` enables rendering on `body_file`). `body` and `body_file` are mutually exclusive.
+- **Delays**: Fixed duration (`50ms`, `2s`) or randomized range (`100ms-500ms`).
+- **Headers**: Custom response headers, supporting MiniJinja interpolation.
 
 ```yaml
+endpoints:
   - name: "Get User"
     method: GET
     path: "/users/:id"
+    headers_regex:
+      accept: "application/json"
     responses:
-      - status: 200
-        delay: 50ms
-        body: '{"id": "{{id}}", "name": "John Doe"}'
       - status: 404
         condition: "id == 'unknown'"
         body: '{"error": "User not found"}'
-```
-
-## Error Injection and Resilience Testing
-
-Molock is designed to help developers test how their applications handle failures. You can inject errors using probabilistic or stateful rules.
-
-### Probabilistic Failures (Chaos Engineering)
-
-Inject failures randomly to test circuit breakers and error handling logic.
-
-```yaml
-  - name: "Probabilistic Error"
-    method: GET
-    path: "/api/unstable"
-    responses:
-      - status: 200
-        probability: 0.9
-        body: '{"status": "ok"}'
-      - status: 503
-        probability: 0.1
-        body: '{"error": "Service Unavailable"}'
-```
-
-### Stateful Failure Patterns (Retry Testing)
-
-Simulate flaky services that fail initially but succeed upon retry by using `stateful: true` and the `request_count` variable.
-
-```yaml
-  - name: "Flaky Service"
-    method: GET
-    path: "/api/retry"
-    stateful: true
-    responses:
-      - status: 500
-        condition: "request_count <= 2"
-        body: '{"error": "Temporary Failure", "attempt": {{request_count}}}'
-      - status: 200
-        condition: "request_count > 2"
-        body: '{"status": "Success", "after": "{{request_count}} attempts"}'
-```
-
-### Simulating Rate Limits
-
-You can simulate API rate limits (HTTP 429) using stateful counters.
-
-```yaml
-  - name: "Rate Limiter"
-    method: GET
-    path: "/api/limited"
-    stateful: true
-    responses:
-      - status: 200
-        condition: "request_count <= 100"
-        body: '{"data": "some results"}'
-      - status: 429
-        condition: "request_count > 100"
         headers:
-          Retry-After: "3600"
-        body: '{"error": "Rate limit exceeded"}'
-```
-
-### Upstream Proxy Fallback & Record/Replay
-
-Forward unmatched traffic (`mode: missing`) or all traffic in scope (`mode: all`) to an upstream service while propagating W3C `traceparent` / `tracestate` headers:
-
-```yaml
-proxy:
-  target_url: "https://api.example.com"
-  mode: missing            # missing | all
-  timeout: "10s"
-  preserve_host: false
-  strip_headers:
-    - "x-internal-token"
-  redact_headers:
-    - "authorization"
-    - "cookie"
-    - "set-cookie"
-    - "x-api-key"
-```
-
-Endpoints may also define an endpoint-level `proxy:` block (and omit `responses` when delegating directly). Pass `--record <yaml-file-or-dir>` to capture proxied exchanges into a replayable YAML configuration with redacted sensitive headers and external binary fixtures.
-
-### TCP/HTTP Fault Injection
-
-Simulate client transport and read failures directly from a `Response` using `fault`:
-
-```yaml
-  - name: "Truncated Body Fault"
-    method: GET
-    path: "/api/corrupt"
-    responses:
+          Content-Type: application/json
       - status: 200
-        fault:
-          type: truncated_body   # empty_response | malformed_chunk | truncated_body | slow_drip
-        body: '{"data":"payload truncated halfway"}'
-
-  - name: "Slow Drip Read Timeout"
-    method: GET
-    path: "/api/slow"
-    responses:
-      - status: 200
-        fault:
-          type: slow_drip
-          chunk_bytes: 8
-          chunk_delay: "100ms"
-        body: "trickled response body"
+        delay: "20ms-80ms"
+        body: '{"id": "{{id}}", "requestId": "{{request_id}}", "ts": "{{timestamp}}"}'
+        headers:
+          Content-Type: application/json
+          X-Request-ID: "{{request_id}}"
 ```
 
-### Server-Sent Events (SSE) Streaming
+## Condition Operators Reference
 
-Stream incremental `text/event-stream` responses using `sse` (or `stream`) with per-event delays and MiniJinja template rendering on `event`, `id`, and `data`:
+Condition expressions compile once on load/reload and evaluate with zero YAML re-parsing:
 
-```yaml
-  - name: "LLM Token Stream"
-    method: POST
-    path: "/events/:topic"
-    responses:
-      - status: 200
-        sse:
-          - event: "open"
-            id: "1"
-            retry: 1500
-            data: '{"topic":"{{topic}}"}'
-          - data: "token"
-            delay: "50ms"
-          - event: "close"
-            data: "[DONE]"
-            delay: "50ms"
-```
+| Category | Supported Syntax | Example |
+| :--- | :--- | :--- |
+| Comparisons | `==`, `!=`, `<`, `<=`, `>`, `>=` | `request_count > 2` |
+| Strings & Regex | `contains`, `starts_with`, `ends_with`, `matches` | `headers.authorization matches '^Bearer .+'` |
+| Membership | `in [...]` | `id in ['42', '99']` |
+| Boolean Logic | `and`, `or`, `not`, parentheses `(...)` | `query.page != null and query.page >= 1` |
+| Roots & Paths | `id` (path param), `query.*`, `headers.*`, `body.*`, `.length` | `body.items.length == 0` |
 
-### OpenAPI 3.x Import & Spec-Driven Mocking
+## Built-in Template Variables
 
-Generate a standalone runnable Molock YAML configuration from an OpenAPI 3.0 or 3.1 specification (converting parameters, request body JSON schemas, and response examples/defaults):
+MiniJinja templates work in response `body`, `headers`, templated `body_file`, `sse` fields, and `callbacks`:
 
-```bash
-molock import --openapi ./openapi.yaml --output ./molock-config.yaml
-```
+| Variable | Description |
+| :--- | :--- |
+| `{{<param>}}` | Path parameter captured from `:param` (e.g. `{{id}}`) |
+| `{{query.<key>}}` | URL query string parameter |
+| `{{headers.<name>}}` | Incoming request header (lowercased) |
+| `{{body.<field>}}` | Parsed JSON request body field |
+| `{{request_body}}` | Raw request body string |
+| `{{request_id}}` | Per-request UUID generated by Molock |
+| `{{request_count}}` | Current stateful hit counter (`stateful: true`) |
+| `{{client_ip}}` | Client IP string |
+| `{{uuid}}` | Fresh UUID v4 per render |
+| `{{timestamp}}` | Current UTC RFC 3339 timestamp |
 
-Or include one or more OpenAPI 3.x specs directly in your Molock config while overriding individual routes in `endpoints:`:
-
-```yaml
-openapi_specs:
-  - "./openapi.yaml"
-```
-
-### Asynchronous Outbound Webhook Callbacks
-
-Attach zero or more `callbacks` to a `Response` to return an immediate acknowledgement (such as `202 Accepted`) while dispatching templated outbound HTTP requests asynchronously with optional delays and OpenTelemetry trace propagation:
-
-```yaml
-  - name: "Async Payment"
-    method: POST
-    path: "/payments"
-    responses:
-      - status: 202
-        body: '{"status":"accepted"}'
-        callbacks:
-          - url: "{{body.webhook_url}}"
-            method: POST
-            delay: "200ms"
-            timeout: "5s"
-            headers:
-              Content-Type: "application/json"
-              X-Idempotency-Key: "{{uuid}}"
-            body: '{"event":"payment.completed","order":"{{body.order_id}}"}'
-```
+Continue to [Advanced Mocking](advanced-mocking.md) for chaos fault injection, stateful retries, SSE streaming, OpenAPI import, upstream proxying, and async webhook callbacks.

@@ -1,61 +1,83 @@
 # Getting Started
 
-To get started with Molock, you'll need to install the project and run the server.
+Run Molock in under a minute with Docker, Cargo, or pre-built SLSA-verified binaries, or compile from source for local development.
 
-## Prerequisites
+## Run with Docker (Zero Config)
 
-- **Rust**: Version 1.70 or higher.
-- **Docker & Docker Compose**: For running the observability stack (Jaeger, Prometheus, Grafana).
-- **Make**: (Optional) For using the provided shortcuts in the `Makefile`.
-
-## Installation
+The official multi-arch image (`linux/amd64`, `linux/arm64`) bundles default mock routes so you can test immediately:
 
 ```bash
-# Clone the repository
-git clone https://github.com/fike/molock.git
-cd molock
-
-# Build the project
-make build
-
-# Run tests
-make test
-
-# Start the server with default configuration
-make run
+docker run --rm -p 8080:8080 ghcr.io/fike/molock:0.3.0
 ```
 
-## Docker Deployment
-
-You can pull and run the official Molock image from the GitHub Container Registry:
+To use your own configuration file without shadowing the rest of `/etc/molock/config`, mount a single file and pass `--config`:
 
 ```bash
-docker pull ghcr.io/fike/molock:latest
-docker run -p 8080:8080 -v $(pwd)/config:/etc/molock/config ghcr.io/fike/molock:latest
+docker run --rm -p 8080:8080 \
+  -v "$(pwd)/molock.yaml:/etc/molock/molock.yaml:ro" \
+  ghcr.io/fike/molock:0.3.0 --config /etc/molock/molock.yaml
 ```
 
-## Kubernetes Deployment
+## Install with Cargo or Binary Release
 
-Molock can be deployed to Kubernetes using the provided Helm chart located in `deployment/molock`.
+Install the latest release from [crates.io](https://crates.io/crates/molock):
 
 ```bash
-# Install the chart
+cargo install molock --version 0.3.0
+```
+
+Pre-built Linux `x86_64` binaries with SLSA Level 3 provenance are also attached on [Release Notes](releases.md).
+
+## Quickstart with OpenAPI & Hot Reload
+
+Generate a runnable Molock configuration directly from an OpenAPI 3.0 or 3.1 specification:
+
+```bash
+molock import --openapi ./openapi.yaml --output ./molock.yaml
+molock --config ./molock.yaml --hot-reload
+```
+
+You can also record live upstream API responses into a redacted replay configuration:
+
+```bash
+molock --config ./molock.yaml --record ./recorded.yaml
+```
+
+## Verify the Server Is Running
+
+Always distinguish between Molock's built-in admin routes (`/__molock/*`) and your configured mock routes:
+
+```bash
+# Built-in unshadowed health check (Admin API)
+curl http://localhost:8080/__molock/health
+
+# Example user-defined mock endpoints from config/molock-config.yaml
+curl http://localhost:8080/health
+curl http://localhost:8080/users/123
+curl -i http://localhost:8080/users/unknown
+```
+
+See [Admin API & Test Assertions](admin-api.md) for `/__molock/requests/verify`, `/__molock/state/reset`, and Swagger UI.
+
+## Kubernetes Deployment (Helm)
+
+Deploy Molock with the Helm chart located in `deployment/molock`:
+
+```bash
 helm install my-molock ./deployment/molock
 ```
 
-See the [Helm Chart README](../../../deployment/molock/README.md) for detailed configuration options.
+Read the [Helm Chart README](https://github.com/fike/molock/blob/main/deployment/molock/README.md) on GitHub for chart values and Kubernetes observability wiring.
 
-## Immediate Usage
+## Build from Source (Contributors)
 
-Once the server is running, you can test it with `curl`:
+Requires the latest **stable Rust toolchain**, plus **Docker & Docker Compose v2** if you plan to run the observability stack:
 
 ```bash
-# Health check (with dynamic timestamp)
-curl http://localhost:8080/health
+git clone https://github.com/fike/molock.git
+cd molock
 
-# Path parameter matching
-curl http://localhost:8080/users/123
-
-# Regex/Condition matching (triggers 404 if not found)
-curl http://localhost:8080/users/unknown
+cargo build --release
+cargo test --all-features -- --test-threads=1
+cargo run --features otel -- --config config/molock-config.yaml
 ```

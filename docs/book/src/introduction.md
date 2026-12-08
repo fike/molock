@@ -1,29 +1,36 @@
 # Introduction
 
-Molock is a production-ready mock server designed for high-throughput environments, CI/CD pipelines, and stress testing. Built in Rust with Actix-web, it provides configurable and observable mock endpoints with native OpenTelemetry integration.
+Molock is a high-performance HTTP mock server written in Rust with Actix-web, designed for CI/CD pipelines, contract testing, and chaos engineering. It combines YAML-based and OpenAPI-driven mocking with native OpenTelemetry traces, metrics, and structured logs.
 
-## 🏛️ Core Pillars
+## Core Pillars
 
-Molock is built on three foundational pillars:
+Molock is built around three engineering principles:
 
-1.  🚀 **Extreme Performance**: Leveraging Rust and Actix-web for zero-allocation hot paths and maximum throughput (>10k req/s).
-2.  🔭 **Native Observability**: OpenTelemetry is a first-class citizen, providing out-of-the-box traces, metrics, and logs.
-3.  🛡️ **Rigorous Quality**: Developed using strict Test-Driven Development (TDD) with >80% line/branch coverage and SLSA Level 2 supply chain security.
+- **High Throughput Routing**: Built on Actix-web and a `matchit` radix-tree router with pre-compiled MiniJinja templates and conditions. On lightweight health/user endpoints it reaches over `10k req/s` under concurrency (see [Benchmarking](https://github.com/fike/molock/blob/main/BENCHMARKING.md) for hardware and payload methodology).
+- **Native Observability**: OpenTelemetry is integrated out of the box with OTLP traces, cached metrics, structured JSON logs, and W3C `traceparent` propagation across reverse proxies and async webhooks.
+- **Supply Chain & Test Rigor**: Built with strict Test-Driven Development (TDD), `>80%` CI coverage enforcement, automated AppSec scanning, and [SLSA Level 3 provenance](releases.md) on release artifacts.
 
-## 🏗️ Architecture
+## Architecture
 
-Molock follows a modular architecture designed for speed and extensibility:
+Incoming HTTP traffic splits between unshadowed internal admin endpoints (`/__molock/*`) and the mock rule pipeline (`matchit` routing, regex/JSON Schema matching, response templates, transport fault injection, SSE streaming, reverse proxy with `--record`, and asynchronous callbacks):
 
 ```mermaid
-graph TD
-    Client[HTTP Client] --> Server[Actix-web Server]
-    Server --> Engine[Rule Engine]
-    Engine --> Matcher{Request Matcher}
-    Matcher -->|Match| Exec[Executor]
-    Matcher -->|No Match| Fallback[404 Default]
-    Exec --> Template[Template Renderer]
-    Template --> Response[HTTP Response]
-
-    Server -.-> Telemetry[Tracing/Metrics/Logs]
-    Telemetry -.-> Collector[OTel Collector]
+flowchart TD
+    Client["HTTP Client"] --> Server["Actix-web HTTP Server"]
+    Server -->|"/__molock/*"| Admin["Admin API & Request Journal"]
+    Server -->|"Mock Traffic"| Router["matchit Radix Router"]
+    Router --> Match{"Rule, Regex & Schema Match?"}
+    Match -->|"Yes"| Exec["Response Executor"]
+    Exec --> Mode{"Response Mode"}
+    Mode -->|"Body / body_file"| Render["MiniJinja Template or Raw Bytes"]
+    Mode -->|"sse"| SSE["SSE Stream"]
+    Mode -->|"fault"| Fault["TCP/HTTP Fault Injection"]
+    Render --> Resp["HTTP Response"]
+    SSE --> Resp
+    Fault --> Resp
+    Exec -.->|"callbacks"| Hook["Async Webhook Dispatcher"]
+    Match -->|"No + proxy enabled"| Proxy["Upstream Proxy & --record YAML"]
+    Match -->|"No match"| NotFound["404 / 400 Error"]
+    Proxy --> Resp
+    Server -.->|"OTLP gRPC/HTTP"| OTel["OTel Collector / Jaeger / Prometheus"]
 ```

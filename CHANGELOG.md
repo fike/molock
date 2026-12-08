@@ -6,19 +6,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 <!-- ANCHOR: entries -->
-## [0.3.0] - 2026-12-08
+## 0.3.0 - 2026-12-08
+
+Diff: [Compare v0.2.2...v0.3.0][0.3.0]
 
 ### Added
-- **OpenAPI 3.x import & direct spec mocking** (`molock import --openapi ... --output ...` and `openapi_specs` includes with `servers` base path extraction, `path_regex`, JSON Schema request validation, and `Prefer: code=...` response selection) (#79).
-- **Asynchronous outbound webhook callbacks** (`callbacks`) with delay scheduling, MiniJinja templating, external `body_file` support, and W3C `traceparent`/`tracestate` OpenTelemetry propagation (#80).
-- **Chaos fault injection & SSE streaming** (`empty_response`, `malformed_chunk`, `truncated_body`, `slow_drip`, plus incremental `text/event-stream` responses with `sse`) (#78).
-- **Upstream reverse proxy & traffic recording** (`proxy` in `missing` or `all` mode, `--record <file>` YAML generator with automatic redaction of sensitive headers to `<REDACTED>`) (#77).
-- **Admin request journal & state control API** (`GET/DELETE /__molock/requests`, `POST /__molock/requests/verify`, `POST /__molock/state/reset`) (#76).
-- **External `body_file` & binary payloads** allowing static, binary, or templated payloads loaded from disk (#75).
-- **Pre-compiled MiniJinja templates** for dynamic response bodies and headers (#74).
-- **Pre-compiled conditional expression engine** for deterministic response selection (#73).
-- **Namespaced admin API & dedicated `admin_port`** (`admin_prefix` defaulting to `/__molock`) (#71).
-- **AppSec CI & local guardrails** integrating Uirapia SAST, Secrets, Reachable SCA, IaC/MCP scanning, and SARIF uploads (#65).
+- **OpenAPI 3.x import & direct spec mocking**: added `molock import --openapi ... --output ...` and `openapi_specs` includes with `servers` base path extraction, `path_regex`, JSON Schema request validation, and `Prefer: code=...` response selection (#79).
+- **Asynchronous outbound webhook callbacks**: added `callbacks` with delay scheduling, MiniJinja templating, external `body_file` support, and W3C `traceparent`/`tracestate` OpenTelemetry propagation (#80).
+- **Chaos fault injection & SSE streaming**: added `empty_response`, `malformed_chunk`, `truncated_body`, and `slow_drip` fault modes, plus incremental `text/event-stream` responses with `sse` (#78).
+- **Upstream reverse proxy & traffic recording**: added `proxy` in `missing` or `all` mode and `--record <file>` YAML generator with automatic redaction of sensitive headers to `<REDACTED>` (#77).
+- **Admin request journal & state control API**: added `GET/DELETE /__molock/requests`, `POST /__molock/requests/verify`, and `POST /__molock/state/reset` (#76).
+- **External `body_file` & binary payloads**: added support for serving static, binary, or templated payloads loaded from disk (#75).
+- **Pre-compiled MiniJinja templates**: added template rendering for dynamic response bodies and headers (#74).
+- **Pre-compiled conditional expression engine**: added deterministic condition evaluation for response selection (#73).
+- **Namespaced admin API & dedicated `admin_port`**: added configurable `admin_prefix` (default `/__molock`) and optional isolated admin listener (#71).
+- **AppSec CI & local guardrails**: integrated Uirapia SAST, Secrets, Reachable SCA, IaC/MCP scanning, and SARIF uploads (#65).
 
 ### Changed
 - Replaced linear route matching with a **`matchit` radix-tree router** and migrated YAML parsing/serialization from `serde_yaml` to **`serde-saphyr`** (#72).
@@ -32,22 +34,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fixed `--no-default-features` (and `--no-default-features --features hot-reload`) compilation and feature-matrix tests when `otel` is disabled.
 - Fixed the `mdbook-mermaid` release asset URL in `.github/workflows/docs.yml` (`v0.17.1` compatible with `mdbook` `0.5.4`).
 
-## [0.2.2] - 2026-05-25
+## 0.2.2 - 2026-05-25
+
+Diff: [Compare v0.2.1...v0.2.2][0.2.2]
 
 ### Changed
 - Automated `crates.io` publication in the release workflow and expanded crate documentation.
 
-## [0.2.1] - 2026-05-23
+## 0.2.1 - 2026-05-23
+
+Diff: [Compare v0.2.0...v0.2.1][0.2.1]
 
 ### Fixed
 - Added `--clobber` to release asset uploads so existing GitHub Releases can be updated cleanly (#44).
 
-## [0.2.0] - 2026-05-21
+## 0.2.0 - 2026-05-21
+
+Diff: [Compare v0.1.0...v0.2.0][0.2.0]
 
 ### Added
 - Helm chart deployment (`deployment/molock`) and OpenTelemetry Collector, Jaeger, Prometheus, and Grafana observability integration.
 
-## [0.1.0] - 2026-02-21
+## 0.1.0 - 2026-02-21
+
+Release: [GitHub Release v0.1.0][0.1.0]
 
 ### Added
 - Initial release of Molock HTTP mock server with dynamic routing, stateful counters, delays, OpenTelemetry tracing/metrics, and SLSA Level 3 provenance workflows.
