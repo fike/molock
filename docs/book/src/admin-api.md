@@ -9,7 +9,7 @@ If `server.admin_port` is configured (for example `9091`), Molock also starts an
 | Method & Path | Purpose |
 | :--- | :--- |
 | `GET /__molock/health` | Unshadowed server health status (`{"status":"healthy"}`) |
-| `GET /__molock/metrics` | Admin metrics status indicator |
+| `GET /__molock/metrics` | Placeholder stub (Prometheus scraping runs on OTel Collector `:8889`; see [#88](https://github.com/fike/molock/issues/88)) |
 | `GET /__molock/requests` | Query captured requests (`method`, `path`, `endpoint`, `matched`, `limit`) |
 | `DELETE /__molock/requests` | Clear all entries in the in-memory request journal |
 | `POST /__molock/requests/verify` | Assert expected call counts and request attributes (`200` pass / `409` fail) |
@@ -47,7 +47,7 @@ curl -X DELETE http://localhost:8080/__molock/requests
 
 ## Reset Stateful Mock Counters
 
-Reset all `stateful: true` counters globally or reset a single `state_key` without restarting Molock:
+Reset all `stateful: true` counters globally or reset a single resolved `state_key` value (the bare client IP when `state_key: "client_ip"`, or the configured header's value) without restarting Molock:
 
 ```bash
 # Reset all stateful counters
@@ -55,8 +55,8 @@ curl -X POST http://localhost:8080/__molock/state/reset \
   -H "Content-Type: application/json" \
   -d '{}'
 
-# Reset one state key
+# Reset one state key (bare client IP when state_key is "client_ip")
 curl -X POST http://localhost:8080/__molock/state/reset \
   -H "Content-Type: application/json" \
-  -d '{"key": "client_ip:127.0.0.1"}'
+  -d '{"key": "127.0.0.1"}'
 ```
