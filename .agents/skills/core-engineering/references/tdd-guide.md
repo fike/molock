@@ -29,8 +29,8 @@ REFACTOR: Improve code while tests stay green
 # Check overall coverage
 make test-coverage
 
-# Check specific module coverage
-cargo tarpaulin --lib --src src/path/to/module.rs
+# Check specific module coverage (filter summary output by path)
+cargo llvm-cov --all-features --lib --summary-only | grep "path/to/module.rs"
 
 # Find untested functions in a module
 grep -n "^\s*pub fn\|^\s*fn [a-z_]" src/path/to/module.rs | \
@@ -107,7 +107,7 @@ grep -n "^\s*pub fn\|^\s*fn [a-z_]" "$MODULE" | \
   done
 
 echo "=============================================="
-echo "Run: cargo tarpaulin --lib --src $MODULE for coverage details"
+echo "Run: cargo llvm-cov --all-features --lib --summary-only for coverage details"
 ```
 
 ### Common Test Patterns
@@ -193,14 +193,14 @@ make test-coverage
 
 ### Coverage Analysis Commands
 ```bash
-# Detailed coverage report
-cargo tarpaulin --lib --out Html
+# Detailed HTML coverage report (writes to target/llvm-cov/html/)
+cargo llvm-cov --all-features --html
 
-# Coverage for specific files
-cargo tarpaulin --lib --src src/telemetry/mod.rs src/telemetry/metrics.rs
+# Coverage summary filtered to specific modules
+cargo llvm-cov --all-features --lib --summary-only | grep -E "telemetry/(mod|metrics)\.rs"
 
-# Line-by-line coverage
-cargo tarpaulin --lib --line
+# Text line-by-line coverage report
+cargo llvm-cov --all-features --lib --text
 ```
 
 ## Handling Legacy Code
@@ -272,7 +272,7 @@ mod tests {
 
 ### Tools
 - `cargo test` - Run tests
-- `cargo tarpaulin` - Coverage analysis
+- `cargo llvm-cov` - Coverage analysis
 - `cargo fmt` - Code formatting
 - `cargo clippy` - Linting
 

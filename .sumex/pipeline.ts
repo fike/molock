@@ -1,0 +1,116 @@
+// SPDX-License-Identifier: Apache-2.0
+import { definePipeline, step } from "@sumex/sdk";
+
+export default definePipeline({
+  name: "molock-ci",
+  schedule: { cron: "0 3 * * 1" },
+  steps: [
+    step("fmt", {
+      command: ["cargo", "fmt", "--all", "--", "--check"],
+      inputs: ["Cargo.toml", "src/**/*.rs", "tests/**/*.rs", "benches/**/*.rs"],
+      resources: { vcpus: 2, memory_mb: 1024, timeout_ms: 60000 },
+    }),
+    step("check", {
+      command: ["cargo", "check", "--all-targets", "--all-features", "--message-format=json"],
+      inputs: ["Cargo.toml", "Cargo.lock", "src/**/*.rs", "tests/**/*.rs", "benches/**/*.rs"],
+      env_allowlist: ["CARGO_TARGET_DIR"],
+      ast_early_cutoff: { enabled: true, languages: ["rust"] },
+      distiller: "cargo",
+      resources: { vcpus: 4, memory_mb: 4096, timeout_ms: 180000 },
+    }),
+    step("clippy", {
+      depends_on: ["check"],
+      // TODO(#87): remove `-A clippy::result_large_err` once `src/server/handlers.rs`
+      // boxes the large `Err` tuple (`PendingJournalMeta`).
+      command: [
+        "cargo",
+        "clippy",
+        "--all-targets",
+        "--all-features",
+        "--",
+        "-D",
+        "warnings",
+        "-A",
+        "clippy::result_large_err",
+      ],
+      inputs: ["Cargo.toml", "Cargo.lock", "clippy.toml", "src/**/*.rs", "tests/**/*.rs", "benches/**/*.rs"],
+      env_allowlist: ["CARGO_TARGET_DIR"],
+      distiller: "cargo",
+      resources: { vcpus: 4, memory_mb: 4096, timeout_ms: 180000 },
+    }),
+    step("test-unit", {
+      depends_on: ["check"],
+      command: ["cargo", "test", "--features", "otel", "--lib", "--", "--test-threads=1"],
+      inputs: ["Cargo.toml", "Cargo.lock", "src/**/*.rs", "config/**/*"],
+      env_allowlist: ["CARGO_TARGET_DIR"],
+      flakiness: { retry_on_fail: true, max_retries: 2 },
+      distiller: "cargo",
+      resources: { vcpus: 4, memory_mb: 4096, timeout_ms: 180000 },
+    }),
+    step("test-integration", {
+      depends_on: ["test-unit"],
+      command: ["cargo", "test", "--features", "otel", "--tests", "--", "--test-threads=1"],
+      inputs: ["Cargo.toml", "Cargo.lock", "src/**/*.rs", "tests/**/*.rs", "config/**/*"],
+      env_allowlist: ["CARGO_TARGET_DIR"],
+      distiller: "cargo",
+      resources: { vcpus: 4, memory_mb: 4096, timeout_ms: 240000 },
+    }),
+    step("test-coverage", {
+      depends_on: ["test-unit"],
+      command: [
+        "cargo",
+        "llvm-cov",
+        "--all-features",
+        "--summary-only",
+        "--fail-under-lines",
+        "80",
+        "--",
+        "--test-threads=1",
+      ],
+      inputs: ["Cargo.toml", "Cargo.lock", "src/**/*.rs", "tests/**/*.rs", "config/**/*"],
+      env_allowlist: ["CARGO_TARGET_DIR"],
+      resources: { vcpus: 4, memory_mb: 4096, timeout_ms: 300000 },
+    }),
+    step("deny-check", {
+      command: ["cargo", "deny", "check"],
+      inputs: ["Cargo.toml", "Cargo.lock", "deny.toml"],
+      resources: { vcpus: 2, memory_mb: 1024, timeout_ms: 120000 },
+    }),
+    step("audit-rustsec", {
+      command: ["cargo", "audit"],
+      inputs: ["Cargo.toml", "Cargo.lock", ".cargo/audit.toml"],
+      resources: { vcpus: 2, memory_mb: 1024, timeout_ms: 120000 },
+    }),
+    step("sast-uirapia", {
+      command: ["uirapia", "scan", "."],
+      inputs: [
+        "src/**/*.rs",
+        "tests/**/*.rs",
+        "deployment/**/*",
+        "docs/**/*",
+        "install.sh",
+        "AGENTS.md",
+        "CLAUDE.md",
+        "GEMINI.md",
+        ".mcp.json",
+        ".agents/**/*",
+        ".claude/**/*",
+        ".github/**/*",
+        ".sumex/**/*",
+        "uirapia.toml",
+        ".uirapia-baseline.json",
+      ],
+      resources: { vcpus: 2, memory_mb: 1024, timeout_ms: 60000 },
+    }),
+    step("docs-build", {
+      command: ["mdbook", "build", "docs/book"],
+      inputs: ["docs/book/**/*", "CHANGELOG.md"],
+      resources: { vcpus: 2, memory_mb: 1024, timeout_ms: 120000 },
+    }),
+    step("verify-installer", {
+      command: ["sh", "-n", "install.sh"],
+      inputs: ["install.sh"],
+      resources: { vcpus: 1, memory_mb: 512, timeout_ms: 30000 },
+    }),
+  ],
+});

@@ -9,12 +9,7 @@ This skill provides the procedural workflows and specialized tools for developin
 
 ## Task Tracking Before Coding
 
-Before editing code, check and claim your task in Beads (`bd`):
-```bash
-bd ready
-bd update <bd-id> --claim
-```
-Always work on a dedicated branch (`<type>/<short-description>`), never on `main`.
+Before editing code, confirm you are working against an open English GitHub Issue (`gh issue view <id>`) and create a dedicated branch (`<type>/<short-description>`), never `main`.
 
 ## Development Workflows
 
@@ -23,7 +18,7 @@ Use the following `make` commands to manage the lifecycle:
 - `make build`: Build the project.
 - `make test`: Run unit and integration tests.
 - `make lint`: Run clippy (`-D warnings`) and formatting checks.
-- `make test-coverage`: Run tarpaulin and verify >=80% coverage.
+- `make test-coverage`: Run `cargo-llvm-cov` and verify >=80% line coverage.
 - `make pre-push`: Run the full validation pipeline (includes Docker observability validation).
 
 ### Commit Message Convention

@@ -1,0 +1,59 @@
+# SPDX-License-Identifier: Apache-2.0
+
+name: Bug Report
+description: Report a reproducible crash, mock matching defect, OpenAPI/recorder bug, or observability/CLI issue in Molock.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for helping improve **Molock**! Please write bug reports in **English**.
+        If this issue involves a security vulnerability in Molock itself, stop and use **Private Vulnerability Reporting** per `SECURITY.md`.
+  - type: input
+    id: version
+    attributes:
+      label: Molock Version & Environment
+      description: Output of `molock --version`, OS, CPU architecture, and deployment mode (binary, Docker, Helm).
+      placeholder: "molock 0.3.0 (Linux x86_64)"
+    validations:
+      required: true
+  - type: dropdown
+    id: subsystem
+    attributes:
+      label: Affected Subsystem
+      options:
+        - src/config (YAML config loader, schema validation, OpenAPI import)
+        - src/rules (Matcher, condition evaluation, MiniJinja templates, state, faults)
+        - src/server (Actix-web routing, handlers, admin API, proxy/record, SSE, callbacks)
+        - src/telemetry (OpenTelemetry spans, metrics, logs)
+        - deployment/ (Dockerfile, docker-compose, Helm chart, install.sh)
+        - docs/ (User Guide, ADRs, README)
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Minimal Reproduction Steps
+      description: Minimal YAML configuration, CLI invocation, and HTTP request (`curl`) or test snippet.
+      placeholder: |
+        1. Start Molock with `molock --config minimal.yaml`
+        2. Send `curl -i http://127.0.0.1:8080/...`
+    validations:
+      required: true
+  - type: textarea
+    id: expected_actual
+    attributes:
+      label: Expected vs. Actual Behavior
+      description: Include HTTP status/body, stdout/stderr logs, or OpenTelemetry output.
+    validations:
+      required: true
+  - type: checkboxes
+    id: triage_checks
+    attributes:
+      label: Preflight Checks
+      options:
+        - label: I confirmed this is NOT an undisclosed security vulnerability in Molock (otherwise report via SECURITY.md).
+          required: true
+        - label: I searched existing open/closed issues to avoid duplicates.
+          required: true

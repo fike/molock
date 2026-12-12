@@ -141,8 +141,8 @@ When working on existing code:
 # Find untested functions in module
 grep -n "fn [a-z_]" src/path/to/module.rs | grep -v "test_"
 
-# Check coverage for specific file
-cargo tarpaulin --lib --output-dir ./coverage --src src/path/to/module.rs
+# Check coverage summary across workspace
+cargo llvm-cov --all-features --summary-only -- --test-threads=1
 
 # Add tests for any untested functions before making changes
 ```

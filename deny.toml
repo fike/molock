@@ -1,0 +1,47 @@
+# SPDX-License-Identifier: Apache-2.0
+# cargo-deny configuration for Molock (Apache-2.0 supply-chain & license policy)
+
+[graph]
+all-features = true
+
+[advisories]
+version = 2
+# Temporarily warn on yanked crates (serde/serde_core/serde_derive 1.0.229 in Cargo.lock);
+# tighten to "deny" once Cargo.lock is refreshed in the Rust Edition 2024 follow-up (#93).
+yanked = "warn"
+ignore = [
+    # Keep aligned with .cargo/audit.toml and .uirapia-baseline.json (#48 / #89)
+    { id = "RUSTSEC-2026-0258", reason = "h2 0.3.27 pulled transitively by actix-http 3.22 with no semver-compatible fix yet (GH#48)" },
+    { id = "RUSTSEC-2026-0594", reason = "cookie 0.16.2 private/signed cookies unused in molock; pulled transitively by actix-web 4.21 (GH#48)" },
+    { id = "RUSTSEC-2026-0543", reason = "chrono 0.4.45 unmaintained notice; evaluation/migration to jiff or time tracked in GH#89" },
+]
+
+[licenses]
+version = 2
+confidence-threshold = 0.8
+allow = [
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "MIT",
+    "MIT-0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Unicode-3.0",
+    "Zlib",
+    "CC0-1.0",
+    "CDLA-Permissive-2.0",
+    "Unlicense",
+    "BSL-1.0",
+]
+
+[bans]
+multiple-versions = "allow"
+wildcards = "deny"
+allow-wildcard-paths = true
+highlight = "all"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

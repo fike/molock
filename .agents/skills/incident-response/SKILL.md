@@ -20,7 +20,7 @@ Before forming a hypothesis, gather raw data. Do not look for "causes" yet; look
 Filter the observations through your understanding of the Molock architecture.
 - **Action**: Locate the affected component (e.g., `src/rules/`, `src/telemetry/`).
 - **Action**: Check `AGENTS.md` and `docs/agents/observability.md` for project boundaries and stack details.
-- **Action**: Check prior insights in Beads (`bd memories <keyword>`).
+- **Action**: Check prior context in related GitHub Issues (`gh issue list`) and ADRs (`docs/adr/`).
 - **Action**: Formulate a hypothesis of the root cause.
 - **Question**: "What changed since it last worked?"
 
@@ -34,7 +34,7 @@ Choose a course of action.
 Implement the decision and immediately loop back to Observe.
 - **Action**: Write a failing regression test first (TDD), then apply the code change.
 - **Action**: Run the relevant tests (`make test`).
-- **Validation**: If the tests pass, **Observe** the system logs again to ensure no new errors were introduced, and record the root cause with `bd remember "..."`.
+- **Validation**: If the tests pass, **Observe** the system logs again to ensure no new errors were introduced, and document the root cause in the Pull Request or tracking GitHub Issue.
 - **Failure**: If the fix fails, do not "patch the patch". Restart the OODA loop from **Observe**.
 
 ## Supporting Tools
