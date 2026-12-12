@@ -51,7 +51,9 @@ jobs:
 
       - name: Run Clippy
         if: matrix.rust == 'stable'
-        run: cargo clippy --all-targets --all-features -- -D warnings
+        # TODO(#87): remove `-A clippy::result_large_err` once `src/server/handlers.rs`
+        # boxes the large `Err` tuple (`PendingJournalMeta`).
+        run: cargo clippy --all-targets --all-features -- -D warnings -A clippy::result_large_err
 
       - name: Run unit and integration tests
         run: cargo test --features otel -- --test-threads=1

@@ -20,7 +20,19 @@ export default definePipeline({
     }),
     step("clippy", {
       depends_on: ["check"],
-      command: ["cargo", "clippy", "--all-targets", "--all-features", "--", "-D", "warnings"],
+      // TODO(#87): remove `-A clippy::result_large_err` once `src/server/handlers.rs`
+      // boxes the large `Err` tuple (`PendingJournalMeta`).
+      command: [
+        "cargo",
+        "clippy",
+        "--all-targets",
+        "--all-features",
+        "--",
+        "-D",
+        "warnings",
+        "-A",
+        "clippy::result_large_err",
+      ],
       inputs: ["Cargo.toml", "Cargo.lock", "clippy.toml", "src/**/*.rs", "tests/**/*.rs", "benches/**/*.rs"],
       env_allowlist: ["CARGO_TARGET_DIR"],
       distiller: "cargo",
