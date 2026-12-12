@@ -1,0 +1,40 @@
+# SPDX-License-Identifier: Apache-2.0
+
+name: Feature or ADR Proposal
+description: Propose a new mocking capability, CLI/Admin API feature, observability improvement, or Architecture Decision Record (ADR).
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Non-trivial architectural changes, new core dependencies, or breaking config/API contracts in Molock are documented via **Architecture Decision Records (`docs/adr/`)**.
+        Please keep proposals concise and written in **English**.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem Statement & Motivation
+      description: What CI/CD testing bottleneck, mocking workflow gap, or operational requirement does this solve?
+    validations:
+      required: true
+  - type: textarea
+    id: design
+    attributes:
+      label: Proposed Design & Surface (CLI / YAML Config / Admin API / OTel)
+      description: Describe the proposed CLI flags, YAML schema fields, HTTP/MCP endpoints, or module boundaries.
+    validations:
+      required: true
+  - type: textarea
+    id: constraints
+    attributes:
+      label: Performance, Observability & Security Considerations
+      description: How does this preserve hot-path performance, bounded telemetry cardinality, untrusted input safety, and Apache-2.0 supply-chain compliance (`deny.toml`)?
+    validations:
+      required: true
+  - type: checkboxes
+    id: adr_check
+    attributes:
+      label: Governance Checklist
+      options:
+        - label: I understand new core dependencies, schema breaks, or protocol changes require an ADR in `docs/adr/`.
+          required: true
