@@ -158,7 +158,7 @@ For detailed methodology, see [BENCHMARKING.md](BENCHMARKING.md).
 ```bash
 make build          # Build release binary
 make test           # Run unit and integration tests
-make test-coverage  # Generate coverage report (requires tarpaulin)
+make test-coverage  # Generate coverage report (requires cargo-llvm-cov)
 make lint           # Run clippy and format checks
 ```
 

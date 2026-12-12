@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 name: CI
 
 on:
@@ -8,6 +9,9 @@ on:
   schedule:
     - cron: '0 3 * * 1'
 
+permissions:
+  contents: read
+
 env:
   CARGO_TERM_COLOR: always
   RUST_BACKTRACE: 1
@@ -16,6 +20,8 @@ jobs:
   test:
     name: Test (${{ matrix.rust }})
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     strategy:
       fail-fast: false
       matrix:
@@ -23,58 +29,71 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Install Rust
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
-          rust: ${{ matrix.rust }}
+          toolchain: ${{ matrix.rust }}
+          components: rustfmt, clippy
 
       - name: Cache Cargo
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
-          shared-key: "molock-ci"
+          shared-key: "molock-ci-${{ matrix.rust }}"
           cache-targets: false
 
       - name: Check formatting
+        if: matrix.rust == 'stable'
         run: cargo fmt -- --check
 
       - name: Run Clippy
-        run: cargo clippy 2>&1 | grep -E "^error:" || true
+        if: matrix.rust == 'stable'
+        run: cargo clippy --all-targets --all-features -- -D warnings
 
-      - name: Run unit tests
+      - name: Run unit and integration tests
         run: cargo test --features otel -- --test-threads=1
 
   coverage:
     name: Code Coverage
     runs-on: ubuntu-latest
     needs: test
+    permissions:
+      contents: read
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Install Rust
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Cache Tarpaulin
-        uses: actions/cache@v3
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
-          path: ~/.cargo/bin/cargo-tarpaulin
-          key: ${{ runner.os }}-cargo-tarpaulin
+          toolchain: stable
+          components: llvm-tools-preview
 
-      - name: Install Tarpaulin
-        run: |
-          if ! command -v cargo-tarpaulin &> /dev/null; then
-            cargo install cargo-tarpaulin
-          fi
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          shared-key: "molock-cov"
+          cache-targets: false
 
-      - name: Run coverage
-        run: cargo tarpaulin --all-features --ignore-tests --fail-under 80 --out xml
+      - name: Install cargo-llvm-cov
+        uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
+        with:
+          tool: cargo-llvm-cov
+
+      - name: Enforce >= 80% line coverage
+        run: cargo llvm-cov --all-features --summary-only --fail-under-lines 80 -- --test-threads=1
 
   integration:
     name: Integration Tests
     runs-on: ubuntu-latest
     needs: test
+    permissions:
+      contents: read
 
     services:
       docker:
@@ -83,10 +102,14 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Install Rust
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: stable
 
       - name: Build release binary
         run: cargo build --release
@@ -124,19 +147,30 @@ jobs:
           docker compose down
 
   security:
-    name: Security Audit
+    name: Security & Supply-Chain Audit
     runs-on: ubuntu-latest
     needs: test
+    permissions:
+      contents: read
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Install Rust
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: stable
+
+      - name: Verify cargo-deny policy
+        uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2
 
       - name: Install cargo-audit
-        run: cargo install cargo-audit
+        uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
+        with:
+          tool: cargo-audit
 
       - name: Run security audit
         run: cargo audit
@@ -145,16 +179,20 @@ jobs:
     name: Secrets Detection
     runs-on: ubuntu-latest
     needs: test
+    permissions:
+      contents: read
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
 
       - name: Run Trufflehog
-        uses: trufflesecurity/trufflehog@v3.100.1
+        uses: trufflesecurity/trufflehog@4ef51f69ca6347aaa76a5e64a87eac9c0c909f71 # v3.100.1
         with:
-          base64-detector: true
-          exclude-paths: .trufflehog-exclude.txt
+          extra_args: --exclude-paths=.trufflehog-exclude.txt
 
   uirapia:
     name: Uirapia AppSec (SAST, Secrets, SCA, IaC)
@@ -165,9 +203,10 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Install Uirapia v0.1.0 (SHA-256 verified)
         env:
@@ -195,16 +234,18 @@ jobs:
 
       - name: Upload SARIF report to GitHub Code Scanning
         if: always() && hashFiles('uirapia.sarif') != ''
-        uses: github/codeql-action/upload-sarif@v3
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           sarif_file: uirapia.sarif
           category: uirapia
 
       - name: Enforce Uirapia security gate
         if: steps.scan.outputs.exit_code != '0'
+        env:
+          SCAN_EXIT: ${{ steps.scan.outputs.exit_code }}
         run: |
-          echo "::error::Uirapia security scan failed with exit code ${{ steps.scan.outputs.exit_code }}."
-          exit "${{ steps.scan.outputs.exit_code }}"
+          echo "::error::Uirapia security scan failed with exit code ${SCAN_EXIT}."
+          exit "${SCAN_EXIT}"
 
   slsa-verify:
     name: SLSA Verification
@@ -213,46 +254,51 @@ jobs:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     permissions:
       contents: read
-      id-token: write
     env:
       GH_TOKEN: ${{ github.token }}
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Get latest release
         id: latest_release
         run: |
-          release=$(gh release list --limit 1 --repo ${{ github.repository }} --json tagName --jq '.[0].tagName')
+          release=$(gh release list --limit 1 --repo "${GITHUB_REPOSITORY}" --json tagName --jq '.[0].tagName')
           if [ -n "$release" ]; then
-            echo "tag=$release" >> $GITHUB_OUTPUT
-            echo "has_release=true" >> $GITHUB_OUTPUT
+            echo "tag=$release" >> "$GITHUB_OUTPUT"
+            echo "has_release=true" >> "$GITHUB_OUTPUT"
           else
-            echo "tag=" >> $GITHUB_OUTPUT
-            echo "has_release=false" >> $GITHUB_OUTPUT
+            echo "tag=" >> "$GITHUB_OUTPUT"
+            echo "has_release=false" >> "$GITHUB_OUTPUT"
           fi
         env:
           GH_TOKEN: ${{ github.token }}
 
       - name: Download release artifacts
         if: steps.latest_release.outputs.has_release == 'true'
+        env:
+          RELEASE_TAG: ${{ steps.latest_release.outputs.tag }}
         run: |
-          gh release download ${{ steps.latest_release.outputs.tag }} --repo ${{ github.repository }} --pattern "*.tar.gz" --dir ./artifacts || echo "No release artifacts found."
-          gh release download ${{ steps.latest_release.outputs.tag }} --repo ${{ github.repository }} --pattern "*.intoto.jsonl" --dir ./artifacts || echo "No provenance file found."
+          gh release download "${RELEASE_TAG}" --repo "${GITHUB_REPOSITORY}" --pattern "*.tar.gz" --dir ./artifacts || echo "No release artifacts found."
+          gh release download "${RELEASE_TAG}" --repo "${GITHUB_REPOSITORY}" --pattern "*.intoto.jsonl" --dir ./artifacts || echo "No provenance file found."
 
       - name: Install SLSA verifier
-        uses: slsa-framework/slsa-verifier/actions/installer@v2.7.1
+        uses: slsa-framework/slsa-verifier/actions/installer@ea584f4502babc6f60d9bc799dbbb13c1caa9ee6 # v2.7.1
 
       - name: Verify SLSA provenance
         if: steps.latest_release.outputs.has_release == 'true'
+        env:
+          RELEASE_TAG: ${{ steps.latest_release.outputs.tag }}
         run: |
           FILENAME=$(ls ./artifacts/*.tar.gz | head -1)
           if ls ./artifacts/*.intoto.jsonl 1> /dev/null 2>&1; then
             PROVENANCE=$(ls ./artifacts/*.intoto.jsonl | head -1)
             slsa-verifier verify-artifact "$FILENAME" \
               --provenance-path "$PROVENANCE" \
-              --source-uri github.com/${{ github.repository }} \
-              --source-tag ${{ steps.latest_release.outputs.tag }}
+              --source-uri "github.com/${GITHUB_REPOSITORY}" \
+              --source-tag "${RELEASE_TAG}"
           else
             echo "Skipping SLSA verification: No provenance file found."
           fi
