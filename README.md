@@ -2,7 +2,7 @@
 
 Molock is a production-ready mock server designed for high-throughput environments, CI/CD pipelines, and stress testing. Built in Rust with Actix-web, it provides configurable and observable mock endpoints with native OpenTelemetry integration.
 
-[![SLSA 2](https://img.shields.io/badge/SLSA-2-yellowgreen)](https://slsa.dev/spec/v1.0/levels)
+[![SLSA 3](https://img.shields.io/badge/SLSA-3-brightgreen)](https://slsa.dev/spec/v1.0/levels)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
 
 ## 🏛️ Core Pillars
@@ -11,7 +11,7 @@ Molock is built on three foundational pillars:
 
 1.  🚀 **Extreme Performance**: Leveraging Rust and Actix-web for zero-allocation hot paths and maximum throughput (>10k req/s).
 2.  🔭 **Native Observability**: OpenTelemetry is a first-class citizen, providing out-of-the-box traces, metrics, and logs.
-3.  🛡️ **Rigorous Quality**: Developed using strict Test-Driven Development (TDD) with >80% line/branch coverage and SLSA Level 2 supply chain security.
+3.  🛡️ **Rigorous Quality**: Developed using strict Test-Driven Development (TDD) with >80% line/branch coverage and SLSA Level 3 supply chain security.
 
 ## 🏗️ Architecture
 

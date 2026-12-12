@@ -19,12 +19,12 @@ make dev                  # run molock locally with otel against that stack
 |---------|-----|-------------|
 | Molock | http://localhost:8080 | Application server |
 | Internal Health | http://localhost:8080/__molock/health | Internal health check (unshadowed) |
-| Internal Metrics | http://localhost:8080/__molock/metrics | Internal metrics endpoint |
+| Internal Metrics | http://localhost:8080/__molock/metrics | Placeholder stub (`# Metrics endpoint - use OpenTelemetry metrics instead`; Prometheus format tracked in [#88](https://github.com/fike/molock/issues/88)) |
 | OpenAPI | http://localhost:8080/__molock/api-docs/openapi.json | OpenAPI spec |
 | Swagger UI | http://localhost:8080/__molock/swagger-ui/ | Interactive API docs |
 | Jaeger | http://localhost:16686 | Distributed tracing UI |
 | Prometheus | http://localhost:9090 | Metrics storage and query |
-| OTel Collector | http://localhost:8889/metrics | Collector metrics endpoint |
+| OTel Collector | http://localhost:8889/metrics | Collector Prometheus exporter endpoint (scraped by Prometheus) |
 | Grafana | http://localhost:3000 | Dashboards (admin/admin, local only) |
 
 ## Verify
