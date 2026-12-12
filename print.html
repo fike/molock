@@ -36,7 +36,7 @@
             const path_to_root = "";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-929d68be.js";
+            window.path_to_searchindex_js = "searchindex-3132353a.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="toc-9051d833.js"></script>
@@ -502,7 +502,7 @@ cargo run --features otel -- --config config/molock-config.yaml
 </thead>
 <tbody>
 <tr><td style="text-align: left"><code>GET /__molock/health</code></td><td style="text-align: left">Unshadowed server health status (<code>{"status":"healthy"}</code>)</td></tr>
-<tr><td style="text-align: left"><code>GET /__molock/metrics</code></td><td style="text-align: left">Admin metrics status indicator</td></tr>
+<tr><td style="text-align: left"><code>GET /__molock/metrics</code></td><td style="text-align: left">Placeholder stub (Prometheus scraping runs on OTel Collector <code>:8889</code>; see <a href="https://github.com/fike/molock/issues/88">#88</a>)</td></tr>
 <tr><td style="text-align: left"><code>GET /__molock/requests</code></td><td style="text-align: left">Query captured requests (<code>method</code>, <code>path</code>, <code>endpoint</code>, <code>matched</code>, <code>limit</code>)</td></tr>
 <tr><td style="text-align: left"><code>DELETE /__molock/requests</code></td><td style="text-align: left">Clear all entries in the in-memory request journal</td></tr>
 <tr><td style="text-align: left"><code>POST /__molock/requests/verify</code></td><td style="text-align: left">Assert expected call counts and request attributes (<code>200</code> pass / <code>409</code> fail)</td></tr>
@@ -533,16 +533,16 @@ curl -X POST http://localhost:8080/__molock/requests/verify \
 <pre><code class="language-bash">curl -X DELETE http://localhost:8080/__molock/requests
 </code></pre>
 <h2 id="reset-stateful-mock-counters"><a class="header" href="#reset-stateful-mock-counters">Reset Stateful Mock Counters</a></h2>
-<p>Reset all <code>stateful: true</code> counters globally or reset a single <code>state_key</code> without restarting Molock:</p>
+<p>Reset all <code>stateful: true</code> counters globally or reset a single resolved <code>state_key</code> value (the bare client IP when <code>state_key: "client_ip"</code>, or the configured header’s value) without restarting Molock:</p>
 <pre><code class="language-bash"># Reset all stateful counters
 curl -X POST http://localhost:8080/__molock/state/reset \
   -H "Content-Type: application/json" \
   -d '{}'
 
-# Reset one state key
+# Reset one state key (bare client IP when state_key is "client_ip")
 curl -X POST http://localhost:8080/__molock/state/reset \
   -H "Content-Type: application/json" \
-  -d '{"key": "client_ip:127.0.0.1"}'
+  -d '{"key": "127.0.0.1"}'
 </code></pre>
 <div style="break-before: page; page-break-before: always;"></div>
 <h1 id="observability"><a class="header" href="#observability">Observability</a></h1>
@@ -550,7 +550,7 @@ curl -X POST http://localhost:8080/__molock/state/reset \
 <h2 id="core-telemetry-signals"><a class="header" href="#core-telemetry-signals">Core Telemetry Signals</a></h2>
 <ul>
 <li><strong>Traces</strong>: Creates HTTP server spans following OpenTelemetry HTTP semantic conventions (<code>http.method</code>, <code>http.route</code>, <code>http.target</code>, <code>http.response.status_code</code>), plus <code>molock.fault.type</code> and <code>molock.sse.event_count</code>. Extracts and propagates W3C <code>traceparent</code> and <code>tracestate</code> headers across <code>proxy</code> and <code>callbacks</code>.</li>
-<li><strong>Metrics</strong>: Cached OTLP metric instruments (<code>http.server.request.count</code>, <code>http.server.request.duration</code>, <code>http.server.request.errors</code>, <code>molock.fault.injections</code>, <code>molock.sse.events</code>, <code>molock.callbacks.total</code>) exported to the OTel Collector for Prometheus scraping.</li>
+<li><strong>Metrics</strong>: Cached OTLP metric instruments (<code>http.server.request.count</code>, <code>http.server.request.duration</code>, <code>http.server.request.errors</code>, <code>molock.fault.injections</code>, <code>molock.sse.events</code>, <code>molock.callbacks.total</code>) pushed via OTLP to the OTel Collector, which exposes Prometheus metrics on <code>:8889/metrics</code> (<code>deployment/prometheus.yml</code> scrapes <code>otel-collector:8889</code>). Molock’s built-in <code>GET /__molock/metrics</code> endpoint currently returns a placeholder stub (<code># Metrics endpoint - use OpenTelemetry metrics instead</code>; Prometheus exposition is tracked in <a href="https://github.com/fike/molock/issues/88">#88</a>).</li>
 <li><strong>Logs</strong>: Structured JSON logs correlated with active span context (<code>RUST_LOG</code>, <code>telemetry.log_level</code>, <code>telemetry.log_format</code>).</li>
 </ul>
 <p>To compile Molock without OpenTelemetry dependencies, disable default features:</p>
@@ -567,9 +567,9 @@ curl -X POST http://localhost:8080/__molock/state/reset \
 </thead>
 <tbody>
 <tr><td style="text-align: left">Molock</td><td style="text-align: left">Mock HTTP server</td><td style="text-align: left"><code>http://localhost:8080</code></td><td style="text-align: left">None</td></tr>
-<tr><td style="text-align: left">OTel Collector</td><td style="text-align: left">OTLP receiver &amp; Prometheus exporter</td><td style="text-align: left"><code>4317</code> (gRPC), <code>4318</code> (HTTP), <code>8889</code> (<code>/metrics</code>)</td><td style="text-align: left">None</td></tr>
+<tr><td style="text-align: left">OTel Collector</td><td style="text-align: left">OTLP receiver &amp; Prometheus exporter (scraped by Prometheus on <code>:8889/metrics</code>)</td><td style="text-align: left"><code>4317</code> (gRPC), <code>4318</code> (HTTP), <code>8889</code> (<code>/metrics</code>)</td><td style="text-align: left">None</td></tr>
 <tr><td style="text-align: left">Jaeger</td><td style="text-align: left">Distributed trace inspection</td><td style="text-align: left"><code>http://localhost:16686</code></td><td style="text-align: left">None</td></tr>
-<tr><td style="text-align: left">Prometheus</td><td style="text-align: left">Scraped metrics &amp; PromQL</td><td style="text-align: left"><code>http://localhost:9090</code></td><td style="text-align: left">None</td></tr>
+<tr><td style="text-align: left">Prometheus</td><td style="text-align: left">Scraped metrics from OTel Collector <code>:8889</code> &amp; PromQL</td><td style="text-align: left"><code>http://localhost:9090</code></td><td style="text-align: left">None</td></tr>
 <tr><td style="text-align: left">Grafana</td><td style="text-align: left">Pre-provisioned Molock dashboards</td><td style="text-align: left"><code>http://localhost:3000</code></td><td style="text-align: left"><code>admin</code> / <code>admin</code></td></tr>
 </tbody>
 </table>

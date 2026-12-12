@@ -35,7 +35,7 @@
             const path_to_root = "";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-929d68be.js";
+            window.path_to_searchindex_js = "searchindex-3132353a.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="toc-9051d833.js"></script>
@@ -191,7 +191,7 @@
 </thead>
 <tbody>
 <tr><td style="text-align: left"><code>GET /__molock/health</code></td><td style="text-align: left">Unshadowed server health status (<code>{"status":"healthy"}</code>)</td></tr>
-<tr><td style="text-align: left"><code>GET /__molock/metrics</code></td><td style="text-align: left">Admin metrics status indicator</td></tr>
+<tr><td style="text-align: left"><code>GET /__molock/metrics</code></td><td style="text-align: left">Placeholder stub (Prometheus scraping runs on OTel Collector <code>:8889</code>; see <a href="https://github.com/fike/molock/issues/88">#88</a>)</td></tr>
 <tr><td style="text-align: left"><code>GET /__molock/requests</code></td><td style="text-align: left">Query captured requests (<code>method</code>, <code>path</code>, <code>endpoint</code>, <code>matched</code>, <code>limit</code>)</td></tr>
 <tr><td style="text-align: left"><code>DELETE /__molock/requests</code></td><td style="text-align: left">Clear all entries in the in-memory request journal</td></tr>
 <tr><td style="text-align: left"><code>POST /__molock/requests/verify</code></td><td style="text-align: left">Assert expected call counts and request attributes (<code>200</code> pass / <code>409</code> fail)</td></tr>
@@ -222,16 +222,16 @@ curl -X POST http://localhost:8080/__molock/requests/verify \
 <pre><code class="language-bash">curl -X DELETE http://localhost:8080/__molock/requests
 </code></pre>
 <h2 id="reset-stateful-mock-counters"><a class="header" href="#reset-stateful-mock-counters">Reset Stateful Mock Counters</a></h2>
-<p>Reset all <code>stateful: true</code> counters globally or reset a single <code>state_key</code> without restarting Molock:</p>
+<p>Reset all <code>stateful: true</code> counters globally or reset a single resolved <code>state_key</code> value (the bare client IP when <code>state_key: "client_ip"</code>, or the configured header’s value) without restarting Molock:</p>
 <pre><code class="language-bash"># Reset all stateful counters
 curl -X POST http://localhost:8080/__molock/state/reset \
   -H "Content-Type: application/json" \
   -d '{}'
 
-# Reset one state key
+# Reset one state key (bare client IP when state_key is "client_ip")
 curl -X POST http://localhost:8080/__molock/state/reset \
   -H "Content-Type: application/json" \
-  -d '{"key": "client_ip:127.0.0.1"}'
+  -d '{"key": "127.0.0.1"}'
 </code></pre>
 
                     </main>
