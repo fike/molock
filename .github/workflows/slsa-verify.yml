@@ -41,26 +41,24 @@ jobs:
       - name: Download release artifacts
         if: steps.latest_release.outputs.has_release == 'true'
         env:
+          GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ steps.latest_release.outputs.tag }}
         run: |
           gh release download "${RELEASE_TAG}" \
             --repo "${GITHUB_REPOSITORY}" \
             --pattern "*.tar.gz" \
             --dir ./artifacts
-        env:
-          GH_TOKEN: ${{ github.token }}
 
       - name: Download SLSA provenance
         if: steps.latest_release.outputs.has_release == 'true'
         env:
+          GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ steps.latest_release.outputs.tag }}
         run: |
           gh release download "${RELEASE_TAG}" \
             --repo "${GITHUB_REPOSITORY}" \
             --pattern "*.intoto.jsonl" \
             --dir ./artifacts
-        env:
-          GH_TOKEN: ${{ github.token }}
 
       - name: Install SLSA verifier
         uses: slsa-framework/slsa-verifier/actions/installer@ea584f4502babc6f60d9bc799dbbb13c1caa9ee6 # v2.7.1
