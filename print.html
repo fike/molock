@@ -36,7 +36,7 @@
             const path_to_root = "";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-3132353a.js";
+            window.path_to_searchindex_js = "searchindex-5420f861.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="toc-9051d833.js"></script>
@@ -582,7 +582,7 @@ docker compose -f deployment/docker-compose.yml down
 </code></pre>
 <div style="break-before: page; page-break-before: always;"></div>
 <h1 id="contributing"><a class="header" href="#contributing">Contributing</a></h1>
-<p>Thank you for contributing to Molock. Full governance details live in <a href="https://github.com/fike/molock/blob/main/CONTRIBUTING.md">CONTRIBUTING.md</a> in the repository root.</p>
+<p>Thank you for contributing to Molock. Full governance, security, and contribution policies live in <a href="https://github.com/fike/molock/blob/main/GOVERNANCE.md">GOVERNANCE.md</a>, <a href="https://github.com/fike/molock/blob/main/SECURITY.md">SECURITY.md</a>, <a href="https://github.com/fike/molock/blob/main/CODE_OF_CONDUCT.md">CODE_OF_CONDUCT.md</a>, and <a href="https://github.com/fike/molock/blob/main/CONTRIBUTING.md">CONTRIBUTING.md</a> in the repository root.</p>
 <h2 id="engineering-principles"><a class="header" href="#engineering-principles">Engineering Principles</a></h2>
 <ul>
 <li><strong>Test-Driven Development (TDD)</strong>: Write a failing unit or integration test before implementing a feature or bug fix.</li>
@@ -590,10 +590,9 @@ docker compose -f deployment/docker-compose.yml down
 <li><strong>Branch Protocol</strong>: Never commit or push directly to <code>main</code>. Create <code>&lt;type&gt;/&lt;short-description&gt;</code> branches (<code>feature/</code>, <code>fix/</code>, <code>docs/</code>, <code>chore/</code>) and open a Pull Request.</li>
 <li><strong>Observability</strong>: New server capabilities must emit appropriate OpenTelemetry spans, metrics, and structured logs.</li>
 </ul>
-<h2 id="public-issues-vs-local-task-tracking"><a class="header" href="#public-issues-vs-local-task-tracking">Public Issues vs Local Task Tracking</a></h2>
+<h2 id="github-issue-first-workflow"><a class="header" href="#github-issue-first-workflow">GitHub Issue-First Workflow</a></h2>
 <ul>
-<li><strong>GitHub Issues &amp; Pull Requests</strong>: The authoritative public tracker for bug reports, feature proposals, and releases.</li>
-<li><strong>Beads (<code>bd</code>)</strong>: AI coding agents working locally in this repository also track execution graphs via <code>bd ready</code> / <code>bd update &lt;id&gt; --claim</code> / <code>bd close</code>. External human contributors can ignore <code>bd</code> and work directly with GitHub Issues and PRs.</li>
+<li><strong>GitHub Issues &amp; Pull Requests</strong>: Molock uses a unified <strong>GitHub Issue-First</strong> workflow for both human contributors and AI Code Agents (<code>.github/ISSUE_TEMPLATE/</code> and <code>.github/PULL_REQUEST_TEMPLATE.md</code>). Link pull requests to their tracking issue (<code>Closes #&lt;id&gt;</code> or <code>Refs #&lt;id&gt;</code>) and sign off commits with DCO (<code>git commit -s</code>).</li>
 </ul>
 <h2 id="local-verification-commands"><a class="header" href="#local-verification-commands">Local Verification Commands</a></h2>
 <p>Run these checks before opening a Pull Request:</p>
@@ -601,6 +600,8 @@ docker compose -f deployment/docker-compose.yml down
 cargo clippy --all-targets --all-features -- -D warnings
 cargo clippy --all-targets --no-default-features -- -D warnings
 cargo test --all-features -- --test-threads=1
+cargo llvm-cov --all-features --summary-only --fail-under-lines 80 -- --test-threads=1
+cargo deny check
 make security
 </code></pre>
 <div style="break-before: page; page-break-before: always;"></div>
