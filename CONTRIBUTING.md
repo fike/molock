@@ -2,7 +2,7 @@
 
 First off, thank you for considering contributing to Molock! It's people like you who make Molock such a great tool for the high-performance testing community.
 
-By contributing, you agree to abide by our standards and follow the development workflow outlined below.
+By contributing, you agree to abide by our [Code of Conduct](./CODE_OF_CONDUCT.md), [Governance](./GOVERNANCE.md), and development workflow outlined below.
 
 ## Project Values
 
@@ -63,9 +63,9 @@ Before pushing your changes, run the following commands to ensure everything is 
   ```bash
   cargo test --all-features
   ```
-- **Test Coverage**: We maintain a minimum of **80% line and branch coverage**.
+- **Test Coverage**: We maintain a minimum of **80% line coverage** (measured with `cargo-llvm-cov`).
   ```bash
-  cargo tarpaulin --all-features --ignore-tests
+  cargo llvm-cov --all-features --summary-only --fail-under-lines 80 -- --test-threads=1
   ```
 
 ### Pre-commit Hooks
@@ -98,18 +98,17 @@ Integration tests verify the end-to-end behavior of Molock, including its intera
 ### Security and Auditing
 
 - **Uirapia AppSec (`make security`)**: Single-pass SAST, Secrets, Reachable SCA (`OSV.dev` / `EPSS` / `CISA KEV`), Dockerfile/GitHub Actions IaC, and AI agent config scanning (`uirapia scan --diff HEAD` also runs in pre-commit when installed).
-- **Dependency Audit**: Run `cargo audit` to check for known vulnerabilities in dependencies.
+- **Supply-Chain & License Audit**: Run `cargo deny check` ([`deny.toml`](./deny.toml)) and `cargo audit` ([`.cargo/audit.toml`](./.cargo/audit.toml)) to verify license compatibility and check for known vulnerabilities.
 - **Secrets Detection**: We use Uirapia (`uirapia-secrets`) and `trufflehog` in CI to prevent accidental commits of secrets.
-- **SLSA**: We follow SLSA (Supply-chain Levels for Software Artifacts) guidelines to ensure the integrity of our builds.
+- **SLSA & OpenSSF**: We follow SLSA Level 3 provenance, Sigstore Cosign signing, GitHub CodeQL, and OpenSSF Scorecard guidelines.
 
-## Task Management
+## Issue-First Workflow
 
-- **Open Source Contributors**: Use **GitHub Issues** and **Pull Requests** as the public source of truth.
-- **AI Code Agents**: Use **Beads (`bd`)** locally to coordinate task state, technical dependencies, and cross-session memory:
-  1. **Understand the workflow**: Run `bd prime` to see the full workflow context and available commands.
-  2. **Find work**: Run `bd ready` to see unblocked tasks (and `bd blocked` for dependencies).
-  3. **Claim a task**: Run `bd update <id> --claim`.
-  4. **Complete a task**: When your work is finished, run `bd close <id>`.
+Molock follows a unified **GitHub Issue-First** workflow for both human contributors and AI Code Agents (legacy `.beads/` tracking has been retired):
+
+1. **Start with an English GitHub Issue**: Open or claim an issue using [`.github/ISSUE_TEMPLATE/`](./.github/ISSUE_TEMPLATE/) before starting non-trivial work. *(Never report suspected security vulnerabilities in public issues — follow [`SECURITY.md`](./SECURITY.md).)*
+2. **ADRs for Design Decisions**: New core dependencies, configuration schema changes, protocol additions, or major architectural trade-offs require an ADR under [`docs/adr/`](./docs/adr/).
+3. **Link Issues in Pull Requests**: Use [`.github/PULL_REQUEST_TEMPLATE.md`](./.github/PULL_REQUEST_TEMPLATE.md) and reference the tracking issue (`Closes #<id>` or `Refs #<id>`).
 
 ## Coding Conventions
 
@@ -140,10 +139,10 @@ Every new feature or endpoint must be observable.
 ## Session Completion
 
 When ending a work session, you MUST:
-1.  **File issues** for any remaining work.
-2.  **Run quality gates** (tests, linter, coverage).
-3.  **Update issue status** in `bd`.
-4.  **Push to remote**: Ensure your branch is pushed and up to date with origin.
+1.  **File GitHub Issues** for any remaining work.
+2.  **Run quality gates** (tests, linter, coverage, `cargo deny check`, `uirapia scan .`).
+3.  **Update PR / GitHub Issue status** (`Closes #<id>` or `Refs #<id>`).
+4.  **Push to remote**: Ensure your feature branch is pushed and up to date with `origin`.
 
 ## Branch and Commit Protocol
 
@@ -151,18 +150,18 @@ When ending a work session, you MUST:
 > **No Direct Commits to `main`**: Direct commits or pushes to the `main` branch are strictly prohibited and will be blocked by branch protection rules. All changes must go through a feature branch and a Pull Request.
 
 - **Feature Branches**: Use descriptive names like `feature/your-feature-name` or `fix/issue-description`.
-- **Conventional Commits**: We follow the [Conventional Commits](https://www.conventionalcommits.org/) specification for our commit messages (e.g., `feat: add regex matching`, `fix: resolve memory leak in tracer`).
+- **Conventional Commits & DCO**: We follow the [Conventional Commits](https://www.conventionalcommits.org/) specification for our commit messages (e.g., `feat: add regex matching`, `fix: resolve memory leak in tracer`) with Developer Certificate of Origin sign-off (`git commit -s`).
 
 ## Pull Request Process
 
 1.  Ensure all tests pass and there are no clippy warnings.
 2.  Update the documentation (including ADRs if architectural choices were made).
-3.  Link your PR to the relevant issue (e.g., `Closes #123`).
-4.  Once the PR is merged, the associated task should be marked as closed in `bd`.
+3.  Link your PR to the relevant issue (`Closes #<id>` or `Refs #<id>`) via [`.github/PULL_REQUEST_TEMPLATE.md`](./.github/PULL_REQUEST_TEMPLATE.md).
+4.  Merging a PR with `Closes #<id>` automatically closes the linked GitHub Issue.
 
 ## Security
 
-If you discover a security vulnerability, please do **not** open a public issue. Instead, follow the instructions in our `SECURITY.md` (to be implemented) or contact the maintainers directly.
+If you discover a security vulnerability, please do **not** open a public issue. Instead, follow the Coordinated Vulnerability Disclosure instructions in [`SECURITY.md`](./SECURITY.md) via GitHub Private Vulnerability Reporting.
 
 ---
 *Molock Team - 2026*

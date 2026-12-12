@@ -18,9 +18,10 @@ cargo test --all-features -- --test-threads=1     # unit + integration tests
 cargo build --release                             # release build (make build)
 
 cargo test --all-features --lib                   # unit tests only (fast loop)
-make test-coverage                                # coverage with tarpaulin (HTML report)
+make test-coverage                                # coverage with cargo-llvm-cov (>= 80% lines)
 make lint-pedantic                                # clippy::pedantic code-smell scan
 make security                                     # Uirapia AppSec scan (SAST, Secrets, Reachable SCA, IaC)
+cargo deny check                                  # license, advisory & source supply-chain check
 make dev                                          # run locally with config/molock-config.yaml
 make pre-push                                     # fmt + lint + test-full (needs Docker)
 ```
@@ -66,7 +67,7 @@ docs/                 # docs/book (mdBook), docs/adr, docs/agents (deep dives fo
 - Skip hooks or checks (`--no-verify`, silencing clippy with `#[allow(...)]`, `#[ignore]` on failing tests).
 - Alter test assertions just to pass, or delete tests to inflate coverage.
 - Commit secrets (tokens, keys, credentials); local values belong in `.env`.
-- Edit generated output (`target/`, `tarpaulin-report.html`, `docs/book/book/`).
+- Edit generated output (`target/`, `coverage/`, `docs/book/book/`).
 
 ## Code Conventions
 
@@ -92,7 +93,7 @@ Skills live in `.agents/skills/` (symlinked at `.claude/skills`):
 - `core-engineering`: TDD/XP enforcement, SPDX license headers, untested function scan.
 - `code-quality`: Safe refactoring, Rust idioms, `clippy::pedantic` smell scan.
 - `incident-response`: Structured OODA-loop debugging and log signal inspection.
-- `oss-maintainer`: GitHub Issues triage, ADRs (`docs/adr/`), releases, and Beads coordination.
+- `oss-maintainer`: GitHub Issue-First workflow, ADRs (`docs/adr/`), governance, and releases.
 - `uirapia-scan-guard`, `uirapia-smart-triage`, `uirapia-safe-remediate`, `uirapia-audit-agentic-config`: AppSec pre-commit diff guard, reachable SCA triage, safe remediation, and MCP/skills auditing (backed by `.mcp.json` / `uirapia mcp`).
 
 ## Common Tasks
@@ -111,51 +112,28 @@ Skills live in `.agents/skills/` (symlinked at `.claude/skills`):
 - Rust idioms: [.agents/skills/code-quality/references/rust-idioms.md](.agents/skills/code-quality/references/rust-idioms.md)
 - Architecture decisions: [docs/adr/](docs/adr/)
 
-## Open Source Governance & Beads (`bd`)
+## Open Source Governance & GitHub Issue-First Workflow
 
-- **Public Truth**: **GitHub Issues**, **Pull Requests**, and **ADRs** (`docs/adr/`) are the
-  authoritative public contract for human contributors and releases.
-- **AI Agent Self-Management**: AI Code Agents use **Beads (`bd`)** locally to coordinate
-  task execution, technical dependency graphs, and durable cross-session insights.
-
-<!-- BEGIN BEADS INTEGRATION v:1 profile:minimal hash:7510c1e2 -->
-## Beads Issue Tracker
-
-This project uses **bd (beads)** for issue tracking. Run `bd prime` to see full workflow context and commands.
-
-### Quick Reference
-
-```bash
-bd ready              # Find available work
-bd show <id>          # View issue details
-bd update <id> --claim  # Claim work
-bd close <id>         # Complete work
-```
-
-### Rules
-
-- Use `bd` for ALL task tracking — do NOT use TodoWrite, TaskCreate, or markdown TODO lists
-- Run `bd prime` for detailed command reference and session close protocol
-- Use `bd remember` for persistent knowledge — do NOT use MEMORY.md files
-
-**Architecture in one line:** issues live in a local Dolt DB; sync uses `refs/dolt/data` on your git remote; `.beads/issues.jsonl` is a passive export. See https://github.com/gastownhall/beads/blob/main/docs/SYNC_CONCEPTS.md for details and anti-patterns.
+- **Authoritative Truth**: **GitHub Issues** (`.github/ISSUE_TEMPLATE/`), **Pull Requests** (`.github/PULL_REQUEST_TEMPLATE.md`), **`GOVERNANCE.md`**, **`SECURITY.md`**, **`ROADMAP.md`**, and **ADRs** (`docs/adr/`) are the single source of truth for both human contributors and AI Code Agents. Legacy `.beads/` (`bd`) tracking is retired.
+- **Issue-First Rule**: Always link work to an English GitHub Issue (`Closes #<id>` or `Refs #<id>`). Never report suspected security vulnerabilities in public issues — follow [`SECURITY.md`](SECURITY.md).
+- **Supply Chain & Hybrid CI**: Follow [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md), keep dependencies compliant with [`deny.toml`](deny.toml), and keep local inner-loop definitions in [`.sumex/pipeline.ts`](.sumex/pipeline.ts) aligned with [`.github/workflows/`](.github/workflows/).
+- **Atomic Commits & DCO**: Use Conventional Commits with DCO sign-off (`git commit -s`).
 
 ## Session Completion
 
-**When ending a work session**, you MUST complete ALL steps below. Push your **feature/fix branch** (never `main`) and open/update a Pull Request when code changes were made.
+**When ending a work session**, you MUST complete ALL steps below. Push your **feature/fix branch** (never `main`) and open/update a Pull Request when changes were made.
 
 **MANDATORY WORKFLOW:**
 
-1. **File issues for remaining work** - Create issues in `bd` (and GitHub Issues for public scope)
-2. **Run quality gates** (if code changed) - Tests, linters, builds
-3. **Update issue status** - Close finished work, update in-progress items
-4. **PUSH FEATURE BRANCH TO REMOTE** - Never push to `main`:
+1. **File GitHub Issues for remaining work** — Track follow-up scope in GitHub Issues (`.github/ISSUE_TEMPLATE/`)
+2. **Run quality gates** — Formatting, Clippy, tests, coverage (`cargo llvm-cov`), `cargo deny check`, `uirapia scan .`, and `mdbook build docs/book` (when docs changed)
+3. **Link Issue in PR** — Reference the tracking GitHub Issue (`Closes #<id>` or `Refs #<id>`)
+4. **PUSH FEATURE BRANCH TO REMOTE** — Never push to `main`:
    ```bash
    git branch --show-current   # MUST NOT be main
    git push -u origin HEAD
    git status
    ```
-5. **Clean up** - Clear stashes, prune remote branches
-6. **Verify** - All changes committed AND pushed to the feature branch
-7. **Hand off** - Provide context for next session
-<!-- END BEADS INTEGRATION -->
+5. **Clean up** — Clear stashes and untracked scratch files
+6. **Verify** — All changes committed AND pushed to the feature branch
+7. **Hand off** — Report exact observed verification results and next steps
