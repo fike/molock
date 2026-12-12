@@ -49,8 +49,18 @@ See [CHANGELOG.md](CHANGELOG.md) for detailed release notes.
 ### Supply-Chain Audit Hygiene ([#48](https://github.com/fike/molock/issues/48))
 - [ ] **Clear Upstream Advisory Ignores**: Remove `h2` (`RUSTSEC-2026-0258`) and `cookie` (`RUSTSEC-2026-0594`) suppressions from `.cargo/audit.toml` and `.uirapia-baseline.json` once `actix-web` upgrades past `h2` 0.3 and `cookie` 0.16.
 
+### Agent-Native MCP Server, Agent Pack & Harness Sync ([#92](https://github.com/fike/molock/issues/92))
+- [ ] **Native MCP Server (`molock mcp` / `/__molock/mcp`)**: Expose bounded JSON-RPC 2.0 MCP tools (`molock_validate_config`, `molock_import_openapi`, `molock_list_endpoints`, `molock_query_requests`, `molock_verify_requests`, `molock_reset_state`, and dynamic stub control built on [#89](https://github.com/fike/molock/issues/89)) over stdio and/or Streamable HTTP/SSE.
+- [ ] **Distributable Agent Pack (`molock init --agents`)**: Package Apache-2.0 Molock skills (`molock-openapi-mock`, `molock-chaos-and-sse`, `molock-verify-traffic`, `molock-record-replay`) and `molock-mock-architect` subagent in `integrations/agent-pack/` with idempotent MCP config merge (`--force` override).
+- [ ] **Multi-Agent Harness Sync**: Add a `sync-agents` (`--check` CI gate) script projecting `.agents/` and `AGENTS.md` to `.claude/`, `.cursor/`, `.vscode/mcp.json`, and `.github/`, and upgrade the local Uirapia AppSec pack to `v0.2.1` parity.
+
+### OSS Governance, Edition 2024, Hybrid CI & Diátaxis Portal ([#93](https://github.com/fike/molock/issues/93))
+- [ ] **Rust Edition 2024 & Safety Lints**: Migrate `Cargo.toml` to `edition = "2024"` with explicit `rust-version` (MSRV), `unsafe_code = "forbid"`, and strict Clippy safety lints.
+- [ ] **OpenSSF Scorecard, Supply-Chain Governance & Issue-First**: Add `GOVERNANCE.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md`, `NOTICE`, `deny.toml`, `.github/dependabot.yml`, `scorecard.yml`, `codeql.yml`, isolated `fuzz/` harness, YAML Issue Forms, PR template, and 40-char SHA-pinned GitHub Actions while retiring `.beads/` tracking.
+- [ ] **Coverage & Sumex Hybrid CI**: Migrate CI coverage from `cargo-tarpaulin` to `cargo-llvm-cov` and adopt hybrid `.sumex/pipeline.ts` inner-loop execution alongside thin GitHub OIDC attestation workflows.
+- [ ] **Distribution & Diátaxis Portal**: Add POSIX `install.sh` (`SHA256SUMS` + Cosign Rekor v2), `cargo-binstall` metadata, and static `site/` + `/docs/` Diátaxis documentation portal parity.
+
 ### Long-Term Exploration
 - [ ] **Inbound TLS / mTLS**: Native HTTPS termination and mutual TLS client certificate verification for mock listeners.
 - [ ] **gRPC & Protobuf Mocking**: First-class gRPC unary/streaming mock routing and reflection from `.proto` descriptors.
 - [ ] **WebSockets Support**: Full-duplex WebSocket frame mocking, conditional replies, and connection fault injection.
-- [ ] **MCP Server (`molock mcp`)**: Native Model Context Protocol interface exposing request journal queries, verification assertions, and dynamic stub control to AI coding agents.
