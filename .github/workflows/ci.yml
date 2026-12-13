@@ -113,12 +113,10 @@ jobs:
         with:
           toolchain: stable
 
-      - name: Build release binary
-        run: cargo build --release
-
-      - name: Build Docker image
-        run: |
-          docker build -t molock:test -f deployment/Dockerfile .
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          shared-key: "molock-integration"
 
       - name: Start Docker services
         run: |
