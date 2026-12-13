@@ -11,7 +11,6 @@ SERVER_PORT=18080  # Different port to avoid conflicts with other services
 BENCHMARK_CONCURRENCY=10
 BENCHMARK_REQUESTS=1000
 BENCHMARK_TIMEOUT=30
-SERVER_STARTUP_WAIT=3
 SERVER_SHUTDOWN_WAIT=2
 DOCKER_MODE=false
 RESULTS_TEMP_FILE=$(mktemp /tmp/molock_results.XXXXXX)
@@ -125,10 +124,11 @@ run_benchmark() {
     fi
 
     # Extract metrics for the report
-    local rps=$(echo "$output" | grep "Requests per second:" | awk '{print $4}')
-    local tpr=$(echo "$output" | grep "Time per request:" | head -1 | awk '{print $4}')
-    local p95=$(echo "$output" | grep " 95%" | awk '{print $2}')
-    local failed=$(echo "$output" | grep "Failed requests:" | awk '{print $3}')
+    local rps tpr p95 failed
+    rps=$(echo "$output" | grep "Requests per second:" | awk '{print $4}')
+    tpr=$(echo "$output" | grep "Time per request:" | head -1 | awk '{print $4}')
+    p95=$(echo "$output" | grep " 95%" | awk '{print $2}')
+    failed=$(echo "$output" | grep "Failed requests:" | awk '{print $3}')
 
     # Use default values if metrics are missing
     rps=${rps:-"N/A"}
@@ -200,7 +200,8 @@ generate_report() {
     # Create reports directory if it doesn't exist
     mkdir -p benchmarks/reports
 
-    local report_file="benchmarks/reports/benchmark_report_$(date +%Y%m%d_%H%M%S).md"
+    local report_file
+    report_file="benchmarks/reports/benchmark_report_$(date +%Y%m%d_%H%M%S).md"
 
     cat > "$report_file" << EOF
 # Molock Benchmark Report

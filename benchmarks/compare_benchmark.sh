@@ -73,11 +73,12 @@ run_test() {
                 log_warning "$tool benchmark failed or had issues"
             fi
 
-            local rps=$(echo "$output" | grep "Requests per second:" | awk '{print $4}')
-            local latency=$(echo "$output" | grep "Time per request:" | head -1 | awk '{print $4}')
-            local p95=$(echo "$output" | grep " 95%" | awk '{print $2}')
-            local failed=$(echo "$output" | grep "Failed requests:" | awk '{print $3}')
-            local non2xx=$(echo "$output" | grep "Non-2xx responses:" | awk '{print $3}')
+            local rps latency p95 failed non2xx
+            rps=$(echo "$output" | grep "Requests per second:" | awk '{print $4}')
+            latency=$(echo "$output" | grep "Time per request:" | head -1 | awk '{print $4}')
+            p95=$(echo "$output" | grep " 95%" | awk '{print $2}')
+            failed=$(echo "$output" | grep "Failed requests:" | awk '{print $3}')
+            non2xx=$(echo "$output" | grep "Non-2xx responses:" | awk '{print $3}')
 
             # Defaults
             rps=${rps:-"0.00"}
