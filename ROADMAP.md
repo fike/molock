@@ -29,10 +29,10 @@ See [CHANGELOG.md](CHANGELOG.md) for detailed release notes.
 ## Upcoming Roadmap
 
 ### Reliability, Runtime Parity & CI Hygiene ([#87](https://github.com/fike/molock/issues/87))
-- [ ] **Payload Size Enforcement**: Apply `server.max_request_size` via `web::PayloadConfig` on mock routes instead of the Actix 256 KiB default.
-- [ ] **Recorded State Key Isolation**: Resolve `TrafficRecorder` multi-response `state_key` collisions (`recorded:<idx>`) and scope `StateManager` counters per endpoint.
-- [ ] **Graceful Admin Shutdown**: Track and drain the dedicated `admin_port` listener on `SIGINT`/`SIGTERM`.
-- [ ] **CI & Makefile Fixes**: Fail CI cleanly on `cargo clippy` warnings and fix `docker-compose.yml` filename references in `Makefile`.
+- [x] **Payload Size Enforcement**: Apply `server.max_request_size` via `web::PayloadConfig` on mock routes instead of the Actix 256 KiB default.
+- [x] **Recorded State Key Isolation**: Resolve `TrafficRecorder` multi-response `state_key` collisions (`recorded:<idx>`) and scope `StateManager` counters per endpoint.
+- [x] **Graceful Admin Shutdown**: Track and drain the dedicated `admin_port` listener on `SIGINT`/`SIGTERM`.
+- [x] **CI & Makefile Fixes**: Fail CI cleanly on `cargo clippy` warnings and fix `docker-compose.yml` filename references in `Makefile`.
 
 ### Observability Parity & Hot-Reload Completeness ([#88](https://github.com/fike/molock/issues/88))
 - [ ] **Bounded Telemetry Cardinality & Batch Wiring**: Use bounded matched route patterns on direct OTel spans, drop high-cardinality SSE count metric labels, and wire `export_batch_size`, `export_timeout_millis`, and histogram bucket views.
