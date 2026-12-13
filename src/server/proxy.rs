@@ -797,4 +797,69 @@ mod tests {
         assert!(!reloaded.endpoints[1].responses[0].template);
         assert!(reloaded.endpoints[2].responses[0].body_file.is_some());
     }
+
+    #[tokio::test]
+    async fn test_traffic_recorder_replays_multiple_stateful_endpoints_without_collision() {
+        let dir = tempfile::tempdir().unwrap();
+        let yaml_target = dir.path().join("multi-stateful.yaml");
+        let recorder = TrafficRecorder::new(&yaml_target).unwrap();
+
+        // Record two distinct endpoints with varying multi-response sequences
+        for step in ["a-1", "a-2"] {
+            recorder
+                .record_exchange(
+                    "GET",
+                    "/alpha",
+                    "",
+                    &ProxiedResponse {
+                        status: 200,
+                        headers: HashMap::new(),
+                        body: web::Bytes::from(step.as_bytes().to_vec()),
+                    },
+                    &[],
+                )
+                .unwrap();
+        }
+        for step in ["b-1", "b-2"] {
+            recorder
+                .record_exchange(
+                    "GET",
+                    "/beta",
+                    "",
+                    &ProxiedResponse {
+                        status: 200,
+                        headers: HashMap::new(),
+                        body: web::Bytes::from(step.as_bytes().to_vec()),
+                    },
+                    &[],
+                )
+                .unwrap();
+        }
+
+        let cfg = ConfigLoader::from_file(recorder.yaml_path()).unwrap();
+        let engine = crate::rules::RuleEngine::try_new(&cfg.endpoints).unwrap();
+
+        // Interleave requests across both endpoints from the same client IP
+        let a1 = engine
+            .execute("GET", "/alpha", "", &HashMap::new(), None, "127.0.0.1")
+            .await
+            .unwrap();
+        let b1 = engine
+            .execute("GET", "/beta", "", &HashMap::new(), None, "127.0.0.1")
+            .await
+            .unwrap();
+        let a2 = engine
+            .execute("GET", "/alpha", "", &HashMap::new(), None, "127.0.0.1")
+            .await
+            .unwrap();
+        let b2 = engine
+            .execute("GET", "/beta", "", &HashMap::new(), None, "127.0.0.1")
+            .await
+            .unwrap();
+
+        assert_eq!(a1.body.as_deref(), Some("a-1"));
+        assert_eq!(b1.body.as_deref(), Some("b-1"));
+        assert_eq!(a2.body.as_deref(), Some("a-2"));
+        assert_eq!(b2.body.as_deref(), Some("b-2"));
+    }
 }
