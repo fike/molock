@@ -51,4 +51,4 @@ To ensure issue triage, PR merges, and new releases can resume within **7 days**
 ## 5. Release Management & Security Disclosure
 
 - **Versioning & Changelog:** Releases adhere to [Semantic Versioning 2.0.0](https://semver.org/) and record all user-visible changes in [`CHANGELOG.md`](./CHANGELOG.md), [`docs/book/src/releases.md`](./docs/book/src/releases.md), and [`ROADMAP.md`](./ROADMAP.md).
-- **Security Policy:** Vulnerability reports and Coordinated Vulnerability Disclosure (CVD) targets are governed by [`SECURITY.md`](./SECURITY.md).
+- **Security Policy:** Vulnerability reports and Coordinated Vulnerability Disclosure (CVD) targets are governed by [`SECURITY.md`](./SECURITY.md), [`docs/security/assurance-case.md`](./docs/security/assurance-case.md), and [`docs/security/threat-model.md`](./docs/security/threat-model.md).
