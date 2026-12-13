@@ -5,6 +5,8 @@ Molock is a production-ready mock server designed for high-throughput environmen
 [![SLSA 3](https://img.shields.io/badge/SLSA-3-brightgreen)](https://slsa.dev/spec/v1.0/levels)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
 
+- **Docs & User Guide:** [https://fike.github.io/molock/](https://fike.github.io/molock/)
+
 ## 🏛️ Core Pillars
 
 Molock is built on three foundational pillars:

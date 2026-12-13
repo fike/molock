@@ -4,3 +4,6 @@ description: A Helm chart for deploying Molock, a high-performance mock server w
 type: application
 version: 0.2.0
 appVersion: "0.3.0"
+home: https://fike.github.io/molock/
+sources:
+  - https://github.com/fike/molock
