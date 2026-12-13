@@ -91,7 +91,8 @@ pub fn configure_mock_app(
     max_request_size: usize,
 ) {
     cfg.app_data(app_state)
-        .app_data(web::JsonConfig::default().limit(max_request_size));
+        .app_data(web::JsonConfig::default().limit(max_request_size))
+        .app_data(web::PayloadConfig::default().limit(max_request_size));
     configure_admin_routes(cfg, admin_prefix, false);
     cfg.default_service(web::to(crate::server::request_handler));
 }

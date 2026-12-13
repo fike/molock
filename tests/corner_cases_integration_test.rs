@@ -2242,3 +2242,106 @@ async fn test_integration_async_webhook_callbacks_delay_templating_otel_and_fail
     .await;
     assert_eq!(follow_up.status(), 202);
 }
+
+#[actix_web::test]
+async fn test_integration_max_request_size_enforced_via_payload_config() {
+    let max_size = 512 * 1024; // 512 KiB (> Actix default 256 KiB PayloadConfig limit)
+    let mut config = Config {
+        endpoints: vec![Endpoint {
+            name: "LargeUpload".to_string(),
+            method: "POST".to_string(),
+            path: "/upload".to_string(),
+            responses: vec![Response {
+                status: 200,
+                body: Some("accepted".to_string()),
+                default: true,
+                ..Response::default()
+            }],
+            ..Endpoint::default()
+        }],
+        ..Config::default()
+    };
+    config.server.max_request_size = max_size;
+
+    let rule_engine = Arc::new(RuleEngine::new(&config.endpoints));
+    let app_state = web::Data::new(AppState::new(config.clone(), rule_engine));
+    let prefix = config.server.admin_prefix.clone();
+
+    let app = test::init_service(App::new().configure(move |cfg| {
+        molock::server::app::configure_mock_app(cfg, app_state.clone(), &prefix, max_size);
+    }))
+    .await;
+
+    // 300 KiB exceeds Actix default 256 KiB, but is within configured 512 KiB max_request_size
+    let within_limit = vec![b'a'; 300 * 1024];
+    let ok_resp = test::call_service(
+        &app,
+        test::TestRequest::post()
+            .uri("/upload")
+            .set_payload(within_limit)
+            .to_request(),
+    )
+    .await;
+    assert_eq!(
+        ok_resp.status(),
+        200,
+        "Payload >256 KiB and <= max_request_size (512 KiB) must succeed"
+    );
+
+    // 600 KiB exceeds configured 512 KiB max_request_size -> 413 Payload Too Large
+    let over_limit = vec![b'b'; 600 * 1024];
+    let err_resp = test::call_service(
+        &app,
+        test::TestRequest::post()
+            .uri("/upload")
+            .set_payload(over_limit)
+            .to_request(),
+    )
+    .await;
+    assert_eq!(
+        err_resp.status(),
+        413,
+        "Payload exceeding max_request_size must be rejected with 413"
+    );
+
+    // Small custom max_request_size (1 KiB) also rejects payloads exceeding 1 KiB
+    let small_limit = 1024;
+    let mut small_cfg = Config {
+        endpoints: config.endpoints,
+        ..Config::default()
+    };
+    small_cfg.server.max_request_size = small_limit;
+    let small_engine = Arc::new(RuleEngine::new(&small_cfg.endpoints));
+    let small_state = web::Data::new(AppState::new(small_cfg.clone(), small_engine));
+    let small_prefix = small_cfg.server.admin_prefix.clone();
+
+    let small_app = test::init_service(App::new().configure(move |cfg| {
+        molock::server::app::configure_mock_app(
+            cfg,
+            small_state.clone(),
+            &small_prefix,
+            small_limit,
+        );
+    }))
+    .await;
+
+    let small_ok = test::call_service(
+        &small_app,
+        test::TestRequest::post()
+            .uri("/upload")
+            .set_payload(vec![b'x'; 512])
+            .to_request(),
+    )
+    .await;
+    assert_eq!(small_ok.status(), 200);
+
+    let small_over = test::call_service(
+        &small_app,
+        test::TestRequest::post()
+            .uri("/upload")
+            .set_payload(vec![b'x'; 2048])
+            .to_request(),
+    )
+    .await;
+    assert_eq!(small_over.status(), 413);
+}
