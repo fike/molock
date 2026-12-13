@@ -292,9 +292,12 @@ jobs:
         env:
           RELEASE_TAG: ${{ steps.latest_release.outputs.tag }}
         run: |
-          FILENAME=$(ls ./artifacts/*.tar.gz | head -1)
-          if ls ./artifacts/*.intoto.jsonl 1> /dev/null 2>&1; then
-            PROVENANCE=$(ls ./artifacts/*.intoto.jsonl | head -1)
+          shopt -s nullglob
+          tarballs=(./artifacts/*.tar.gz)
+          provenances=(./artifacts/*.intoto.jsonl)
+          FILENAME="${tarballs[0]:-}"
+          if [ -n "${provenances[0]:-}" ]; then
+            PROVENANCE="${provenances[0]}"
             slsa-verifier verify-artifact "$FILENAME" \
               --provenance-path "$PROVENANCE" \
               --source-uri "github.com/${GITHUB_REPOSITORY}" \
