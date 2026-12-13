@@ -1,5 +1,7 @@
 # Contributing to Molock
 
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+
 First off, thank you for considering contributing to Molock! It's people like you who make Molock such a great tool for the high-performance testing community.
 
 By contributing, you agree to abide by our [Code of Conduct](./CODE_OF_CONDUCT.md), [Governance](./GOVERNANCE.md), and development workflow outlined below.

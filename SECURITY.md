@@ -15,7 +15,7 @@ Molock parses untrusted YAML mock configurations, OpenAPI 3.x specifications, JS
 
 **Do not open public GitHub issues for suspected security vulnerabilities.**
 
-Please report vulnerabilities privately via **[GitHub Security Advisories (Private Vulnerability Reporting)](https://github.com/fike/molock/security/advisories/new)** on the Molock repository, including:
+Please report vulnerabilities privately via **[GitHub Security Advisories (Private Vulnerability Reporting)](https://github.com/fike/molock/security/advisories/new)** on the Molock repository, or consult our machine-readable [RFC 9116 `security.txt`](https://fike.github.io/molock/.well-known/security.txt), including:
 1. Affected component (e.g., CLI, HTTP mock server, admin API `/__molock/*`, YAML/OpenAPI config loader, MiniJinja template/condition engine, proxy/recorder, callback executor, or container/Helm manifests).
 2. Minimal reproduction steps or payload (configuration snippet, OpenAPI document, or HTTP request sequence).
 3. Impact assessment (e.g., crash/DoS, path traversal, SSRF, header/secret leakage in recorded configs or logs, unbounded memory allocation, or authentication/network exposure).
@@ -35,6 +35,8 @@ Please report vulnerabilities privately via **[GitHub Security Advisories (Priva
 Molock publicly credits security researchers by name or handle in the published GitHub Security Advisory, [`CHANGELOG.md`](./CHANGELOG.md), and GitHub Release Notes for resolved reports, unless anonymity is requested.
 
 ## Security Architecture & Supply-Chain Posture
+
+See [`docs/security/assurance-case.md`](./docs/security/assurance-case.md) and [`docs/security/threat-model.md`](./docs/security/threat-model.md) for Molock's formal Security Assurance Case and STRIDE threat model.
 
 - **Recorder Secret Redaction:** `--record` redacts sensitive headers (`authorization`, `cookie`, `set-cookie`, `x-api-key`, and related auth headers) by default when generating replay configurations.
 - **Control Plane Isolation:** Admin endpoints (`/__molock/*`) support an isolated `admin_port` listener and configurable `admin_prefix` so CI/control-plane routes do not need to be exposed on the same port as mock traffic.

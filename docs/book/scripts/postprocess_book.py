@@ -78,6 +78,13 @@ def postprocess_book(out_dir: pathlib.Path) -> None:
 
     shutil.rmtree(out_dir / "fonts", ignore_errors=True)
 
+    docs_book_root = pathlib.Path(__file__).resolve().parent.parent
+    well_known_src = docs_book_root / ".well-known" / "security.txt"
+    if well_known_src.is_file():
+        well_known_dst = out_dir / ".well-known"
+        well_known_dst.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(well_known_src, well_known_dst / "security.txt")
+
     print(
         f"postprocess_book: updated {js_updated} JS file(s), "
         f"{html_updated} HTML file(s), stripped Mermaid scripts from {mermaid_stripped} page(s)."
