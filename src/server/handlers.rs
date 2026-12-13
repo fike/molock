@@ -246,6 +246,11 @@ pub async fn request_handler(
     }
 }
 
+type ProcessOutcome = Result<
+    (HttpResponse, String, Option<Box<PendingJournalMeta>>),
+    (anyhow::Error, String, Option<Box<PendingJournalMeta>>),
+>;
+
 struct ProxyCall<'a> {
     data: &'a AppState,
     proxy_cfg: &'a ProxyConfig,
@@ -256,15 +261,10 @@ struct ProxyCall<'a> {
     headers: &'a HashMap<String, String>,
     body: &'a [u8],
     request_id: &'a str,
-    pending_meta: Option<PendingJournalMeta>,
+    pending_meta: Option<Box<PendingJournalMeta>>,
 }
 
-async fn forward_via_proxy(
-    call: ProxyCall<'_>,
-) -> Result<
-    (HttpResponse, String, Option<PendingJournalMeta>),
-    (anyhow::Error, String, Option<PendingJournalMeta>),
-> {
+async fn forward_via_proxy(call: ProxyCall<'_>) -> ProcessOutcome {
     match call
         .data
         .proxy_engine
@@ -438,10 +438,7 @@ async fn process_request(
     body: web::Bytes,
     data: web::Data<AppState>,
     request_id: &str,
-) -> Result<
-    (HttpResponse, String, Option<PendingJournalMeta>),
-    (anyhow::Error, String, Option<PendingJournalMeta>),
-> {
+) -> ProcessOutcome {
     let method = req.method().to_string();
     let path = req.uri().path().to_string();
     let query = req.uri().query().unwrap_or("").to_string();
@@ -457,16 +454,18 @@ async fn process_request(
         .unwrap_or("unknown")
         .to_string();
 
-    let mut pending_meta = data.journal.is_enabled().then(|| PendingJournalMeta {
-        method: method.clone(),
-        path: path.clone(),
-        query: query.clone(),
-        headers: headers.clone(),
-        body_preview: format_body_preview(&body),
-        body_size: body.len(),
-        client_ip: client_ip.clone(),
-        matched: false,
-        endpoint_name: None,
+    let mut pending_meta = data.journal.is_enabled().then(|| {
+        Box::new(PendingJournalMeta {
+            method: method.clone(),
+            path: path.clone(),
+            query: query.clone(),
+            headers: headers.clone(),
+            body_preview: format_body_preview(&body),
+            body_size: body.len(),
+            client_ip: client_ip.clone(),
+            matched: false,
+            endpoint_name: None,
+        })
     });
 
     let active_engine = data.rule_engine.load();
