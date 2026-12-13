@@ -100,6 +100,12 @@ impl ResponseExecutor {
         self.state_manager.clone()
     }
 
+    /// Builds a deterministic per-endpoint scope identifier for [`StateManager`] isolation.
+    #[must_use]
+    pub fn endpoint_state_scope(endpoint: &Endpoint) -> String {
+        format!("{}:{}:{}", endpoint.method, endpoint.path, endpoint.name)
+    }
+
     /// Executes the response for a matched endpoint.
     ///
     /// # Errors
@@ -131,28 +137,26 @@ impl ResponseExecutor {
             "Executing endpoint"
         );
 
-        let state_key = if endpoint.stateful {
-            let key = endpoint.state_key.as_deref().unwrap_or("client_ip");
-
-            if key == "client_ip" {
+        let request_count = if endpoint.stateful {
+            let key_spec = endpoint.state_key.as_deref().unwrap_or("client_ip");
+            let raw_key = if key_spec == "client_ip" {
                 context.client_ip.clone()
+            } else if key_spec.starts_with("recorded:") {
+                key_spec.to_string()
             } else {
-                let key_lower = key.to_lowercase();
+                let key_lower = key_spec.to_lowercase();
                 context
                     .headers
                     .get(&key_lower)
                     .map_or_else(|| context.client_ip.clone(), Clone::clone)
+            };
+
+            if raw_key.is_empty() {
+                0
+            } else {
+                let scope = Self::endpoint_state_scope(endpoint);
+                self.state_manager.increment_scoped_count(&scope, &raw_key)
             }
-        } else {
-            String::new()
-        };
-
-        if endpoint.stateful && !state_key.is_empty() {
-            let _ = self.state_manager.increment_count(&state_key);
-        }
-
-        let request_count = if endpoint.stateful && !state_key.is_empty() {
-            self.state_manager.get_count(&state_key)
         } else {
             0
         };
@@ -840,7 +844,14 @@ mod tests {
             result2.headers.get("X-Request-Count"),
             Some(&"2".to_string())
         );
-        assert_eq!(state_manager.get_count("127.0.0.1"), 2);
+        assert_eq!(
+            state_manager.get_scoped_count(
+                &ResponseExecutor::endpoint_state_scope(&endpoint),
+                "127.0.0.1"
+            ),
+            2
+        );
+        assert_eq!(state_manager.get_count("127.0.0.1"), 0);
     }
 
     #[test]
@@ -910,12 +921,111 @@ mod tests {
             result.headers.get("X-Request-Count"),
             Some(&"1".to_string())
         );
-        assert_eq!(state_manager.get_count("user1"), 1);
+        let scope = ResponseExecutor::endpoint_state_scope(&endpoint);
+        assert_eq!(state_manager.get_scoped_count(&scope, "user1"), 1);
 
         // Test missing custom key falls back to client_ip
         context.headers.remove("x-user-id");
         let _result = executor.execute(&endpoint, &context).await.unwrap();
-        assert_eq!(state_manager.get_count("127.0.0.1"), 1);
+        assert_eq!(state_manager.get_scoped_count(&scope, "127.0.0.1"), 1);
+    }
+
+    #[tokio::test]
+    async fn test_execute_stateful_isolated_across_endpoints_and_recorded_keys() {
+        let state_manager = Arc::new(StateManager::new());
+        let executor = ResponseExecutor::new(state_manager);
+
+        let ep_retry = Endpoint {
+            name: "Retry".to_string(),
+            method: "GET".to_string(),
+            path: "/retry".to_string(),
+            stateful: true,
+            state_key: Some("client_ip".to_string()),
+            responses: vec![Response {
+                status: 200,
+                body: Some("retry={{request_count}}".to_string()),
+                default: true,
+                ..Response::default()
+            }],
+            ..Endpoint::default()
+        };
+        let ep_ratelimit = Endpoint {
+            name: "RateLimit".to_string(),
+            method: "GET".to_string(),
+            path: "/rate-limited".to_string(),
+            stateful: true,
+            state_key: Some("client_ip".to_string()),
+            responses: vec![Response {
+                status: 200,
+                body: Some("limit={{request_count}}".to_string()),
+                default: true,
+                ..Response::default()
+            }],
+            ..Endpoint::default()
+        };
+
+        let ctx = create_test_context();
+        let r1 = executor.execute(&ep_retry, &ctx).await.unwrap();
+        let r2 = executor.execute(&ep_retry, &ctx).await.unwrap();
+        let r3 = executor.execute(&ep_ratelimit, &ctx).await.unwrap();
+        assert_eq!(r1.headers.get("X-Request-Count"), Some(&"1".to_string()));
+        assert_eq!(r2.headers.get("X-Request-Count"), Some(&"2".to_string()));
+        assert_eq!(
+            r3.headers.get("X-Request-Count"),
+            Some(&"1".to_string()),
+            "Different stateful endpoints sharing client_ip must not collide"
+        );
+
+        // Literal recorded:* keys must not look up HTTP headers or fall back to client_ip
+        let ep_rec_0 = Endpoint {
+            name: "Rec0".to_string(),
+            method: "GET".to_string(),
+            path: "/rec-0".to_string(),
+            stateful: true,
+            state_key: Some("recorded:0".to_string()),
+            responses: vec![Response {
+                status: 200,
+                default: true,
+                ..Response::default()
+            }],
+            ..Endpoint::default()
+        };
+        let ep_rec_1 = Endpoint {
+            name: "Rec1".to_string(),
+            method: "GET".to_string(),
+            path: "/rec-1".to_string(),
+            stateful: true,
+            state_key: Some("recorded:1".to_string()),
+            responses: vec![Response {
+                status: 200,
+                default: true,
+                ..Response::default()
+            }],
+            ..Endpoint::default()
+        };
+
+        let mut ctx_ip_a = create_test_context();
+        ctx_ip_a.client_ip = "10.0.0.1".to_string();
+        let mut ctx_ip_b = create_test_context();
+        ctx_ip_b.client_ip = "10.0.0.2".to_string();
+
+        let rec0_hit1 = executor.execute(&ep_rec_0, &ctx_ip_a).await.unwrap();
+        let rec1_hit1 = executor.execute(&ep_rec_1, &ctx_ip_a).await.unwrap();
+        let rec0_hit2 = executor.execute(&ep_rec_0, &ctx_ip_b).await.unwrap();
+        assert_eq!(
+            rec0_hit1.headers.get("X-Request-Count"),
+            Some(&"1".to_string())
+        );
+        assert_eq!(
+            rec1_hit1.headers.get("X-Request-Count"),
+            Some(&"1".to_string()),
+            "recorded:0 and recorded:1 must not collide"
+        );
+        assert_eq!(
+            rec0_hit2.headers.get("X-Request-Count"),
+            Some(&"2".to_string()),
+            "Literal recorded:* key must count sequentially regardless of client_ip"
+        );
     }
 
     #[test]

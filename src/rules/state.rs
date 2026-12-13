@@ -5,9 +5,15 @@ use dashmap::DashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct StateEntryKey {
+    scope: Option<String>,
+    key: String,
+}
+
 #[derive(Clone)]
 pub struct StateManager {
-    counters: Arc<DashMap<String, CounterState>>,
+    counters: Arc<DashMap<StateEntryKey, CounterState>>,
     ttl: Duration,
 }
 
@@ -33,45 +39,77 @@ impl StateManager {
         }
     }
 
-    /// Increments the request count for a given key.
+    /// Increments the request count for a given unscoped key.
     #[must_use]
     pub fn increment_count(&self, key: &str) -> u64 {
+        self.increment_scoped_opt(None, key)
+    }
+
+    /// Increments the request count for a key scoped to a specific endpoint.
+    #[must_use]
+    pub fn increment_scoped_count(&self, scope: &str, key: &str) -> u64 {
+        self.increment_scoped_opt(Some(scope), key)
+    }
+
+    fn increment_scoped_opt(&self, scope: Option<&str>, key: &str) -> u64 {
         self.cleanup_expired();
+
+        let now = Instant::now();
+        let entry_key = StateEntryKey {
+            scope: scope.map(str::to_string),
+            key: key.to_string(),
+        };
 
         let mut entry = self
             .counters
-            .entry(key.to_string())
+            .entry(entry_key)
             .or_insert_with(|| CounterState {
                 count: 0,
-                last_updated: Instant::now(),
+                last_updated: now,
             });
 
+        if now.duration_since(entry.last_updated) > self.ttl {
+            entry.count = 0;
+        }
+
         entry.count += 1;
-        entry.last_updated = Instant::now();
+        entry.last_updated = now;
         entry.count
     }
 
-    /// Returns the request count for a given key.
+    /// Returns the request count for a given unscoped key without triggering a full cleanup scan.
     #[must_use]
     pub fn get_count(&self, key: &str) -> u64 {
-        self.cleanup_expired();
+        self.get_scoped_opt(None, key)
+    }
 
-        self.counters.get(key).map_or(0, |entry| entry.count)
+    /// Returns the request count for a key scoped to a specific endpoint without triggering a full cleanup scan.
+    #[must_use]
+    pub fn get_scoped_count(&self, scope: &str, key: &str) -> u64 {
+        self.get_scoped_opt(Some(scope), key)
+    }
+
+    fn get_scoped_opt(&self, scope: Option<&str>, key: &str) -> u64 {
+        let now = Instant::now();
+        let entry_key = StateEntryKey {
+            scope: scope.map(str::to_string),
+            key: key.to_string(),
+        };
+
+        self.counters.get(&entry_key).map_or(0, |entry| {
+            if now.duration_since(entry.last_updated) > self.ttl {
+                0
+            } else {
+                entry.count
+            }
+        })
     }
 
     /// Removes expired entries from the state.
     pub fn cleanup_expired(&self) {
         let now = Instant::now();
-        let expired_keys: Vec<String> = self
-            .counters
-            .iter()
-            .filter(|entry| now.duration_since(entry.last_updated) > self.ttl)
-            .map(|entry| entry.key().clone())
-            .collect();
-
-        for key in expired_keys {
-            self.counters.remove(&key);
-        }
+        self.counters
+            .retain(|_, state| now.duration_since(state.last_updated) <= self.ttl);
     }
 
     /// Clears all tracked counters, returning the number of keys removed.
@@ -82,10 +120,29 @@ impl StateManager {
         count
     }
 
-    /// Removes the counter for a single state key, returning `true` if the key existed.
+    /// Removes all counters matching `key` across scopes, returning the number of entries removed.
+    #[must_use]
+    pub fn reset_matching(&self, key: &str) -> usize {
+        let matching_keys: Vec<StateEntryKey> = self
+            .counters
+            .iter()
+            .filter(|entry| entry.key().key == key)
+            .map(|entry| entry.key().clone())
+            .collect();
+
+        let mut removed = 0;
+        for entry_key in matching_keys {
+            if self.counters.remove(&entry_key).is_some() {
+                removed += 1;
+            }
+        }
+        removed
+    }
+
+    /// Removes counters matching a single state key, returning `true` if any key existed.
     #[must_use]
     pub fn reset_key(&self, key: &str) -> bool {
-        self.counters.remove(key).is_some()
+        self.reset_matching(key) > 0
     }
 }
 
@@ -179,5 +236,36 @@ mod tests {
                 || manager.get_count("key1") > 0
                 || manager.get_count("key2") > 0
         );
+    }
+
+    #[test]
+    fn test_scoped_isolation_and_reset_matching() {
+        let manager = StateManager::new();
+
+        assert_eq!(manager.increment_scoped_count("ep1", "127.0.0.1"), 1);
+        assert_eq!(manager.increment_scoped_count("ep1", "127.0.0.1"), 2);
+        assert_eq!(manager.increment_scoped_count("ep2", "127.0.0.1"), 1);
+        assert_eq!(manager.increment_scoped_count("ep2", "other"), 1);
+
+        assert_eq!(manager.get_scoped_count("ep1", "127.0.0.1"), 2);
+        assert_eq!(manager.get_scoped_count("ep2", "127.0.0.1"), 1);
+        assert_eq!(manager.get_count("127.0.0.1"), 0);
+
+        assert_eq!(manager.reset_matching("127.0.0.1"), 2);
+        assert_eq!(manager.get_scoped_count("ep1", "127.0.0.1"), 0);
+        assert_eq!(manager.get_scoped_count("ep2", "127.0.0.1"), 0);
+        assert_eq!(manager.get_scoped_count("ep2", "other"), 1);
+    }
+
+    #[test]
+    fn test_get_count_respects_ttl_without_explicit_cleanup() {
+        let manager = StateManager::with_ttl(Duration::from_millis(80));
+        assert_eq!(manager.increment_scoped_count("ep", "k"), 1);
+        assert_eq!(manager.get_scoped_count("ep", "k"), 1);
+
+        thread::sleep(Duration::from_millis(120));
+
+        assert_eq!(manager.get_scoped_count("ep", "k"), 0);
+        assert_eq!(manager.increment_scoped_count("ep", "k"), 1);
     }
 }

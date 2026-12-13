@@ -1560,6 +1560,140 @@ async fn test_integration_proxy_record_and_offline_replay() {
 }
 
 #[actix_web::test]
+async fn test_integration_proxy_record_and_replay_multiple_stateful_endpoints() {
+    use molock::config::types::{ProxyConfig, ProxyMode};
+    use molock::config::ConfigLoader;
+    use molock::server::proxy::TrafficRecorder;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use wiremock::matchers::{method, path};
+    use wiremock::{Mock, MockServer, Request, Respond, ResponseTemplate};
+
+    struct SeqResponder {
+        count: AtomicUsize,
+        first: &'static str,
+        second: &'static str,
+    }
+
+    impl Respond for SeqResponder {
+        fn respond(&self, _req: &Request) -> ResponseTemplate {
+            let n = self.count.fetch_add(1, Ordering::SeqCst);
+            let body = if n == 0 { self.first } else { self.second };
+            ResponseTemplate::new(200).set_body_string(body)
+        }
+    }
+
+    let upstream = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/jobs/1"))
+        .respond_with(SeqResponder {
+            count: AtomicUsize::new(0),
+            first: r#"{"job":1,"state":"pending"}"#,
+            second: r#"{"job":1,"state":"done"}"#,
+        })
+        .mount(&upstream)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/jobs/2"))
+        .respond_with(SeqResponder {
+            count: AtomicUsize::new(0),
+            first: r#"{"job":2,"state":"queued"}"#,
+            second: r#"{"job":2,"state":"completed"}"#,
+        })
+        .mount(&upstream)
+        .await;
+
+    let dir = tempfile::tempdir().unwrap();
+    let yaml_file = dir.path().join("multi-recorded.yaml");
+    let recorder = Arc::new(TrafficRecorder::new(&yaml_file).unwrap());
+
+    let record_cfg = Config {
+        proxy: Some(ProxyConfig {
+            target_url: upstream.uri(),
+            mode: ProxyMode::Missing,
+            ..ProxyConfig::default()
+        }),
+        ..Config::default()
+    };
+    let rule_engine = Arc::new(RuleEngine::new(&record_cfg.endpoints));
+    let app_state = web::Data::new(
+        AppState::new(record_cfg.clone(), rule_engine).with_recorder(Some(recorder.clone())),
+    );
+    let prefix = record_cfg.server.admin_prefix.clone();
+
+    let record_app = test::init_service(App::new().configure(move |cfg| {
+        molock::server::app::configure_mock_app(cfg, app_state.clone(), &prefix, 1024 * 1024);
+    }))
+    .await;
+
+    // Record 2 sequential responses for /jobs/1 and 2 sequential responses for /jobs/2
+    for uri in ["/jobs/1", "/jobs/1", "/jobs/2", "/jobs/2"] {
+        let resp =
+            test::call_service(&record_app, test::TestRequest::get().uri(uri).to_request()).await;
+        assert_eq!(resp.status(), 200);
+    }
+    drop(upstream);
+
+    let replayed_cfg = ConfigLoader::from_file(recorder.yaml_path()).unwrap();
+    assert_eq!(replayed_cfg.endpoints.len(), 2);
+    assert!(replayed_cfg.endpoints[0].stateful);
+    assert!(replayed_cfg.endpoints[1].stateful);
+
+    let replay_engine = Arc::new(RuleEngine::try_new(&replayed_cfg.endpoints).unwrap());
+    let replay_state = web::Data::new(AppState::new(replayed_cfg.clone(), replay_engine));
+    let replay_prefix = replayed_cfg.server.admin_prefix.clone();
+    let replay_app = test::init_service(App::new().configure(move |cfg| {
+        molock::server::app::configure_mock_app(
+            cfg,
+            replay_state.clone(),
+            &replay_prefix,
+            1024 * 1024,
+        );
+    }))
+    .await;
+
+    // Interleaved offline replay must advance each endpoint's counter independently
+    let j1_first = test::call_service(
+        &replay_app,
+        test::TestRequest::get().uri("/jobs/1").to_request(),
+    )
+    .await;
+    assert_eq!(
+        test::read_body(j1_first).await,
+        web::Bytes::from_static(br#"{"job":1,"state":"pending"}"#)
+    );
+
+    let j2_first = test::call_service(
+        &replay_app,
+        test::TestRequest::get().uri("/jobs/2").to_request(),
+    )
+    .await;
+    assert_eq!(
+        test::read_body(j2_first).await,
+        web::Bytes::from_static(br#"{"job":2,"state":"queued"}"#)
+    );
+
+    let j1_second = test::call_service(
+        &replay_app,
+        test::TestRequest::get().uri("/jobs/1").to_request(),
+    )
+    .await;
+    assert_eq!(
+        test::read_body(j1_second).await,
+        web::Bytes::from_static(br#"{"job":1,"state":"done"}"#)
+    );
+
+    let j2_second = test::call_service(
+        &replay_app,
+        test::TestRequest::get().uri("/jobs/2").to_request(),
+    )
+    .await;
+    assert_eq!(
+        test::read_body(j2_second).await,
+        web::Bytes::from_static(br#"{"job":2,"state":"completed"}"#)
+    );
+}
+
+#[actix_web::test]
 async fn test_integration_fault_injection_transport_errors_and_slow_drip() {
     use molock::config::types::FaultConfig;
 

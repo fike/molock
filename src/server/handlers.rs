@@ -119,7 +119,7 @@ pub async fn reset_state_handler(
 ) -> impl Responder {
     let state_manager = data.rule_engine.load().state_manager();
     let cleared_keys = match payload.and_then(|p| p.into_inner().key) {
-        Some(key) if !key.trim().is_empty() => usize::from(state_manager.reset_key(&key)),
+        Some(key) if !key.trim().is_empty() => state_manager.reset_matching(&key),
         _ => state_manager.reset_all(),
     };
 
@@ -930,12 +930,15 @@ mod tests {
         .await
         .respond_to(&test::TestRequest::default().to_http_request());
         assert_eq!(resp.status(), 202);
+        let scope = crate::rules::executor::ResponseExecutor::endpoint_state_scope(
+            &app_state.config.endpoints[0],
+        );
         assert_eq!(
             app_state
                 .rule_engine
                 .load()
                 .state_manager()
-                .get_count("unknown"),
+                .get_scoped_count(&scope, "unknown"),
             1
         );
 
@@ -992,7 +995,7 @@ mod tests {
                 .rule_engine
                 .load()
                 .state_manager()
-                .get_count("unknown"),
+                .get_scoped_count(&scope, "unknown"),
             0
         );
 
