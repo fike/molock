@@ -8,7 +8,7 @@ pub mod journal;
 pub mod openapi;
 pub mod proxy;
 
-pub use app::run_server;
+pub use app::{run_server, run_servers_with_recorder, serve_until_shutdown, RunningServers};
 pub use handlers::{
     clear_requests_handler, health_handler, list_requests_handler, metrics_handler,
     request_handler, reset_state_handler, verify_requests_handler,

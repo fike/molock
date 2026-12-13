@@ -6,7 +6,7 @@ use arc_swap::ArcSwap;
 use clap::{Parser, Subcommand};
 use molock::config::{ConfigLoader, OpenApiImporter};
 use molock::rules::RuleEngine;
-use molock::server::app::run_server_with_recorder;
+use molock::server::app::{run_servers_with_recorder, serve_until_shutdown};
 use molock::server::proxy::TrafficRecorder;
 use molock::telemetry::{init_telemetry, shutdown_telemetry};
 use molock::utils::shutdown_signal;
@@ -86,22 +86,15 @@ async fn run(args: Args) -> anyhow::Result<()> {
         .transpose()?
         .map(Arc::new);
 
-    let server = run_server_with_recorder(config, rule_engine_swap, recorder).await?;
+    let servers = run_servers_with_recorder(config, rule_engine_swap, recorder).await?;
 
-    info!("Molock server is running");
+    info!("Molock server is running on {}", servers.mock_addr);
+    if let Some(admin_addr) = servers.admin_addr {
+        info!("Dedicated admin server is running on {admin_addr}");
+    }
     info!("Press Ctrl+C to shutdown");
 
-    let server_handle = server.handle();
-    tokio::select! {
-        _ = server => {
-            info!("Server stopped");
-        }
-        () = shutdown_signal() => {
-            info!("Shutdown signal received");
-            server_handle.stop(true).await;
-            info!("Server shutdown complete");
-        }
-    }
+    serve_until_shutdown(servers, shutdown_signal()).await?;
 
     shutdown_telemetry();
 

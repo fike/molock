@@ -137,6 +137,19 @@ pub fn bind_admin_server_with_state(
     Ok(server)
 }
 
+/// Bound mock and optional dedicated admin HTTP servers returned by
+/// [`run_servers_with_recorder`].
+pub struct RunningServers {
+    /// Primary mock HTTP server future.
+    pub server: Server,
+    /// Bound socket address of the primary mock HTTP server.
+    pub mock_addr: std::net::SocketAddr,
+    /// Dedicated admin HTTP server future when `server.admin_port` is configured.
+    pub admin_server: Option<Server>,
+    /// Bound socket address of the dedicated admin HTTP server, if started.
+    pub admin_addr: Option<std::net::SocketAddr>,
+}
+
 /// Runs the Molock HTTP server with a static `RuleEngine`.
 ///
 /// # Errors
@@ -161,6 +174,10 @@ pub async fn run_server_with_swap(
 
 /// Runs the Molock HTTP server with hot-reload support and an optional traffic recorder.
 ///
+/// Note: callers that configure `server.admin_port` and need coordinated graceful shutdown
+/// of both listeners should prefer [`run_servers_with_recorder`] paired with
+/// [`serve_until_shutdown`].
+///
 /// # Errors
 ///
 /// Returns an error if the server fails to bind to the specified address or if worker startup fails.
@@ -169,6 +186,28 @@ pub async fn run_server_with_recorder(
     rule_engine: Arc<ArcSwap<RuleEngine>>,
     recorder: Option<Arc<TrafficRecorder>>,
 ) -> anyhow::Result<Server> {
+    let servers = run_servers_with_recorder(config, rule_engine, recorder).await?;
+    if let Some(admin_server) = servers.admin_server {
+        tokio::spawn(async move {
+            if let Err(e) = admin_server.await {
+                tracing::error!("Dedicated admin server exited with error: {e}");
+            }
+        });
+    }
+    Ok(servers.server)
+}
+
+/// Starts the primary mock HTTP server and optional dedicated admin server, returning both
+/// [`Server`] instances and their bound socket addresses without spawning detached tasks.
+///
+/// # Errors
+///
+/// Returns an error if binding either TCP listener or starting Actix workers fails.
+pub async fn run_servers_with_recorder(
+    config: Config,
+    rule_engine: Arc<ArcSwap<RuleEngine>>,
+    recorder: Option<Arc<TrafficRecorder>>,
+) -> anyhow::Result<RunningServers> {
     let server_config = config.server.clone();
     let addr = format!("{}:{}", server_config.host, server_config.port);
     let admin_prefix = normalize_admin_prefix(&server_config.admin_prefix);
@@ -181,20 +220,19 @@ pub async fn run_server_with_recorder(
     let shared_state =
         web::Data::new(AppState::with_swap(config.clone(), rule_engine).with_recorder(recorder));
 
-    if let Some(admin_port) = server_config.admin_port {
-        let admin_addr = format!("{}:{admin_port}", server_config.host);
-        info!("Starting dedicated admin server on {admin_addr}");
-        let listener = std::net::TcpListener::bind(&admin_addr)?;
-        let admin_server =
+    let (admin_server, admin_addr) = if let Some(admin_port) = server_config.admin_port {
+        let admin_bind = format!("{}:{admin_port}", server_config.host);
+        let listener = std::net::TcpListener::bind(&admin_bind)?;
+        let bound_addr = listener.local_addr()?;
+        info!("Starting dedicated admin server on {bound_addr}");
+        let admin_srv =
             bind_admin_server_with_state(listener, &admin_prefix, shared_state.clone())?;
-        tokio::spawn(async move {
-            if let Err(e) = admin_server.await {
-                tracing::error!("Dedicated admin server exited with error: {e}");
-            }
-        });
-    }
+        (Some(admin_srv), Some(bound_addr))
+    } else {
+        (None, None)
+    };
 
-    let server = HttpServer::new(move || {
+    let bound_server = HttpServer::new(move || {
         let app_state = shared_state.clone();
         let prefix = admin_prefix.clone();
         let max_size = config.server.max_request_size;
@@ -204,10 +242,95 @@ pub async fn run_server_with_recorder(
             .configure(move |cfg| configure_mock_app(cfg, app_state, &prefix, max_size))
     })
     .workers(server_config.workers)
-    .bind(addr)?
-    .run();
+    .bind(&addr)?;
 
-    Ok(server)
+    let mock_addr = bound_server
+        .addrs()
+        .into_iter()
+        .next()
+        .ok_or_else(|| anyhow::anyhow!("Mock HTTP server bound with no socket address"))?;
+    let server = bound_server.run();
+
+    Ok(RunningServers {
+        server,
+        mock_addr,
+        admin_server,
+        admin_addr,
+    })
+}
+
+/// Drives the mock and optional dedicated admin servers until `shutdown` resolves or either server
+/// exits, then gracefully stops and drains all active server handles.
+///
+/// # Errors
+///
+/// Returns an error if a server task panics or exits with an I/O error before shutdown.
+pub async fn serve_until_shutdown<F>(servers: RunningServers, shutdown: F) -> anyhow::Result<()>
+where
+    F: std::future::Future<Output = ()>,
+{
+    let main_handle = servers.server.handle();
+    let admin_handle = servers.admin_server.as_ref().map(Server::handle);
+
+    let mut main_task = tokio::spawn(servers.server);
+    let mut admin_task = servers.admin_server.map(tokio::spawn);
+
+    let admin_fut = async {
+        match admin_task.as_mut() {
+            Some(task) => Some(task.await),
+            None => std::future::pending().await,
+        }
+    };
+
+    tokio::select! {
+        res = &mut main_task => {
+            info!("Server stopped");
+            if let Some(handle) = admin_handle {
+                handle.stop(true).await;
+            }
+            if let Some(task) = admin_task {
+                if let Err(e) = task.await {
+                    tracing::warn!("Dedicated admin server task join error during shutdown: {e}");
+                }
+            }
+            res??;
+        }
+        admin_res = admin_fut => {
+            info!("Dedicated admin server stopped");
+            main_handle.stop(true).await;
+            let _ = main_task.await;
+            if let Some(res) = admin_res {
+                res??;
+            }
+        }
+        () = shutdown => {
+            info!("Shutdown signal received");
+            if let Some(handle) = admin_handle {
+                tokio::join!(main_handle.stop(true), handle.stop(true));
+            } else {
+                main_handle.stop(true).await;
+            }
+            match main_task.await {
+                Ok(Ok(())) => {}
+                Ok(Err(e)) => tracing::warn!("Server exited with error during shutdown: {e}"),
+                Err(e) => tracing::warn!("Server task join error during shutdown: {e}"),
+            }
+            if let Some(task) = admin_task {
+                match task.await {
+                    Ok(Ok(())) => {}
+                    Ok(Err(e)) => {
+                        tracing::warn!("Dedicated admin server exited with error during shutdown: {e}");
+                    }
+                    Err(e) => {
+                        tracing::warn!("Dedicated admin server task join error during shutdown: {e}");
+                    }
+                }
+            }
+            info!("Server shutdown complete");
+        }
+    }
+
+    Ok(())
 }
 
 async fn openapi_json_handler() -> impl Responder {
@@ -326,5 +449,56 @@ mod tests {
             resp.headers().get(header::CONTENT_TYPE).unwrap(),
             "application/json"
         );
+    }
+
+    #[tokio::test]
+    async fn test_serve_until_shutdown_drains_both_when_either_exits_or_without_admin() {
+        let make_cfg = |admin_port: Option<u16>| Config {
+            server: crate::config::types::ServerConfig {
+                host: "127.0.0.1".to_string(),
+                port: 0,
+                workers: 1,
+                admin_port,
+                ..crate::config::types::ServerConfig::default()
+            },
+            ..Config::default()
+        };
+
+        // 1. Without admin_port, shutdown signal drains main server cleanly
+        let swap1 = Arc::new(ArcSwap::from(Arc::new(RuleEngine::new(&[]))));
+        let servers1 = run_servers_with_recorder(make_cfg(None), swap1, None)
+            .await
+            .unwrap();
+        assert!(servers1.admin_server.is_none());
+        let (tx1, rx1) = tokio::sync::oneshot::channel::<()>();
+        let t1 = tokio::spawn(serve_until_shutdown(servers1, async move {
+            let _ = rx1.await;
+        }));
+        tx1.send(()).unwrap();
+        t1.await.unwrap().unwrap();
+
+        // 2. When main server stops early, admin server is also stopped cleanly
+        let swap2 = Arc::new(ArcSwap::from(Arc::new(RuleEngine::new(&[]))));
+        let servers2 = run_servers_with_recorder(make_cfg(Some(0)), swap2, None)
+            .await
+            .unwrap();
+        let main_handle2 = servers2.server.handle();
+        let admin_addr2 = servers2.admin_addr.unwrap();
+        let t2 = tokio::spawn(serve_until_shutdown(servers2, std::future::pending()));
+        main_handle2.stop(true).await;
+        t2.await.unwrap().unwrap();
+        assert!(std::net::TcpStream::connect(admin_addr2).is_err());
+
+        // 3. When dedicated admin server stops early, main server is also stopped cleanly
+        let swap3 = Arc::new(ArcSwap::from(Arc::new(RuleEngine::new(&[]))));
+        let servers3 = run_servers_with_recorder(make_cfg(Some(0)), swap3, None)
+            .await
+            .unwrap();
+        let mock_addr3 = servers3.mock_addr;
+        let admin_handle3 = servers3.admin_server.as_ref().unwrap().handle();
+        let t3 = tokio::spawn(serve_until_shutdown(servers3, std::future::pending()));
+        admin_handle3.stop(true).await;
+        t3.await.unwrap().unwrap();
+        assert!(std::net::TcpStream::connect(mock_addr3).is_err());
     }
 }
