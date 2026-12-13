@@ -6,6 +6,7 @@ description = "High-performance mock server for CI/CD pipelines and testing"
 authors = ["Molock Team"]
 license = "Apache-2.0"
 repository = "https://github.com/fike/molock"
+homepage = "https://fike.github.io/molock/"
 readme = "README.md"
 keywords = ["mock-server", "testing", "http", "actix-web", "opentelemetry"]
 categories = ["web-programming::http-server", "development-tools::testing"]
