@@ -206,13 +206,19 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Install Uirapia v0.1.0 (SHA-256 verified)
+      - name: Install Uirapia v0.2.1 (SHA-256 verified)
         env:
-          UIRAPIA_VERSION: v0.1.0
-          UIRAPIA_INSTALLER_REF: 472da15450b396d1a59f08c8748dbc988ed6e892
+          UIRAPIA_VERSION: v0.2.1
+          UIRAPIA_TARGET: x86_64-unknown-linux-gnu
+          UIRAPIA_SHA256: a79d60a8852144136ee0dc3551b453f1b92c34ee27c109b26cf31e9e0662f882
         run: |
-          curl -fsSL "https://raw.githubusercontent.com/fike/uirapia/${UIRAPIA_INSTALLER_REF}/install.sh" \
-            | sh -s -- --version "${UIRAPIA_VERSION}" --dir "${RUNNER_TEMP}/bin"
+          archive="uirapia-${UIRAPIA_VERSION}-${UIRAPIA_TARGET}.tar.gz"
+          curl -fsSL "https://github.com/fike/uirapia/releases/download/${UIRAPIA_VERSION}/${archive}" \
+            -o "${RUNNER_TEMP}/${archive}"
+          echo "${UIRAPIA_SHA256}  ${RUNNER_TEMP}/${archive}" | sha256sum -c -
+          tar -xzf "${RUNNER_TEMP}/${archive}" -C "${RUNNER_TEMP}"
+          install -d "${RUNNER_TEMP}/bin"
+          install -m 0755 "${RUNNER_TEMP}/uirapia-${UIRAPIA_VERSION}-${UIRAPIA_TARGET}/uirapia" "${RUNNER_TEMP}/bin/uirapia"
           echo "${RUNNER_TEMP}/bin" >> "${GITHUB_PATH}"
 
       - name: Sync live OSV.dev advisories for Cargo.lock

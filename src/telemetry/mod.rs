@@ -28,21 +28,35 @@ pub fn debug_log(message: &str, config: &TelemetryConfig) {
     }
 }
 
+/// Build the collector health-check URL from a configured OTLP endpoint.
+fn build_health_check_url(endpoint: &str) -> anyhow::Result<String> {
+    let mut health_url = reqwest::Url::parse(endpoint)
+        .map_err(|err| anyhow::anyhow!("Invalid telemetry endpoint URL: {err}"))?;
+
+    match health_url.scheme() {
+        "http" | "https" => {}
+        scheme => anyhow::bail!("Unsupported telemetry endpoint scheme: {scheme}"),
+    }
+
+    if !health_url.has_host() {
+        anyhow::bail!("Telemetry endpoint URL must include a host");
+    }
+
+    health_url
+        .set_port(Some(8889))
+        .map_err(|()| anyhow::anyhow!("Telemetry endpoint URL cannot target a port"))?;
+    health_url.set_path("/");
+    health_url.set_query(None);
+    health_url.set_fragment(None);
+
+    Ok(health_url.to_string())
+}
+
 /// Test connectivity to the OpenTelemetry collector
 async fn test_connectivity(endpoint: &str, protocol: &str) -> anyhow::Result<()> {
     if protocol == "http" {
         let client = reqwest::Client::new();
-
-        let health_url = if endpoint.contains("4318") {
-            endpoint.replace("4318", "8889") + "/"
-        } else if let Ok(url) = reqwest::Url::parse(endpoint) {
-            let mut health_url = url;
-            let _ = health_url.set_port(Some(8889));
-            health_url.set_path("/");
-            health_url.to_string()
-        } else {
-            "http://otel-collector:8889/".to_string()
-        };
+        let health_url = build_health_check_url(endpoint)?;
 
         debug_log(
             &format!("Testing HTTP connectivity to {health_url}"),
@@ -195,7 +209,7 @@ mod tests {
             enabled: true,
             service_name: "test".to_string(),
             service_version: "0.1.0".to_string(),
-            endpoint: "http://invalid-host:4318".to_string(),
+            endpoint: "https://invalid-host.invalid:4318".to_string(),
             protocol: "http".to_string(),
             sampling_rate: 1.0,
             log_level: "info".to_string(),
@@ -227,5 +241,27 @@ mod tests {
 
         let result = init_telemetry(&config).await;
         assert!(result.is_ok());
+    }
+
+    #[test]
+    fn test_build_health_check_url_rewrites_port_and_preserves_scheme() {
+        let https_url = build_health_check_url("https://otel-collector.invalid:4318")
+            .expect("valid https endpoint should build health URL");
+        assert_eq!(https_url, "https://otel-collector.invalid:8889/");
+
+        let normalized_url =
+            build_health_check_url("https://otel-collector.invalid:4317/v1/traces?q=1#frag")
+                .expect("valid endpoint path/query should normalize to root health check");
+        assert_eq!(normalized_url, "https://otel-collector.invalid:8889/");
+
+        let localhost_url = build_health_check_url("http://localhost:4318")
+            .expect("valid loopback http endpoint should preserve http scheme");
+        assert_eq!(localhost_url, "http://localhost:8889/");
+    }
+
+    #[test]
+    fn test_build_health_check_url_rejects_invalid_and_unsupported_schemes() {
+        assert!(build_health_check_url("ftp://otel-collector.invalid:4318").is_err());
+        assert!(build_health_check_url("not-a-url").is_err());
     }
 }
