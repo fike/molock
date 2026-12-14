@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Molock Team
+// SPDX-License-Identifier: Apache-2.0
+
 use molock::config::types::{Config, Endpoint, Response, ServerConfig};
 use molock::rules::RuleEngine;
 use molock::server::{run_server, run_servers_with_recorder, serve_until_shutdown};

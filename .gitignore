@@ -115,7 +115,8 @@ Thumbs.db
 # Gemini CLI
 .gemini/
 
-# Beads / Dolt files (added by bd init)
+# Beads / Dolt files (legacy tracking retired)
+/.beads/
 .dolt/
 .beads-credential-key
 
