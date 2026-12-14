@@ -43,7 +43,7 @@ otel = ["opentelemetry", "opentelemetry_sdk", "opentelemetry-otlp", "opentelemet
 hot-reload = ["notify"]
 
 [dependencies]
-actix-web = "4.0"
+actix-web = { version = "4.23.1", default-features = false, features = ["macros", "compress-brotli", "compress-gzip", "compress-zstd", "http2", "unicode", "compat", "ws"] }
 actix-rt = "2.0"
 actix-service = "2.0"
 tokio = { version = "1.0", features = ["full"] }

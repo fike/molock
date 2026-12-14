@@ -11,8 +11,7 @@ version = 2
 yanked = "warn"
 ignore = [
     # Keep aligned with .cargo/audit.toml and .uirapia-baseline.json (#48 / #89)
-    { id = "RUSTSEC-2026-0258", reason = "h2 0.3.27 pulled transitively by actix-http 3.22 with no semver-compatible fix yet (GH#48)" },
-    { id = "RUSTSEC-2026-0594", reason = "cookie 0.16.2 private/signed cookies unused in molock; pulled transitively by actix-web 4.21 (GH#48)" },
+    { id = "RUSTSEC-2026-0258", reason = "h2 0.3.27 pulled transitively by actix-http 3.23 (actix-web 4.23.1) with no semver-compatible fix yet (GH#48)" },
     { id = "RUSTSEC-2026-0543", reason = "chrono 0.4.45 unmaintained notice; evaluation/migration to jiff or time tracked in GH#89" },
 ]
 
