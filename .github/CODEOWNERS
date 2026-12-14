@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
-# Code owners: their approval is required on pull requests to main
-# (branch protection: "Require review from Code Owners").
+# Code owners are automatically requested as reviewers on pull requests to main.
+# Required Code Owner approval in the `Protect main` repository ruleset
+# activates once >= 2 active Maintainers exist per GOVERNANCE.md.
 # https://docs.github.com/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners
 
 * @fike

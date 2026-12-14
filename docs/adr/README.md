@@ -56,3 +56,6 @@ Chosen option: [Option X], because [justification].
 
 *   [0000-use-adrs-for-technical-documentation.md](0000-use-adrs-for-technical-documentation.md)
 *   [0001-use-actix-web-for-high-performance-mocking.md](0001-use-actix-web-for-high-performance-mocking.md)
+*   [0002-radix-tree-routing-and-yaml-parser.md](0002-radix-tree-routing-and-yaml-parser.md)
+*   [0003-control-plane-isolation-and-admin-journal.md](0003-control-plane-isolation-and-admin-journal.md)
+*   [0004-templating-proxy-recording-and-openapi-mocking.md](0004-templating-proxy-recording-and-openapi-mocking.md)

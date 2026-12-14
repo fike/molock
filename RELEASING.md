@@ -1,0 +1,81 @@
+# Release Runbook (`RELEASING.md`)
+
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+
+This runbook defines the end-to-end release procedure for **Molock**, ensuring consistent versioning, supply-chain attestation (SLSA Level 3, Sigstore Cosign, SPDX/CycloneDX SBOMs), and reproducible artifact publication across GitHub Releases, `crates.io`, GHCR, Helm, and the User Guide.
+
+All releases follow [Semantic Versioning 2.0.0](https://semver.org/) and the compatibility policy in [`GOVERNANCE.md`](./GOVERNANCE.md#5-versioning-compatibility-deprecation--msrv-policy).
+
+## 1. Pre-Flight Quality & Supply-Chain Gates
+
+Before tagging a release on `main` (via a merged release-prep PR):
+
+1. **Verify Quality & Security Gates Locally:**
+   ```bash
+   cargo fmt -- --check
+   cargo clippy --all-targets --all-features -- -D warnings
+   cargo test --all-features -- --test-threads=1
+   cargo llvm-cov --all-features --summary-only --fail-under-lines 80 -- --test-threads=1
+   cargo deny check
+   cargo audit
+   uirapia scan .
+   actionlint
+   shellcheck install.sh
+   mdbook build docs/book
+   ```
+2. **Verify Main Branch CI:** Confirm all required status checks and OpenSSF Scorecard / CodeQL runs are green on `main`.
+
+## 2. Version Synchronization Checklist
+
+Update all version references in a release-preparation Pull Request (`chore/release-vX.Y.Z`) before tagging:
+
+- [ ] [`Cargo.toml`](./Cargo.toml) (`package.version`) and refresh [`Cargo.lock`](./Cargo.lock) (`cargo check --locked`)
+- [ ] [`CITATION.cff`](./CITATION.cff) (`version` and `date-released`)
+- [ ] [`deployment/molock/Chart.yaml`](./deployment/molock/Chart.yaml) (`appVersion` and chart `version` when Helm manifests changed)
+- [ ] [`CHANGELOG.md`](./CHANGELOG.md): promote items from `## [Unreleased]` into `## X.Y.Z - YYYY-MM-DD` inside `<!-- ANCHOR: entries -->`, add the compare link at the bottom, and reset `## [Unreleased]`
+- [ ] [`docs/book/src/releases.md`](./docs/book/src/releases.md): add `vX.Y.Z` to the Released Versions table and update SLSA verification example if needed
+- [ ] [`ROADMAP.md`](./ROADMAP.md) & [`SECURITY.md`](./SECURITY.md): mark shipped milestones and update Supported Versions if a new `minor` line was released
+
+## 3. Creating & Pushing the Signed Tag
+
+Once the release-preparation PR is merged to `main`:
+
+```bash
+git checkout main
+git pull --ff-only origin main
+git tag -s "vX.Y.Z" -m "Release vX.Y.Z"
+git push origin "vX.Y.Z"
+```
+
+> [!NOTE]
+> Tags matching `v*` are protected by the **Protect release tags** Repository Ruleset against deletion, updates, and force-pushes, and GitHub **Immutable Releases** locks published release assets once finalized.
+
+## 4. Automated Release Pipelines
+
+Pushing `vX.Y.Z` triggers the automated release workflows:
+
+| Workflow | Trigger | Published Outputs |
+| :--- | :--- | :--- |
+| [`.github/workflows/release.yml`](./.github/workflows/release.yml) | Tag `v*` | Release tarball (`molock-vX.Y.Z-x86_64-unknown-linux-gnu.tar.gz`), SPDX & CycloneDX SBOMs (`*.spdx.json`, `*.cdx.json`), `SHA256SUMS` + Cosign bundle (`SHA256SUMS.sigstore.json`), SLSA Level 3 provenance (`*.intoto.jsonl`), and `crates.io` publication (OIDC Trusted Publishing with `CARGO_REGISTRY_TOKEN` fallback) |
+| [`.github/workflows/docker-publish.yml`](./.github/workflows/docker-publish.yml) | Tag `v*.*.*` | Multi-arch OCI images (`linux/amd64`, `linux/arm64`) at `ghcr.io/fike/molock` with BuildKit `provenance: mode=max`, `sbom: true`, and keyless Cosign signatures |
+| [`.github/workflows/slsa-verify.yml`](./.github/workflows/slsa-verify.yml) | After `Release` succeeds | Verifies the release tarball against its SLSA Level 3 `.intoto.jsonl` provenance |
+| [`.github/workflows/docs.yml`](./.github/workflows/docs.yml) | Push to `main` touching `docs/book/**` or `CHANGELOG.md` | Publishes updated User Guide and Release Notes to GitHub Pages |
+
+## 5. Post-Release Verification
+
+1. Confirm the GitHub Release contains the tarball, `.spdx.json`, `.cdx.json`, `SHA256SUMS`, `SHA256SUMS.sigstore.json`, and `.intoto.jsonl`, and that `SLSA Verify` passed.
+2. Verify `cargo install molock --version X.Y.Z` or the [`install.sh`](./install.sh) SHA-256 installation path against the new release.
+3. Verify `ghcr.io/fike/molock:X.Y.Z` signature and attestations:
+   ```bash
+   cosign verify ghcr.io/fike/molock:X.Y.Z \
+     --certificate-identity-regexp="https://github.com/fike/molock/.*" \
+     --certificate-oidc-issuer="https://token.actions.githubusercontent.com"
+   ```
+4. Confirm [https://docs.rs/molock](https://docs.rs/molock) and [https://fike.github.io/molock/releases.html](https://fike.github.io/molock/releases.html) updated cleanly.
+
+## 6. Rollback & Emergency Yank Procedure
+
+Because published Git tags and GitHub Immutable Releases cannot be mutated in place:
+
+- **Broken Crate (`crates.io`):** Run `cargo yank --version X.Y.Z` to stop new Cargo resolutions of the defective release, then publish a forward patch release (`vX.Y.(Z+1)`).
+- **Broken Binary / Container / Security Regression:** Do not delete or rewrite `vX.Y.Z` tags. Ship a hotfix PR (or private Security Advisory patch per [`SECURITY.md`](./SECURITY.md)) and cut `vX.Y.(Z+1)`, documenting the regression and yank notice in [`CHANGELOG.md`](./CHANGELOG.md) and the `vX.Y.Z` release notes.

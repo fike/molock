@@ -7,3 +7,16 @@ appVersion: "0.3.0"
 home: https://fike.github.io/molock/
 sources:
   - https://github.com/fike/molock
+keywords:
+  - mock-server
+  - http
+  - testing
+  - opentelemetry
+  - chaos-engineering
+  - openapi
+maintainers:
+  - name: Fernando Ike
+    url: https://github.com/fike
+annotations:
+  licenses: Apache-2.0
+  artifacthub.io/license: Apache-2.0
