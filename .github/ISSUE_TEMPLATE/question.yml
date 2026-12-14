@@ -1,0 +1,44 @@
+# SPDX-License-Identifier: Apache-2.0
+
+name: Question / Usage Help
+description: Ask a usage, YAML configuration, CLI, Admin API, or OpenTelemetry integration question about Molock.
+title: "[Question]: "
+labels: ["question"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please check the **[Molock User Guide](https://fike.github.io/molock/)** and search existing issues before asking.
+        Keep questions in **English**. If this involves a security vulnerability, stop and follow `SECURITY.md`.
+  - type: input
+    id: environment
+    attributes:
+      label: Molock Version & Deployment Mode
+      description: Output of `molock --version` and how you run Molock (binary, Cargo, Docker, Helm).
+      placeholder: "molock 0.3.0 (Docker ghcr.io/fike/molock:0.3.0)"
+    validations:
+      required: true
+  - type: textarea
+    id: question
+    attributes:
+      label: Question
+      description: What are you trying to achieve, and what is unclear or blocked?
+    validations:
+      required: true
+  - type: textarea
+    id: snippet
+    attributes:
+      label: Relevant Configuration or Command (Optional)
+      description: Paste a minimal YAML config, CLI command, or `curl` snippet (redact any real secrets).
+      render: yaml
+    validations:
+      required: false
+  - type: checkboxes
+    id: preflight
+    attributes:
+      label: Preflight Checks
+      options:
+        - label: I checked the Molock User Guide (https://fike.github.io/molock/) and searched existing issues.
+          required: true
+        - label: I confirmed this is NOT an undisclosed security vulnerability in Molock (otherwise report via SECURITY.md).
+          required: true

@@ -17,6 +17,83 @@ env:
   RUST_BACKTRACE: 1
 
 jobs:
+  governance:
+    name: Governance (DCO & SPDX)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verify DCO sign-off & commit identity policy
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          if [ "${EVENT_NAME}" = "schedule" ]; then
+            echo "Skipping DCO commit-range check on scheduled run."
+            exit 0
+          fi
+
+          if [ "${EVENT_NAME}" = "pull_request" ]; then
+            commits=$(git rev-list --no-merges "${BASE_SHA}..${HEAD_SHA}")
+          else
+            commits=$(git rev-list --no-merges -n 1 HEAD)
+          fi
+
+          if [ -z "${commits}" ]; then
+            echo "No non-merge commits to verify."
+            exit 0
+          fi
+
+          failed=0
+          for sha in ${commits}; do
+            subject=$(git log -1 --format='%s' "${sha}")
+            author_email=$(git log -1 --format='%ae' "${sha}")
+            committer_email=$(git log -1 --format='%ce' "${sha}")
+            signoffs=$(git log -1 --format='%(trailers:key=Signed-off-by,valueonly)' "${sha}")
+
+            combined_identities=$(printf '%s\n%s\n%s\n' "${author_email}" "${committer_email}" "${signoffs}")
+            if grep -qiE '@(example\.com|molock\.dev)\b' <<< "${combined_identities}"; then
+              echo "::error::Commit ${sha} (${subject}) uses a forbidden placeholder email domain."
+              failed=1
+            fi
+
+            if ! grep -qE '^[^<>[:space:]].*<[^<>@[:space:]]+@[^<>@[:space:]]+\.[^<>[:space:]]+>[[:space:]]*$' <<< "${signoffs}"; then
+              echo "::error::Commit ${sha} (${subject}) is missing a valid 'Signed-off-by: Name <email>' DCO trailer (use 'git commit -s')."
+              failed=1
+            else
+              echo "DCO OK: ${sha} (${subject})"
+            fi
+          done
+
+          exit "${failed}"
+
+      - name: Verify SPDX Apache-2.0 headers
+        run: |
+          set -euo pipefail
+          missing=0
+          while IFS= read -r file; do
+            header=$(head -n 5 "${file}")
+            if ! grep -qF "SPDX-License-Identifier: Apache-2.0" <<< "${header}"; then
+              echo "::error file=${file}::Missing 'SPDX-License-Identifier: Apache-2.0' in first 5 lines."
+              missing=1
+            fi
+          done < <(
+            git ls-files -- \
+              'src/*.rs' 'src/**/*.rs' 'tests/*.rs' 'benches/*.rs' \
+              '.github/workflows/*.yml' '.sumex/*.ts' 'install.sh' \
+              'GOVERNANCE.md' 'SECURITY.md' 'CODE_OF_CONDUCT.md' \
+              'CONTRIBUTING.md' 'SUPPORT.md' 'RELEASING.md' | sort -u
+          )
+          exit "${missing}"
+
   test:
     name: Test (${{ matrix.rust }})
     runs-on: ubuntu-latest

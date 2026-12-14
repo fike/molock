@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Molock Team
+// SPDX-License-Identifier: Apache-2.0
+
 // Integration tests for the Molock observability system
 // These tests verify that the telemetry components work together correctly
 

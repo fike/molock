@@ -107,7 +107,7 @@ Skills live in `.agents/skills/` (symlinked at `.claude/skills`):
 
 - Observability stack: [docs/agents/observability.md](docs/agents/observability.md)
 - TDD protocol: [.agents/skills/core-engineering/references/tdd-guide.md](.agents/skills/core-engineering/references/tdd-guide.md)
-- Security practices: [.agents/skills/core-engineering/references/security.md](.agents/skills/core-engineering/references/security.md)
+- Security practices: [.agents/skills/core-engineering/references/security-practices.md](.agents/skills/core-engineering/references/security-practices.md)
 - Contributing guide: [.agents/skills/core-engineering/references/contributing.md](.agents/skills/core-engineering/references/contributing.md)
 - Rust idioms: [.agents/skills/code-quality/references/rust-idioms.md](.agents/skills/code-quality/references/rust-idioms.md)
 - Architecture decisions: [docs/adr/](docs/adr/)

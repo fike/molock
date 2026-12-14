@@ -1,6 +1,6 @@
 # Contributing
 
-Thank you for contributing to Molock. Full governance, security, and contribution policies live in [GOVERNANCE.md](https://github.com/fike/molock/blob/main/GOVERNANCE.md), [SECURITY.md](https://github.com/fike/molock/blob/main/SECURITY.md), [CODE_OF_CONDUCT.md](https://github.com/fike/molock/blob/main/CODE_OF_CONDUCT.md), and [CONTRIBUTING.md](https://github.com/fike/molock/blob/main/CONTRIBUTING.md) in the repository root.
+Thank you for contributing to Molock. Full governance, security, support, release, and contribution policies live in [GOVERNANCE.md](https://github.com/fike/molock/blob/main/GOVERNANCE.md), [SECURITY.md](https://github.com/fike/molock/blob/main/SECURITY.md), [CODE_OF_CONDUCT.md](https://github.com/fike/molock/blob/main/CODE_OF_CONDUCT.md), [SUPPORT.md](https://github.com/fike/molock/blob/main/SUPPORT.md), [RELEASING.md](https://github.com/fike/molock/blob/main/RELEASING.md), and [CONTRIBUTING.md](https://github.com/fike/molock/blob/main/CONTRIBUTING.md) in the repository root.
 
 ## Engineering Principles
 

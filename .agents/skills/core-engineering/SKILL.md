@@ -46,7 +46,7 @@ Execute these via the shell as needed:
 - [find_untested_functions.sh](./scripts/find_untested_functions.sh): Identifies functions lacking unit tests.
 
 ## Quality Standards
-- **Security**: Follow the checklists in [security.md](./references/security.md).
+- **Security**: Follow the checklists in [security-practices.md](./references/security-practices.md).
 - **Contributions**: Adhere to the PR guidelines in [contributing.md](./references/contributing.md).
 - **Line Length**: Max 100 characters.
 - **Indentation**: 4 spaces.

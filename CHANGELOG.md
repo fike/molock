@@ -5,6 +5,11 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+- Expanded project governance (`GOVERNANCE.md`), full Contributor Covenant v2.1 (`CODE_OF_CONDUCT.md`), community support policy (`SUPPORT.md`), release runbook (`RELEASING.md`), citation metadata (`CITATION.cff`), Architecture Decision Records (`docs/adr/0002`–`0004`), and CI/release supply-chain gates (DCO, SPDX, SBOMs, OIDC trusted publishing readiness).
+
 <!-- ANCHOR: entries -->
 ## 0.3.0 - 2026-12-08
 
@@ -68,3 +73,5 @@ Release: [GitHub Release v0.1.0][0.1.0]
 [0.2.0]: https://github.com/fike/molock/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/fike/molock/releases/tag/v0.1.0
 <!-- ANCHOR_END: entries -->
+
+[Unreleased]: https://github.com/fike/molock/compare/v0.3.0...HEAD

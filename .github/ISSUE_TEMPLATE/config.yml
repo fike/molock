@@ -8,3 +8,6 @@ contact_links:
   - name: Molock User Guide
     url: https://fike.github.io/molock/
     about: Read quickstarts, YAML configuration, admin API assertions, OpenTelemetry setup, and release notes before opening an issue.
+  - name: Support Policy
+    url: https://github.com/fike/molock/blob/main/SUPPORT.md
+    about: Read Molock's community support scope, troubleshooting resources, and channels before opening a question.

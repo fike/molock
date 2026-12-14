@@ -1,0 +1,23 @@
+# SPDX-License-Identifier: Apache-2.0
+cff-version: 1.2.0
+title: Molock
+message: "If you use Molock in your research, benchmarks, or CI/CD pipelines, please cite it using the metadata from this file."
+type: software
+authors:
+  - family-names: Ike
+    given-names: Fernando
+    alias: fike
+    website: "https://github.com/fike"
+repository-code: "https://github.com/fike/molock"
+url: "https://fike.github.io/molock/"
+license: Apache-2.0
+version: "0.3.0"
+date-released: "2026-12-08"
+keywords:
+  - mock-server
+  - http
+  - rust
+  - actix-web
+  - opentelemetry
+  - chaos-engineering
+  - openapi

@@ -1,25 +1,9 @@
-# Security Policy
-
-## Supported Versions
-
-| Version | Supported          |
-| ------- | ------------------ |
-| 0.1.x   | :white_check_mark: |
-
-## Reporting a Vulnerability
-
-If you discover a security vulnerability, please report it responsibly:
-
-1. **Do NOT** create a public GitHub issue for security vulnerabilities
-2. Email the maintainers directly with details
-3. Include steps to reproduce, potential impact, and suggested fixes
-4. Allow time for a response before disclosing publicly
-
-We aim to acknowledge reports within 48 hours and provide a timeline for fixes.
-
----
-
 # Security Best Practices for Code
+
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+
+> [!NOTE]
+> For vulnerability reporting and Molock's Coordinated Vulnerability Disclosure policy, see the root [`SECURITY.md`](../../../../SECURITY.md).
 
 This document outlines security best practices that all contributors must follow when writing code for this project.
 

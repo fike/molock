@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Molock Coordinated Vulnerability Disclosure (RFC 9116)
 Contact: https://github.com/fike/molock/security/advisories/new
+Contact: mailto:fike@maburix.com
 Expires: 2027-12-01T00:00:00.000Z
 Preferred-Languages: en, pt
 Canonical: https://fike.github.io/molock/.well-known/security.txt

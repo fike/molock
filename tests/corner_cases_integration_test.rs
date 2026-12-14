@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Molock Team
+// SPDX-License-Identifier: Apache-2.0
+
 use actix_web::{test, web, App};
 use molock::config::types::{Config, Endpoint, Response};
 use molock::rules::RuleEngine;

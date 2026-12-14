@@ -44,11 +44,29 @@ jobs:
         run: |
           tar -czf "molock-${RELEASE_TAG}-x86_64-unknown-linux-gnu.tar.gz" molock
 
+      - name: Generate SPDX JSON SBOM
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          path: "."
+          format: spdx-json
+          output-file: release/molock-${{ github.ref_name }}.spdx.json
+          upload-artifact: false
+          upload-release-assets: false
+
+      - name: Generate CycloneDX JSON SBOM
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          path: "."
+          format: cyclonedx-json
+          output-file: release/molock-${{ github.ref_name }}.cdx.json
+          upload-artifact: false
+          upload-release-assets: false
+
       - name: Generate hashes and SHA256SUMS
         id: hash
         working-directory: release
         run: |
-          sha256sum -- *.tar.gz > SHA256SUMS
+          sha256sum -- *.tar.gz *.spdx.json *.cdx.json > SHA256SUMS
           echo "hashes=$(sha256sum -- *.tar.gz | base64 -w0)" >> "$GITHUB_OUTPUT"
 
       - name: Upload artifacts
@@ -57,6 +75,8 @@ jobs:
           name: ${{ env.ARTIFACT_NAME }}
           path: |
             release/*.tar.gz
+            release/*.spdx.json
+            release/*.cdx.json
             release/SHA256SUMS
           if-no-files-found: error
 
@@ -134,13 +154,14 @@ jobs:
             --title "${RELEASE_TAG}" \
             --generate-notes || echo "Release already exists, proceeding to upload assets."
 
-          gh release upload "${RELEASE_TAG}" ./*.tar.gz SHA256SUMS SHA256SUMS.sigstore.json --clobber
+          gh release upload "${RELEASE_TAG}" ./*.tar.gz ./*.spdx.json ./*.cdx.json SHA256SUMS SHA256SUMS.sigstore.json --clobber
 
   publish-crate:
     needs: create-release
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -148,10 +169,14 @@ jobs:
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           toolchain: stable
+      - name: Authenticate with crates.io Trusted Publishing (OIDC)
+        id: crates_oidc
+        continue-on-error: true
+        uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
       - name: Publish to crates.io
         run: cargo publish
         env:
-          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+          CARGO_REGISTRY_TOKEN: ${{ steps.crates_oidc.outputs.token || secrets.CARGO_REGISTRY_TOKEN }}
 
   provenance:
     needs: [build, create-release]
