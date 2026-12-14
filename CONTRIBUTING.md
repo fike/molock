@@ -152,7 +152,11 @@ When ending a work session, you MUST:
 > **No Direct Commits to `main`**: Direct commits or pushes to the `main` branch are strictly prohibited and will be blocked by branch protection rules. All changes must go through a feature branch and a Pull Request.
 
 - **Feature Branches**: Use descriptive names like `feature/your-feature-name` or `fix/issue-description`.
-- **Conventional Commits & DCO**: We follow the [Conventional Commits](https://www.conventionalcommits.org/) specification for our commit messages (e.g., `feat: add regex matching`, `fix: resolve memory leak in tracer`) with Developer Certificate of Origin sign-off (`git commit -s`).
+- **Conventional Commits & DCO**: We follow the [Conventional Commits](https://www.conventionalcommits.org/) specification for our commit messages (e.g., `feat: add regex matching`, `fix: resolve memory leak in tracer`) with [Developer Certificate of Origin (DCO) v1.1](https://developercertificate.org/) sign-off (`git commit -s`).
+- **Commit Identity, Signing & Agent Authorship Policy**: Molock separates commit attribution across three explicit roles so DCO accountability and cryptographic provenance stay intact:
+  1. **Humans & AI Code Agents Acting in a Contributor Workspace:** AI agents have no legal standing under the DCO v1.1, so `Author`, `Committer`, and `Signed-off-by` **must** belong to the responsible human contributor's verified GitHub email (optionally adding an informational `Assisted-by:` trailer). Enable local SSH or GPG commit signing (`commit.gpgsign = true`) so commits appear `Verified`.
+  2. **Automated CI/CD Bots (GitHub Apps):** Automation accounts use the official GitHub App bot address (`<bot-user-id>+<app-slug>[bot]@users.noreply.github.com`) and should prefer GitHub's GraphQL/REST commit APIs where feasible so commits receive native GitHub `Verified` signatures without storing signing private keys inside CI clusters.
+  3. **No Fictional or Placeholder Addresses:** Unverified or fictional email domains (for example, `ci@molock.dev` or `example.com`) are not permitted in commit headers or DCO trailers.
 
 ## Pull Request Process
 
