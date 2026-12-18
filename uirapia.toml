@@ -4,4 +4,5 @@
 [scan]
 fail_on = "medium"
 max_file_bytes = 4194304
+git_history = "auto"
 exclude = ["target", "docs/book/book"]

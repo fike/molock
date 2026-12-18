@@ -25,6 +25,7 @@ exclude = [
     "/deployment/*",
     "/docs/agents/*",
     "/docs/book/book/*",
+    "/scripts/*",
     "/tests/*",
     "/tarpaulin-report.html",
     "/Makefile",

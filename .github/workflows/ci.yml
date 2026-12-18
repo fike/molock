@@ -76,23 +76,7 @@ jobs:
           exit "${failed}"
 
       - name: Verify SPDX Apache-2.0 headers
-        run: |
-          set -euo pipefail
-          missing=0
-          while IFS= read -r file; do
-            header=$(head -n 5 "${file}")
-            if ! grep -qF "SPDX-License-Identifier: Apache-2.0" <<< "${header}"; then
-              echo "::error file=${file}::Missing 'SPDX-License-Identifier: Apache-2.0' in first 5 lines."
-              missing=1
-            fi
-          done < <(
-            git ls-files -- \
-              'src/*.rs' 'src/**/*.rs' 'tests/*.rs' 'benches/*.rs' \
-              '.github/workflows/*.yml' '.sumex/*.ts' 'install.sh' \
-              'GOVERNANCE.md' 'SECURITY.md' 'CODE_OF_CONDUCT.md' \
-              'CONTRIBUTING.md' 'SUPPORT.md' 'RELEASING.md' | sort -u
-          )
-          exit "${missing}"
+        run: ./scripts/check-spdx.sh
 
   test:
     name: Test (${{ matrix.rust }})
@@ -283,11 +267,11 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Install Uirapia v0.2.1 (SHA-256 verified)
+      - name: Install Uirapia v0.3.0 (SHA-256 verified)
         env:
-          UIRAPIA_VERSION: v0.2.1
+          UIRAPIA_VERSION: v0.3.0
           UIRAPIA_TARGET: x86_64-unknown-linux-gnu
-          UIRAPIA_SHA256: a79d60a8852144136ee0dc3551b453f1b92c34ee27c109b26cf31e9e0662f882
+          UIRAPIA_SHA256: e60a0bbd7da4a48c29eedc23ff01322ca7c924ca0690ff7ef6714e5f2f7a2c86
         run: |
           archive="uirapia-${UIRAPIA_VERSION}-${UIRAPIA_TARGET}.tar.gz"
           curl -fsSL "https://github.com/fike/uirapia/releases/download/${UIRAPIA_VERSION}/${archive}" \
@@ -298,17 +282,20 @@ jobs:
           install -m 0755 "${RUNNER_TEMP}/uirapia-${UIRAPIA_VERSION}-${UIRAPIA_TARGET}/uirapia" "${RUNNER_TEMP}/bin/uirapia"
           echo "${RUNNER_TEMP}/bin" >> "${GITHUB_PATH}"
 
-      - name: Sync live OSV.dev advisories for Cargo.lock
+      - name: Sync live OSV.dev, EPSS & CISA KEV advisories for Cargo.lock
         run: uirapia advisories sync .
 
-      - name: Run Uirapia multi-engine scan (SAST, Secrets, Reachable SCA, IaC/MCP)
+      - name: Run Uirapia multi-engine scan (SAST, Secrets, Reachable SCA, IaC/MCP/Sumex)
         id: scan
         run: |
           set +e
-          uirapia scan . --format sarif > uirapia.sarif
+          uirapia scan . --require-fresh-advisories --format sarif > uirapia.sarif
           SCAN_EXIT=$?
           if [ "$SCAN_EXIT" -ne 0 ]; then
-            uirapia scan . --format text
+            uirapia scan . --require-fresh-advisories --format text
+          fi
+          if [ ! -s uirapia.sarif ]; then
+            rm -f uirapia.sarif
           fi
           echo "exit_code=${SCAN_EXIT}" >> "${GITHUB_OUTPUT}"
           exit 0

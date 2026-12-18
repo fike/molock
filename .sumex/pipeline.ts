@@ -80,8 +80,13 @@ export default definePipeline({
     step("sast-uirapia", {
       command: ["uirapia", "scan", "."],
       inputs: [
+        "Cargo.toml",
+        "Cargo.lock",
+        "deny.toml",
         "src/**/*.rs",
         "tests/**/*.rs",
+        "benches/**/*.rs",
+        "scripts/**/*",
         "deployment/**/*",
         "docs/**/*",
         "install.sh",
@@ -109,19 +114,14 @@ export default definePipeline({
       resources: { vcpus: 1, memory_mb: 512, timeout_ms: 30000 },
     }),
     step("spdx-check", {
-      command: [
-        "bash",
-        "-euo",
-        "pipefail",
-        "-c",
-        "for f in $(git ls-files -- 'src/*.rs' 'src/**/*.rs' 'tests/*.rs' 'benches/*.rs' '.github/workflows/*.yml' '.sumex/*.ts' 'install.sh' 'GOVERNANCE.md' 'SECURITY.md' 'CODE_OF_CONDUCT.md' 'CONTRIBUTING.md' 'SUPPORT.md' 'RELEASING.md' | sort -u); do header=$(head -n 5 \"$f\"); grep -qF 'SPDX-License-Identifier: Apache-2.0' <<< \"$header\" || { echo \"Missing SPDX header: $f\" >&2; exit 1; }; done",
-      ],
+      command: ["./scripts/check-spdx.sh"],
       inputs: [
         "src/**/*.rs",
         "tests/**/*.rs",
         "benches/**/*.rs",
         ".github/workflows/*.yml",
         ".sumex/*.ts",
+        "scripts/*.sh",
         "install.sh",
         "GOVERNANCE.md",
         "SECURITY.md",
