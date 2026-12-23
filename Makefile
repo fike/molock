@@ -160,4 +160,4 @@ benchmark-compare:
 
 security:
 	uirapia advisories sync .
-	uirapia scan .
+	uirapia scan . --require-fresh-advisories
