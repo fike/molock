@@ -86,7 +86,7 @@ utoipa-actix-web = "0.2.0"
 utoipa-swagger-ui = { version = "10.0.2", features = ["actix-web", "reqwest"] }
 
 # JSON Schema validation
-jsonschema = "0.65.0"
+jsonschema = "0.67.0"
 
 # Template rendering
 minijinja = { version = "3.1", features = ["serde", "json"] }
