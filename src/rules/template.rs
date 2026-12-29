@@ -40,6 +40,7 @@ pub fn validate_template(source: &str) -> anyhow::Result<()> {
 #[derive(Clone, Debug)]
 pub struct TemplateEngine {
     env: Environment<'static>,
+    name_to_unique_idx: HashMap<String, usize>,
 }
 
 impl Default for TemplateEngine {
@@ -54,6 +55,7 @@ impl TemplateEngine {
     pub fn empty() -> Self {
         Self {
             env: build_base_environment(),
+            name_to_unique_idx: HashMap::new(),
         }
     }
 
@@ -64,12 +66,20 @@ impl TemplateEngine {
     /// Returns an error if any dynamic template contains invalid syntax.
     pub fn try_new(endpoints: &[Endpoint]) -> anyhow::Result<Self> {
         let mut env = build_base_environment();
-
+        let mut name_counts: HashMap<&str, usize> = HashMap::with_capacity(endpoints.len());
         for endpoint in endpoints {
+            *name_counts.entry(endpoint.name.as_str()).or_insert(0) += 1;
+        }
+        let mut name_to_unique_idx = HashMap::with_capacity(endpoints.len());
+
+        for (endpoint_idx, endpoint) in endpoints.iter().enumerate() {
+            if name_counts.get(endpoint.name.as_str()).copied() == Some(1) {
+                name_to_unique_idx.insert(endpoint.name.clone(), endpoint_idx);
+            }
             for (resp_idx, response) in endpoint.responses.iter().enumerate() {
                 if let Some(ref body) = response.body {
                     if is_dynamic_template(body) {
-                        let key = body_template_key(&endpoint.name, resp_idx);
+                        let key = body_template_key(endpoint_idx, resp_idx);
                         env.add_template_owned(key, body.clone()).with_context(|| {
                             format!(
                                 "Invalid body template on endpoint '{}' response #{resp_idx}",
@@ -86,7 +96,7 @@ impl TemplateEngine {
                             )
                         })?;
                         if is_dynamic_template(&text) {
-                            let key = body_template_key(&endpoint.name, resp_idx);
+                            let key = body_template_key(endpoint_idx, resp_idx);
                             env.add_template_owned(key, text).with_context(|| {
                                 format!(
                                     "Invalid body_file template on endpoint '{}' response #{resp_idx}",
@@ -99,7 +109,7 @@ impl TemplateEngine {
 
                 for (hdr_name, hdr_val) in &response.headers {
                     if is_dynamic_template(hdr_val) {
-                        let key = header_template_key(&endpoint.name, resp_idx, hdr_name);
+                        let key = header_template_key(endpoint_idx, resp_idx, hdr_name);
                         env.add_template_owned(key, hdr_val.clone())
                             .with_context(|| {
                                 format!(
@@ -118,7 +128,7 @@ impl TemplateEngine {
                             ("id", ev.id.as_deref()),
                         ] {
                             if let Some(raw) = src.filter(|s| is_dynamic_template(s)) {
-                                let key = sse_template_key(&endpoint.name, resp_idx, ev_idx, field);
+                                let key = sse_template_key(endpoint_idx, resp_idx, ev_idx, field);
                                 env.add_template_owned(key, raw.to_string()).with_context(|| {
                                     format!(
                                         "Invalid SSE event #{ev_idx} {field} template on endpoint '{}' response #{resp_idx}",
@@ -132,7 +142,7 @@ impl TemplateEngine {
 
                 for (cb_idx, cb) in response.callbacks.iter().enumerate() {
                     if is_dynamic_template(&cb.url) {
-                        let key = callback_template_key(&endpoint.name, resp_idx, cb_idx, "url");
+                        let key = callback_template_key(endpoint_idx, resp_idx, cb_idx, "url");
                         env.add_template_owned(key, cb.url.clone()).with_context(|| {
                             format!(
                                 "Invalid callback #{cb_idx} url template on endpoint '{}' response #{resp_idx}",
@@ -142,8 +152,7 @@ impl TemplateEngine {
                     }
                     if let Some(ref cb_body) = cb.body {
                         if is_dynamic_template(cb_body) {
-                            let key =
-                                callback_template_key(&endpoint.name, resp_idx, cb_idx, "body");
+                            let key = callback_template_key(endpoint_idx, resp_idx, cb_idx, "body");
                             env.add_template_owned(key, cb_body.clone()).with_context(|| {
                                 format!(
                                     "Invalid callback #{cb_idx} body template on endpoint '{}' response #{resp_idx}",
@@ -161,7 +170,7 @@ impl TemplateEngine {
                             })?;
                             if is_dynamic_template(&text) {
                                 let key = callback_template_key(
-                                    &endpoint.name,
+                                    endpoint_idx,
                                     resp_idx,
                                     cb_idx,
                                     "body_file",
@@ -178,8 +187,7 @@ impl TemplateEngine {
                     for (hdr_name, hdr_val) in &cb.headers {
                         if is_dynamic_template(hdr_val) {
                             let field = format!("hdr:{hdr_name}");
-                            let key =
-                                callback_template_key(&endpoint.name, resp_idx, cb_idx, &field);
+                            let key = callback_template_key(endpoint_idx, resp_idx, cb_idx, &field);
                             env.add_template_owned(key, hdr_val.clone()).with_context(|| {
                                 format!(
                                     "Invalid callback #{cb_idx} header '{hdr_name}' template on endpoint '{}' response #{resp_idx}",
@@ -192,7 +200,29 @@ impl TemplateEngine {
             }
         }
 
-        Ok(Self { env })
+        Ok(Self {
+            env,
+            name_to_unique_idx,
+        })
+    }
+
+    /// Renders a response `body` for a specific endpoint index, bypassing MiniJinja for static text.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if template evaluation fails.
+    pub(crate) fn render_body_at(
+        &self,
+        endpoint_idx: usize,
+        response_idx: usize,
+        source: &str,
+        ctx: &Value,
+    ) -> anyhow::Result<String> {
+        if !is_dynamic_template(source) {
+            return Ok(source.to_string());
+        }
+        let key = body_template_key(endpoint_idx, response_idx);
+        self.render_key_or_fallback(&key, source, ctx)
     }
 
     /// Renders a response `body`, bypassing MiniJinja completely for static strings.
@@ -210,7 +240,29 @@ impl TemplateEngine {
         if !is_dynamic_template(source) {
             return Ok(source.to_string());
         }
-        let key = body_template_key(endpoint_name, response_idx);
+        if let Some(&endpoint_idx) = self.name_to_unique_idx.get(endpoint_name) {
+            return self.render_body_at(endpoint_idx, response_idx, source, ctx);
+        }
+        self.render_str(source, ctx)
+    }
+
+    /// Renders a response header value for a specific endpoint index, bypassing MiniJinja for static text.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if template evaluation fails.
+    pub(crate) fn render_header_at(
+        &self,
+        endpoint_idx: usize,
+        response_idx: usize,
+        header_name: &str,
+        source: &str,
+        ctx: &Value,
+    ) -> anyhow::Result<String> {
+        if !is_dynamic_template(source) {
+            return Ok(source.to_string());
+        }
+        let key = header_template_key(endpoint_idx, response_idx, header_name);
         self.render_key_or_fallback(&key, source, ctx)
     }
 
@@ -230,7 +282,30 @@ impl TemplateEngine {
         if !is_dynamic_template(source) {
             return Ok(source.to_string());
         }
-        let key = header_template_key(endpoint_name, response_idx, header_name);
+        if let Some(&endpoint_idx) = self.name_to_unique_idx.get(endpoint_name) {
+            return self.render_header_at(endpoint_idx, response_idx, header_name, source, ctx);
+        }
+        self.render_str(source, ctx)
+    }
+
+    /// Renders an SSE event field for a specific endpoint index, bypassing MiniJinja for static text.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if template evaluation fails.
+    pub(crate) fn render_sse_field_at(
+        &self,
+        endpoint_idx: usize,
+        response_idx: usize,
+        event_idx: usize,
+        field: &str,
+        source: &str,
+        ctx: &Value,
+    ) -> anyhow::Result<String> {
+        if !is_dynamic_template(source) {
+            return Ok(source.to_string());
+        }
+        let key = sse_template_key(endpoint_idx, response_idx, event_idx, field);
         self.render_key_or_fallback(&key, source, ctx)
     }
 
@@ -251,7 +326,37 @@ impl TemplateEngine {
         if !is_dynamic_template(source) {
             return Ok(source.to_string());
         }
-        let key = sse_template_key(endpoint_name, response_idx, event_idx, field);
+        if let Some(&endpoint_idx) = self.name_to_unique_idx.get(endpoint_name) {
+            return self.render_sse_field_at(
+                endpoint_idx,
+                response_idx,
+                event_idx,
+                field,
+                source,
+                ctx,
+            );
+        }
+        self.render_str(source, ctx)
+    }
+
+    /// Renders a callback field for a specific endpoint index, bypassing MiniJinja for static text.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if template evaluation fails.
+    pub(crate) fn render_callback_field_at(
+        &self,
+        endpoint_idx: usize,
+        response_idx: usize,
+        callback_idx: usize,
+        field: &str,
+        source: &str,
+        ctx: &Value,
+    ) -> anyhow::Result<String> {
+        if !is_dynamic_template(source) {
+            return Ok(source.to_string());
+        }
+        let key = callback_template_key(endpoint_idx, response_idx, callback_idx, field);
         self.render_key_or_fallback(&key, source, ctx)
     }
 
@@ -272,8 +377,17 @@ impl TemplateEngine {
         if !is_dynamic_template(source) {
             return Ok(source.to_string());
         }
-        let key = callback_template_key(endpoint_name, response_idx, callback_idx, field);
-        self.render_key_or_fallback(&key, source, ctx)
+        if let Some(&endpoint_idx) = self.name_to_unique_idx.get(endpoint_name) {
+            return self.render_callback_field_at(
+                endpoint_idx,
+                response_idx,
+                callback_idx,
+                field,
+                source,
+                ctx,
+            );
+        }
+        self.render_str(source, ctx)
     }
 
     /// Renders an ad-hoc template string directly against `ctx`.
@@ -307,25 +421,25 @@ impl TemplateEngine {
     }
 }
 
-fn body_template_key(endpoint_name: &str, resp_idx: usize) -> String {
-    format!("b\0{endpoint_name}\0{resp_idx}")
+fn body_template_key(endpoint_idx: usize, resp_idx: usize) -> String {
+    format!("b\0{endpoint_idx}\0{resp_idx}")
 }
 
-fn header_template_key(endpoint_name: &str, resp_idx: usize, hdr_name: &str) -> String {
-    format!("h\0{endpoint_name}\0{resp_idx}\0{hdr_name}")
+fn header_template_key(endpoint_idx: usize, resp_idx: usize, hdr_name: &str) -> String {
+    format!("h\0{endpoint_idx}\0{resp_idx}\0{hdr_name}")
 }
 
-fn sse_template_key(endpoint_name: &str, resp_idx: usize, event_idx: usize, field: &str) -> String {
-    format!("s\0{endpoint_name}\0{resp_idx}\0{event_idx}\0{field}")
+fn sse_template_key(endpoint_idx: usize, resp_idx: usize, event_idx: usize, field: &str) -> String {
+    format!("s\0{endpoint_idx}\0{resp_idx}\0{event_idx}\0{field}")
 }
 
 fn callback_template_key(
-    endpoint_name: &str,
+    endpoint_idx: usize,
     resp_idx: usize,
     callback_idx: usize,
     field: &str,
 ) -> String {
-    format!("c\0{endpoint_name}\0{resp_idx}\0{callback_idx}\0{field}")
+    format!("c\0{endpoint_idx}\0{resp_idx}\0{callback_idx}\0{field}")
 }
 
 fn build_base_environment() -> Environment<'static> {

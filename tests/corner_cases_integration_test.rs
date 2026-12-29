@@ -2534,3 +2534,65 @@ async fn test_integration_max_request_size_enforced_via_payload_config() {
     .await;
     assert_eq!(small_over.status(), 413);
 }
+
+#[actix_web::test]
+async fn test_issue_121_error_injection_and_query_regex_url_decoding_end_to_end() {
+    use molock::config::types::Delay;
+    use molock::config::ConfigLoader;
+
+    let cfg = ConfigLoader::from_file("config/examples/error-injection.yaml").unwrap();
+    let timeout_ep = cfg
+        .endpoints
+        .iter()
+        .find(|ep| ep.name == "Slow Timeout")
+        .unwrap();
+    assert_eq!(
+        timeout_ep.responses[0].delay,
+        Some(Delay::Range("1s-3s".to_string()))
+    );
+
+    let mut search_cfg = Config::default();
+    search_cfg.endpoints.push(Endpoint {
+        name: "SearchDecoded".to_string(),
+        method: "GET".to_string(),
+        path: "/search".to_string(),
+        query_regex: Some(HashMap::from([(
+            "name".to_string(),
+            "^hello world$".to_string(),
+        )])),
+        responses: vec![Response {
+            status: 200,
+            body: Some("found".to_string()),
+            default: true,
+            ..Response::default()
+        }],
+        ..Endpoint::default()
+    });
+
+    let rule_engine = Arc::new(RuleEngine::new(&search_cfg.endpoints));
+    let app_state = web::Data::new(AppState::new(search_cfg.clone(), rule_engine));
+    let prefix = search_cfg.server.admin_prefix.clone();
+
+    let app = test::init_service(App::new().configure(move |cfg| {
+        molock::server::app::configure_mock_app(cfg, app_state.clone(), &prefix, 1024 * 1024);
+    }))
+    .await;
+
+    let ok_resp = test::call_service(
+        &app,
+        test::TestRequest::get()
+            .uri("/search?name=hello%20world")
+            .to_request(),
+    )
+    .await;
+    assert_eq!(ok_resp.status(), 200);
+
+    let miss_resp = test::call_service(
+        &app,
+        test::TestRequest::get()
+            .uri("/search?name=other")
+            .to_request(),
+    )
+    .await;
+    assert_eq!(miss_resp.status(), 404);
+}

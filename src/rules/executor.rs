@@ -17,10 +17,10 @@ use tracing::info;
 #[derive(Clone)]
 pub struct ResponseExecutor {
     state_manager: Arc<StateManager>,
-    compiled_conditions: Arc<HashMap<(String, usize), CompiledCondition>>,
+    compiled_conditions: Arc<HashMap<(usize, usize), CompiledCondition>>,
     template_engine: Arc<TemplateEngine>,
-    preloaded_files: Arc<HashMap<(String, usize), Bytes>>,
-    preloaded_callback_files: Arc<HashMap<(String, usize, usize), Bytes>>,
+    preloaded_files: Arc<HashMap<(usize, usize), Bytes>>,
+    preloaded_callback_files: Arc<HashMap<(usize, usize, usize), Bytes>>,
 }
 
 impl ResponseExecutor {
@@ -49,7 +49,7 @@ impl ResponseExecutor {
         let mut compiled_conditions = HashMap::new();
         let mut preloaded_files = HashMap::new();
         let mut preloaded_callback_files = HashMap::new();
-        for endpoint in endpoints {
+        for (endpoint_idx, endpoint) in endpoints.iter().enumerate() {
             for (idx, response) in endpoint.responses.iter().enumerate() {
                 if let Some(ref cond) = response.condition {
                     let compiled = CompiledCondition::compile(cond).with_context(|| {
@@ -58,7 +58,7 @@ impl ResponseExecutor {
                             cond, endpoint.name
                         )
                     })?;
-                    compiled_conditions.insert((endpoint.name.clone(), idx), compiled);
+                    compiled_conditions.insert((endpoint_idx, idx), compiled);
                 }
                 if let Some(ref body_file) = response.body_file {
                     let bytes = std::fs::read(body_file).with_context(|| {
@@ -67,7 +67,7 @@ impl ResponseExecutor {
                             body_file, endpoint.name
                         )
                     })?;
-                    preloaded_files.insert((endpoint.name.clone(), idx), Bytes::from(bytes));
+                    preloaded_files.insert((endpoint_idx, idx), Bytes::from(bytes));
                 }
                 for (cb_idx, cb) in response.callbacks.iter().enumerate() {
                     if let Some(ref cb_file) = cb.body_file {
@@ -78,7 +78,7 @@ impl ResponseExecutor {
                             )
                         })?;
                         preloaded_callback_files
-                            .insert((endpoint.name.clone(), idx, cb_idx), Bytes::from(bytes));
+                            .insert((endpoint_idx, idx, cb_idx), Bytes::from(bytes));
                     }
                 }
             }
@@ -130,6 +130,33 @@ impl ResponseExecutor {
         context: &ExecutionContext,
         pre_parsed_body: Option<&serde_json::Value>,
     ) -> anyhow::Result<RuleResponse> {
+        self.execute_with_parsed_body_inner(None, endpoint, context, pre_parsed_body)
+            .await
+    }
+
+    /// Executes the response for a matched endpoint identified by its original index `endpoint_idx`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if no response can be selected or if delay parsing fails.
+    pub(crate) async fn execute_with_parsed_body_at(
+        &self,
+        endpoint_idx: usize,
+        endpoint: &Endpoint,
+        context: &ExecutionContext,
+        pre_parsed_body: Option<&serde_json::Value>,
+    ) -> anyhow::Result<RuleResponse> {
+        self.execute_with_parsed_body_inner(Some(endpoint_idx), endpoint, context, pre_parsed_body)
+            .await
+    }
+
+    async fn execute_with_parsed_body_inner(
+        &self,
+        endpoint_idx: Option<usize>,
+        endpoint: &Endpoint,
+        context: &ExecutionContext,
+        pre_parsed_body: Option<&serde_json::Value>,
+    ) -> anyhow::Result<RuleResponse> {
         info!(
             endpoint = %endpoint.name,
             method = %context.method,
@@ -165,8 +192,8 @@ impl ResponseExecutor {
         let owned_parsed_body = if pre_parsed_body.is_none() && context.body.is_some() {
             let needs_body = endpoint.responses.iter().enumerate().any(|(idx, r)| {
                 r.condition.as_ref().is_some_and(|cond_str| {
-                    self.compiled_conditions
-                        .get(&(endpoint.name.clone(), idx))
+                    endpoint_idx
+                        .and_then(|ep_idx| self.compiled_conditions.get(&(ep_idx, idx)))
                         .map_or_else(|| cond_str.contains("body"), CompiledCondition::uses_body)
                 })
             });
@@ -191,7 +218,7 @@ impl ResponseExecutor {
             .filter(|(_, r)| r.condition.is_some())
             .filter(|(idx, r)| {
                 self.evaluate_endpoint_condition(
-                    &endpoint.name,
+                    endpoint_idx,
                     *idx,
                     r,
                     context,
@@ -213,7 +240,31 @@ impl ResponseExecutor {
                 .collect();
 
             if !unconditional.is_empty() {
-                Self::select_weighted_or_first_indexed(&unconditional)?
+                let all_probabilistic = unconditional.iter().all(|(_, r)| r.probability.is_some());
+                let explicit_sum: f64 = unconditional
+                    .iter()
+                    .filter_map(|(_, r)| r.probability)
+                    .sum();
+                let default_fallback = endpoint
+                    .responses
+                    .iter()
+                    .enumerate()
+                    .find(|(_, r)| r.default && r.condition.is_none());
+
+                if all_probabilistic && explicit_sum < 1.0 {
+                    if let Some(fallback) = default_fallback {
+                        let roll: f64 = rand::rng().random_range(0.0..1.0);
+                        if roll < explicit_sum {
+                            Self::select_weighted_or_first_indexed(&unconditional)?
+                        } else {
+                            fallback
+                        }
+                    } else {
+                        Self::select_weighted_or_first_indexed(&unconditional)?
+                    }
+                } else {
+                    Self::select_weighted_or_first_indexed(&unconditional)?
+                }
             } else {
                 // Tier 3: explicit default fallback response
                 endpoint
@@ -303,9 +354,8 @@ impl ResponseExecutor {
         };
 
         let (body, raw_body) = if let Some(ref body_file) = selected_response.body_file {
-            let file_bytes = match self
-                .preloaded_files
-                .get(&(endpoint.name.clone(), selected_idx))
+            let file_bytes = match endpoint_idx
+                .and_then(|ep_idx| self.preloaded_files.get(&(ep_idx, selected_idx)))
             {
                 Some(b) => b.clone(),
                 None => Bytes::from(
@@ -322,24 +372,30 @@ impl ResponseExecutor {
                 let ctx_val = tmpl_ctx
                     .as_ref()
                     .context("Template context missing for templated body_file")?;
-                let rendered = self.template_engine.render_body(
-                    &endpoint.name,
-                    selected_idx,
-                    text,
-                    ctx_val,
-                )?;
+                let rendered = if let Some(ep_idx) = endpoint_idx {
+                    self.template_engine
+                        .render_body_at(ep_idx, selected_idx, text, ctx_val)?
+                } else {
+                    self.template_engine
+                        .render_body(&endpoint.name, selected_idx, text, ctx_val)?
+                };
                 (Some(rendered), None)
             } else {
                 (None, Some(file_bytes))
             }
         } else if let Some(ref raw_tpl) = selected_response.body {
             if let Some(ref ctx_val) = tmpl_ctx {
-                let rendered = self.template_engine.render_body(
-                    &endpoint.name,
-                    selected_idx,
-                    raw_tpl,
-                    ctx_val,
-                )?;
+                let rendered = if let Some(ep_idx) = endpoint_idx {
+                    self.template_engine
+                        .render_body_at(ep_idx, selected_idx, raw_tpl, ctx_val)?
+                } else {
+                    self.template_engine.render_body(
+                        &endpoint.name,
+                        selected_idx,
+                        raw_tpl,
+                        ctx_val,
+                    )?
+                };
                 (Some(rendered), None)
             } else {
                 (Some(raw_tpl.clone()), None)
@@ -351,13 +407,18 @@ impl ResponseExecutor {
         let mut headers = if let Some(ref ctx_val) = tmpl_ctx {
             let mut rendered_headers = HashMap::with_capacity(selected_response.headers.len() + 2);
             for (k, v) in &selected_response.headers {
-                let rendered = self.template_engine.render_header(
-                    &endpoint.name,
-                    selected_idx,
-                    k,
-                    v,
-                    ctx_val,
-                )?;
+                let rendered = if let Some(ep_idx) = endpoint_idx {
+                    self.template_engine
+                        .render_header_at(ep_idx, selected_idx, k, v, ctx_val)?
+                } else {
+                    self.template_engine.render_header(
+                        &endpoint.name,
+                        selected_idx,
+                        k,
+                        v,
+                        ctx_val,
+                    )?
+                };
                 rendered_headers.insert(k.clone(), rendered);
             }
             rendered_headers
@@ -378,6 +439,7 @@ impl ResponseExecutor {
 
         let sse_events = if let Some(ref raw_events) = selected_response.sse {
             Some(self.prepare_sse_events(
+                endpoint_idx,
                 &endpoint.name,
                 selected_idx,
                 raw_events,
@@ -388,6 +450,7 @@ impl ResponseExecutor {
         };
 
         let callbacks = self.prepare_callbacks(
+            endpoint_idx,
             &endpoint.name,
             selected_idx,
             &selected_response.callbacks,
@@ -409,6 +472,7 @@ impl ResponseExecutor {
 
     fn prepare_callbacks(
         &self,
+        endpoint_idx: Option<usize>,
         endpoint_name: &str,
         response_idx: usize,
         raw_callbacks: &[crate::config::types::CallbackConfig],
@@ -417,14 +481,25 @@ impl ResponseExecutor {
         let mut prepared = Vec::with_capacity(raw_callbacks.len());
         for (cb_idx, cb) in raw_callbacks.iter().enumerate() {
             let url = if let Some(ctx) = tmpl_ctx {
-                self.template_engine.render_callback_field(
-                    endpoint_name,
-                    response_idx,
-                    cb_idx,
-                    "url",
-                    &cb.url,
-                    ctx,
-                )?
+                if let Some(ep_idx) = endpoint_idx {
+                    self.template_engine.render_callback_field_at(
+                        ep_idx,
+                        response_idx,
+                        cb_idx,
+                        "url",
+                        &cb.url,
+                        ctx,
+                    )?
+                } else {
+                    self.template_engine.render_callback_field(
+                        endpoint_name,
+                        response_idx,
+                        cb_idx,
+                        "url",
+                        &cb.url,
+                        ctx,
+                    )?
+                }
             } else {
                 cb.url.clone()
             };
@@ -433,14 +508,25 @@ impl ResponseExecutor {
             for (k, v) in &cb.headers {
                 let rendered = if let Some(ctx) = tmpl_ctx {
                     let field = format!("hdr:{k}");
-                    self.template_engine.render_callback_field(
-                        endpoint_name,
-                        response_idx,
-                        cb_idx,
-                        &field,
-                        v,
-                        ctx,
-                    )?
+                    if let Some(ep_idx) = endpoint_idx {
+                        self.template_engine.render_callback_field_at(
+                            ep_idx,
+                            response_idx,
+                            cb_idx,
+                            &field,
+                            v,
+                            ctx,
+                        )?
+                    } else {
+                        self.template_engine.render_callback_field(
+                            endpoint_name,
+                            response_idx,
+                            cb_idx,
+                            &field,
+                            v,
+                            ctx,
+                        )?
+                    }
                 } else {
                     v.clone()
                 };
@@ -448,11 +534,10 @@ impl ResponseExecutor {
             }
 
             let body = if let Some(ref cb_file) = cb.body_file {
-                let raw_bytes = match self.preloaded_callback_files.get(&(
-                    endpoint_name.to_string(),
-                    response_idx,
-                    cb_idx,
-                )) {
+                let raw_bytes = match endpoint_idx.and_then(|ep_idx| {
+                    self.preloaded_callback_files
+                        .get(&(ep_idx, response_idx, cb_idx))
+                }) {
                     Some(b) => b.clone(),
                     None => Bytes::from(std::fs::read(cb_file).with_context(|| {
                         format!("Failed to read callback body_file '{cb_file}'")
@@ -465,14 +550,25 @@ impl ResponseExecutor {
                         )
                     })?;
                     if let Some(ctx) = tmpl_ctx {
-                        let rendered = self.template_engine.render_callback_field(
-                            endpoint_name,
-                            response_idx,
-                            cb_idx,
-                            "body_file",
-                            text,
-                            ctx,
-                        )?;
+                        let rendered = if let Some(ep_idx) = endpoint_idx {
+                            self.template_engine.render_callback_field_at(
+                                ep_idx,
+                                response_idx,
+                                cb_idx,
+                                "body_file",
+                                text,
+                                ctx,
+                            )?
+                        } else {
+                            self.template_engine.render_callback_field(
+                                endpoint_name,
+                                response_idx,
+                                cb_idx,
+                                "body_file",
+                                text,
+                                ctx,
+                            )?
+                        };
                         Bytes::from(rendered)
                     } else {
                         raw_bytes
@@ -482,14 +578,25 @@ impl ResponseExecutor {
                 }
             } else if let Some(ref raw_body) = cb.body {
                 if let Some(ctx) = tmpl_ctx {
-                    let rendered = self.template_engine.render_callback_field(
-                        endpoint_name,
-                        response_idx,
-                        cb_idx,
-                        "body",
-                        raw_body,
-                        ctx,
-                    )?;
+                    let rendered = if let Some(ep_idx) = endpoint_idx {
+                        self.template_engine.render_callback_field_at(
+                            ep_idx,
+                            response_idx,
+                            cb_idx,
+                            "body",
+                            raw_body,
+                            ctx,
+                        )?
+                    } else {
+                        self.template_engine.render_callback_field(
+                            endpoint_name,
+                            response_idx,
+                            cb_idx,
+                            "body",
+                            raw_body,
+                            ctx,
+                        )?
+                    };
                     Bytes::from(rendered)
                 } else {
                     Bytes::from(raw_body.clone())
@@ -528,6 +635,7 @@ impl ResponseExecutor {
 
     fn prepare_sse_events(
         &self,
+        endpoint_idx: Option<usize>,
         endpoint_name: &str,
         response_idx: usize,
         raw_events: &[crate::config::types::SseEvent],
@@ -535,29 +643,55 @@ impl ResponseExecutor {
     ) -> anyhow::Result<Vec<PreparedSseEvent>> {
         let mut prepared = Vec::with_capacity(raw_events.len());
         for (ev_idx, ev) in raw_events.iter().enumerate() {
-            let render_opt =
-                |field: &str, opt: Option<&String>| -> anyhow::Result<Option<String>> {
-                    match (opt, tmpl_ctx) {
-                        (Some(src), Some(ctx)) => self
-                            .template_engine
-                            .render_sse_field(endpoint_name, response_idx, ev_idx, field, src, ctx)
-                            .map(Some),
-                        (Some(src), None) => Ok(Some(src.clone())),
-                        (None, _) => Ok(None),
+            let render_opt = |field: &str,
+                              opt: Option<&String>|
+             -> anyhow::Result<Option<String>> {
+                match (opt, tmpl_ctx) {
+                    (Some(src), Some(ctx)) => {
+                        if let Some(ep_idx) = endpoint_idx {
+                            self.template_engine
+                                .render_sse_field_at(ep_idx, response_idx, ev_idx, field, src, ctx)
+                                .map(Some)
+                        } else {
+                            self.template_engine
+                                .render_sse_field(
+                                    endpoint_name,
+                                    response_idx,
+                                    ev_idx,
+                                    field,
+                                    src,
+                                    ctx,
+                                )
+                                .map(Some)
+                        }
                     }
-                };
+                    (Some(src), None) => Ok(Some(src.clone())),
+                    (None, _) => Ok(None),
+                }
+            };
 
             let ev_name = render_opt("event", ev.event.as_ref())?;
             let ev_id = render_opt("id", ev.id.as_ref())?;
             let ev_data = if let Some(ctx) = tmpl_ctx {
-                self.template_engine.render_sse_field(
-                    endpoint_name,
-                    response_idx,
-                    ev_idx,
-                    "data",
-                    &ev.data,
-                    ctx,
-                )?
+                if let Some(ep_idx) = endpoint_idx {
+                    self.template_engine.render_sse_field_at(
+                        ep_idx,
+                        response_idx,
+                        ev_idx,
+                        "data",
+                        &ev.data,
+                        ctx,
+                    )?
+                } else {
+                    self.template_engine.render_sse_field(
+                        endpoint_name,
+                        response_idx,
+                        ev_idx,
+                        "data",
+                        &ev.data,
+                        ctx,
+                    )?
+                }
             } else {
                 ev.data.clone()
             };
@@ -593,16 +727,15 @@ impl ResponseExecutor {
 
     fn evaluate_endpoint_condition(
         &self,
-        endpoint_name: &str,
+        endpoint_idx: Option<usize>,
         response_idx: usize,
         response: &Response,
         context: &ExecutionContext,
         request_count: u64,
         parsed_body: Option<&serde_json::Value>,
     ) -> bool {
-        if let Some(compiled) = self
-            .compiled_conditions
-            .get(&(endpoint_name.to_string(), response_idx))
+        if let Some(compiled) =
+            endpoint_idx.and_then(|ep_idx| self.compiled_conditions.get(&(ep_idx, response_idx)))
         {
             return compiled.evaluate(context, request_count, parsed_body);
         }
@@ -1311,6 +1444,128 @@ mod tests {
         assert_eq!(
             res.callbacks[1].body.as_ref(),
             br#"{"event":"file.cb","id":"ord-77"}"#
+        );
+    }
+
+    #[tokio::test]
+    async fn test_probability_with_default_fallback_statistical() {
+        let state_manager = Arc::new(StateManager::new());
+        let executor = ResponseExecutor::new(state_manager);
+        let endpoint = Endpoint {
+            name: "ProbWithDefault".to_string(),
+            method: "GET".to_string(),
+            path: "/prob".to_string(),
+            responses: vec![
+                Response {
+                    status: 500,
+                    probability: Some(0.1),
+                    body: Some("err".to_string()),
+                    ..Response::default()
+                },
+                Response {
+                    status: 200,
+                    default: true,
+                    body: Some("ok".to_string()),
+                    ..Response::default()
+                },
+            ],
+            ..Endpoint::default()
+        };
+
+        let ctx = create_test_context();
+        let mut count_500 = 0_usize;
+        let mut count_200 = 0_usize;
+        for _ in 0..200 {
+            let resp = executor.execute(&endpoint, &ctx).await.unwrap();
+            match resp.status {
+                500 => count_500 += 1,
+                200 => count_200 += 1,
+                other => panic!("Unexpected status {other}"),
+            }
+        }
+        assert!(count_500 > 0, "Expected some 500 responses, got 0");
+        assert!(
+            count_200 > 120,
+            "Expected mostly 200 default responses (~90%), got {count_200}/200 (500s: {count_500})"
+        );
+    }
+
+    #[tokio::test]
+    async fn test_probability_zero_with_default_always_falls_back() {
+        let state_manager = Arc::new(StateManager::new());
+        let executor = ResponseExecutor::new(state_manager);
+        let endpoint = Endpoint {
+            name: "ProbZeroWithDefault".to_string(),
+            method: "GET".to_string(),
+            path: "/prob-zero".to_string(),
+            responses: vec![
+                Response {
+                    status: 500,
+                    probability: Some(0.0),
+                    ..Response::default()
+                },
+                Response {
+                    status: 200,
+                    default: true,
+                    ..Response::default()
+                },
+            ],
+            ..Endpoint::default()
+        };
+
+        let ctx = create_test_context();
+        for _ in 0..30 {
+            let resp = executor.execute(&endpoint, &ctx).await.unwrap();
+            assert_eq!(resp.status, 200);
+        }
+    }
+
+    #[tokio::test]
+    async fn test_multi_probability_with_default_fallback() {
+        let state_manager = Arc::new(StateManager::new());
+        let executor = ResponseExecutor::new(state_manager);
+        let endpoint = Endpoint {
+            name: "MultiProbWithDefault".to_string(),
+            method: "GET".to_string(),
+            path: "/multi-prob".to_string(),
+            responses: vec![
+                Response {
+                    status: 500,
+                    probability: Some(0.15),
+                    ..Response::default()
+                },
+                Response {
+                    status: 503,
+                    probability: Some(0.15),
+                    ..Response::default()
+                },
+                Response {
+                    status: 200,
+                    default: true,
+                    ..Response::default()
+                },
+            ],
+            ..Endpoint::default()
+        };
+
+        let ctx = create_test_context();
+        let mut count_500 = 0_usize;
+        let mut count_503 = 0_usize;
+        let mut count_200 = 0_usize;
+        for _ in 0..300 {
+            let resp = executor.execute(&endpoint, &ctx).await.unwrap();
+            match resp.status {
+                500 => count_500 += 1,
+                503 => count_503 += 1,
+                200 => count_200 += 1,
+                other => panic!("Unexpected status {other}"),
+            }
+        }
+        assert!(count_500 > 0, "Expected some 500 responses");
+        assert!(count_503 > 0, "Expected some 503 responses");
+        assert!(
+            count_200 > 150,
+            "Expected ~70% default 200 responses, got {count_200}/300"
         );
     }
 }

@@ -124,6 +124,7 @@ pub struct RuleEngine {
     matcher: RuleMatcher,
     executor: ResponseExecutor,
     pub compiled_schemas: HashMap<String, Arc<Validator>>,
+    compiled_schemas_by_idx: HashMap<usize, Arc<Validator>>,
 }
 
 impl RuleEngine {
@@ -148,8 +149,9 @@ impl RuleEngine {
         let matcher = RuleMatcher::try_new(endpoints.to_owned())?;
         let executor_engine = ResponseExecutor::try_new(endpoints, state_manager)?;
         let mut compiled_schemas = HashMap::new();
+        let mut compiled_schemas_by_idx = HashMap::new();
 
-        for endpoint in endpoints {
+        for (idx, endpoint) in endpoints.iter().enumerate() {
             let loaded_schema = if let Some(schema_val) = &endpoint.schema {
                 Some(schema_val.clone())
             } else if let Some(schema_file) = &endpoint.schema_file {
@@ -171,10 +173,11 @@ impl RuleEngine {
             };
 
             if let Some(schema_val) = loaded_schema {
-                let validator = jsonschema::validator_for(&schema_val).map_err(|e| {
+                let validator = Arc::new(jsonschema::validator_for(&schema_val).map_err(|e| {
                     anyhow::anyhow!("Failed to compile JSON schema for '{}': {e}", endpoint.name)
-                })?;
-                compiled_schemas.insert(endpoint.name.clone(), Arc::new(validator));
+                })?);
+                compiled_schemas_by_idx.insert(idx, Arc::clone(&validator));
+                compiled_schemas.insert(endpoint.name.clone(), validator);
             }
         }
 
@@ -182,6 +185,7 @@ impl RuleEngine {
             matcher,
             executor: executor_engine,
             compiled_schemas,
+            compiled_schemas_by_idx,
         })
     }
 
@@ -261,13 +265,13 @@ impl RuleEngine {
         raw_body: &[u8],
         client_ip: &str,
     ) -> Result<RuleResponse, RuleError> {
-        let endpoint = self
+        let (endpoint_idx, endpoint) = self
             .matcher
-            .find_match_with_context(method, path, headers, query)?;
+            .find_match_with_index(method, path, headers, query)?;
 
         // Validate body schema if configured (and preserve parsed JSON for condition/template evaluation)
         let mut parsed_body: Option<serde_json::Value> = None;
-        if let Some(validator) = self.compiled_schemas.get(&endpoint.name) {
+        if let Some(validator) = self.compiled_schemas_by_idx.get(&endpoint_idx) {
             if raw_body.is_empty() {
                 return Err(RuleError::SchemaValidationFailed {
                     endpoint: endpoint.name.clone(),
@@ -315,7 +319,7 @@ impl RuleEngine {
         };
 
         self.executor
-            .execute_with_parsed_body(endpoint, &context, parsed_body.as_ref())
+            .execute_with_parsed_body_at(endpoint_idx, endpoint, &context, parsed_body.as_ref())
             .await
             .map_err(|source| RuleError::Execution {
                 route: endpoint.path.clone(),
@@ -575,5 +579,91 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(resp.matched_route, "/users/:id");
+    }
+
+    #[tokio::test]
+    async fn test_duplicate_endpoint_names_isolated_in_rule_engine() {
+        let endpoints = vec![
+            Endpoint {
+                name: "Items".to_string(),
+                method: "GET".to_string(),
+                path: "/items/*".to_string(),
+                responses: vec![
+                    Response {
+                        status: 200,
+                        condition: Some("query.k == \"1\"".to_string()),
+                        body: Some("get-cond-{{query.k}}".to_string()),
+                        ..Response::default()
+                    },
+                    Response {
+                        status: 204,
+                        default: true,
+                        ..Response::default()
+                    },
+                ],
+                ..Endpoint::default()
+            },
+            Endpoint {
+                name: "Items".to_string(),
+                method: "POST".to_string(),
+                path: "/items/create".to_string(),
+                schema: Some(serde_json::json!({
+                    "type": "object",
+                    "properties": { "id": { "type": "integer" } },
+                    "required": ["id"]
+                })),
+                responses: vec![Response {
+                    status: 201,
+                    body: Some("created-{{body.id}}".to_string()),
+                    default: true,
+                    ..Response::default()
+                }],
+                ..Endpoint::default()
+            },
+        ];
+
+        let engine = RuleEngine::new(&endpoints);
+
+        // GET /items/any?k=1 must NOT inherit POST's JSON schema and must use GET's own condition & template
+        let get_resp = engine
+            .execute(
+                "GET",
+                "/items/any",
+                "k=1",
+                &HashMap::new(),
+                None,
+                "127.0.0.1",
+            )
+            .await
+            .unwrap();
+        assert_eq!(get_resp.status, 200);
+        assert_eq!(get_resp.body.as_deref(), Some("get-cond-1"));
+
+        // POST /items/create must enforce its own schema and use its own template
+        let post_err = engine
+            .execute(
+                "POST",
+                "/items/create",
+                "",
+                &HashMap::new(),
+                Some(r#"{"bad":true}"#),
+                "127.0.0.1",
+            )
+            .await;
+        assert!(post_err.is_err());
+
+        let post_ok = engine
+            .execute(
+                "POST",
+                "/items/create",
+                "",
+                &HashMap::new(),
+                Some(r#"{"id":42}"#),
+                "127.0.0.1",
+            )
+            .await
+            .unwrap();
+        assert_eq!(post_ok.status, 201);
+        assert_eq!(post_ok.body.as_deref(), Some("created-42"));
     }
 }
