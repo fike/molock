@@ -116,7 +116,7 @@ Skills live in `.agents/skills/` (symlinked at `.claude/skills`):
 
 - **Authoritative Truth**: **GitHub Issues** (`.github/ISSUE_TEMPLATE/`), **Pull Requests** (`.github/PULL_REQUEST_TEMPLATE.md`), **`GOVERNANCE.md`**, **`SECURITY.md`**, **`ROADMAP.md`**, and **ADRs** (`docs/adr/`) are the single source of truth for both human contributors and AI Code Agents. Legacy `.beads/` (`bd`) tracking is retired.
 - **Issue-First Rule**: Always link work to an English GitHub Issue (`Closes #<id>` or `Refs #<id>`). Never report suspected security vulnerabilities in public issues — follow [`SECURITY.md`](SECURITY.md).
-- **Supply Chain & Hybrid CI**: Follow [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md), keep dependencies compliant with [`deny.toml`](deny.toml), and keep local inner-loop definitions in [`.sumex/pipeline.ts`](.sumex/pipeline.ts) aligned with [`.github/workflows/`](.github/workflows/).
+- **Supply Chain & Hybrid CI**: Follow [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md), keep dependencies compliant with [`deny.toml`](deny.toml), and keep **Sumex `v0.2.0`** ([`.sumex/pipeline.ts`](.sumex/pipeline.ts)) as the primary PR CI execution plane (mirroring `fike/sumex`) alongside the thin GitHub-hosted OIDC/Pages/Security workflows (`codeql.yml`, `scorecard.yml`, `release.yml`, `slsa-verify.yml`, `docker-publish.yml`, `docs.yml`).
 - **Atomic Commits & DCO**: Use Conventional Commits with DCO sign-off (`git commit -s`).
 
 ## Session Completion
