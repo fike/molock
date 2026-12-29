@@ -58,6 +58,42 @@ fn get_instruments() -> arc_swap::Guard<Arc<MetricsInstruments>> {
         .load()
 }
 
+#[cfg(feature = "otel")]
+const HTTP_DURATION_BUCKETS_MS: &[f64] = &[
+    1.0, 2.5, 5.0, 10.0, 25.0, 50.0, 100.0, 250.0, 500.0, 1000.0, 2500.0, 5000.0, 10000.0,
+];
+
+#[cfg(feature = "otel")]
+fn duration_histogram_view(
+    inst: &opentelemetry_sdk::metrics::Instrument,
+) -> Option<opentelemetry_sdk::metrics::Stream> {
+    if inst.name() == "http.server.request.duration" {
+        opentelemetry_sdk::metrics::Stream::builder()
+            .with_aggregation(
+                opentelemetry_sdk::metrics::Aggregation::ExplicitBucketHistogram {
+                    boundaries: HTTP_DURATION_BUCKETS_MS.to_vec(),
+                    record_min_max: true,
+                },
+            )
+            .build()
+            .ok()
+    } else {
+        None
+    }
+}
+
+#[cfg(feature = "otel")]
+fn build_meter_provider_with_reader<E: opentelemetry_sdk::metrics::exporter::PushMetricExporter>(
+    reader: opentelemetry_sdk::metrics::PeriodicReader<E>,
+    resource: opentelemetry_sdk::Resource,
+) -> opentelemetry_sdk::metrics::SdkMeterProvider {
+    opentelemetry_sdk::metrics::SdkMeterProvider::builder()
+        .with_reader(reader)
+        .with_view(duration_histogram_view)
+        .with_resource(resource)
+        .build()
+}
+
 /// Initializes OpenTelemetry metrics.
 ///
 /// # Errors
@@ -113,10 +149,7 @@ pub fn init_metrics(config: &TelemetryConfig) -> anyhow::Result<()> {
         ])
         .build();
 
-    let meter_provider = opentelemetry_sdk::metrics::SdkMeterProvider::builder()
-        .with_reader(reader)
-        .with_resource(resource)
-        .build();
+    let meter_provider = build_meter_provider_with_reader(reader, resource);
 
     opentelemetry::global::set_meter_provider(meter_provider.clone());
     if let Ok(mut guard) = METER_PROVIDER.get_or_init(|| Mutex::new(None)).lock() {
@@ -244,7 +277,6 @@ pub fn record_sse_events(method: &str, route: &str, count: u64) {
     let attrs = [
         attributes::kv::http_method(method),
         attributes::kv::http_route(route),
-        attributes::kv::sse_event_count(count),
     ];
     instruments.sse_events.add(count, &attrs);
 }
@@ -364,5 +396,111 @@ mod tests {
             ..TelemetryConfig::default()
         };
         let _ = init_metrics(&config);
+    }
+
+    #[cfg(feature = "otel")]
+    #[test]
+    fn test_sse_events_omits_event_count_attribute_and_duration_histogram_buckets() {
+        use opentelemetry::metrics::MeterProvider as _;
+        use opentelemetry_sdk::error::OTelSdkResult;
+        use opentelemetry_sdk::metrics::data::{AggregatedMetrics, MetricData, ResourceMetrics};
+        use opentelemetry_sdk::metrics::exporter::PushMetricExporter;
+        use opentelemetry_sdk::metrics::{PeriodicReader, Temporality};
+
+        #[derive(Clone, Default)]
+        struct CapturedMetrics {
+            sse_attrs: Vec<(String, String)>,
+            sse_value: Option<u64>,
+            duration_bounds: Vec<f64>,
+        }
+
+        #[derive(Clone, Default)]
+        struct CapturingExporter {
+            captured: Arc<Mutex<CapturedMetrics>>,
+        }
+
+        impl PushMetricExporter for CapturingExporter {
+            fn export(
+                &self,
+                metrics: &ResourceMetrics,
+            ) -> impl std::future::Future<Output = OTelSdkResult> + Send {
+                let mut cap = self.captured.lock().unwrap();
+                for sm in metrics.scope_metrics() {
+                    for metric in sm.metrics() {
+                        if metric.name() == "molock.sse.events" {
+                            if let AggregatedMetrics::U64(MetricData::Sum(sum)) = metric.data() {
+                                if let Some(dp) = sum.data_points().next() {
+                                    cap.sse_value = Some(dp.value());
+                                    cap.sse_attrs = dp
+                                        .attributes()
+                                        .map(|kv| (kv.key.to_string(), kv.value.to_string()))
+                                        .collect();
+                                }
+                            }
+                        } else if metric.name() == "http.server.request.duration" {
+                            if let AggregatedMetrics::F64(MetricData::Histogram(hist)) =
+                                metric.data()
+                            {
+                                if let Some(dp) = hist.data_points().next() {
+                                    cap.duration_bounds = dp.bounds().collect();
+                                }
+                            }
+                        }
+                    }
+                }
+                async { Ok(()) }
+            }
+
+            fn force_flush(&self) -> OTelSdkResult {
+                Ok(())
+            }
+
+            fn shutdown_with_timeout(&self, _timeout: std::time::Duration) -> OTelSdkResult {
+                Ok(())
+            }
+
+            fn temporality(&self) -> Temporality {
+                Temporality::Cumulative
+            }
+        }
+
+        let exporter = CapturingExporter::default();
+        let reader = PeriodicReader::builder(exporter.clone()).build();
+        let provider = build_meter_provider_with_reader(
+            reader,
+            opentelemetry_sdk::Resource::builder().build(),
+        );
+        let meter = provider.meter("molock");
+        let sse = meter.u64_counter("molock.sse.events").build();
+        let hist = meter
+            .f64_histogram("http.server.request.duration")
+            .with_unit("ms")
+            .build();
+        hist.record(42.0, &[attributes::kv::http_method("GET")]);
+
+        // Also exercise global record_sse_events with active provider
+        opentelemetry::global::set_meter_provider(provider.clone());
+        let swap = METRICS_INSTRUMENTS.get_or_init(|| ArcSwap::from_pointee(build_instruments()));
+        swap.store(Arc::new(build_instruments()));
+        record_sse_events("GET", "/events", 3);
+        let _ = sse;
+
+        provider.force_flush().unwrap();
+        let cap = exporter.captured.lock().unwrap();
+        assert_eq!(cap.sse_value, Some(3));
+        assert!(
+            !cap.sse_attrs
+                .iter()
+                .any(|(k, _)| k == attributes::molock::SSE_EVENT_COUNT),
+            "molock.sse.event_count must NOT be a metric attribute; got {:?}",
+            cap.sse_attrs
+        );
+        assert_eq!(
+            cap.duration_bounds,
+            vec![
+                1.0, 2.5, 5.0, 10.0, 25.0, 50.0, 100.0, 250.0, 500.0, 1000.0, 2500.0, 5000.0,
+                10000.0
+            ]
+        );
     }
 }

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Molock Team
 // SPDX-License-Identifier: Apache-2.0
 
-use crate::config::Config;
+use crate::config::{Config, ProxyConfig};
 use crate::rules::RuleEngine;
 use crate::server::callback::CallbackDispatcher;
 use crate::server::journal::RequestJournal;
@@ -212,6 +212,22 @@ pub async fn run_servers_with_recorder(
     rule_engine: Arc<ArcSwap<RuleEngine>>,
     recorder: Option<Arc<TrafficRecorder>>,
 ) -> anyhow::Result<RunningServers> {
+    let proxy_swap = Arc::new(ArcSwap::from_pointee(config.proxy.clone()));
+    run_servers_with_swaps(config, rule_engine, proxy_swap, recorder).await
+}
+
+/// Starts the primary mock HTTP server and optional dedicated admin server with shared
+/// hot-reloadable [`RuleEngine`] and global [`ProxyConfig`] swaps.
+///
+/// # Errors
+///
+/// Returns an error if binding either TCP listener or starting Actix workers fails.
+pub async fn run_servers_with_swaps(
+    config: Config,
+    rule_engine: Arc<ArcSwap<RuleEngine>>,
+    proxy_swap: Arc<ArcSwap<Option<ProxyConfig>>>,
+    recorder: Option<Arc<TrafficRecorder>>,
+) -> anyhow::Result<RunningServers> {
     let server_config = config.server.clone();
     let addr = format!("{}:{}", server_config.host, server_config.port);
     let admin_prefix = normalize_admin_prefix(&server_config.admin_prefix);
@@ -221,8 +237,9 @@ pub async fn run_servers_with_recorder(
     info!("Max request size: {} bytes", server_config.max_request_size);
     info!("Admin endpoints prefix: {admin_prefix}");
 
-    let shared_state =
-        web::Data::new(AppState::with_swap(config.clone(), rule_engine).with_recorder(recorder));
+    let shared_state = web::Data::new(
+        AppState::with_swaps(config.clone(), rule_engine, proxy_swap).with_recorder(recorder),
+    );
 
     let (admin_server, admin_addr) = if let Some(admin_port) = server_config.admin_port {
         let admin_bind = format!("{}:{admin_port}", server_config.host);
@@ -367,6 +384,7 @@ async fn openapi_json_handler(req: HttpRequest, data: web::Data<AppState>) -> im
 pub struct AppState {
     pub config: Config,
     pub rule_engine: Arc<ArcSwap<RuleEngine>>,
+    pub proxy_swap: Arc<ArcSwap<Option<ProxyConfig>>>,
     pub journal: Arc<RequestJournal>,
     pub proxy_engine: Arc<ProxyEngine>,
     pub recorder: Option<Arc<TrafficRecorder>>,
@@ -383,10 +401,22 @@ impl AppState {
     /// Creates an `AppState` backed by a shared `ArcSwap<RuleEngine>`.
     #[must_use]
     pub fn with_swap(config: Config, rule_engine: Arc<ArcSwap<RuleEngine>>) -> Self {
+        let proxy_swap = Arc::new(ArcSwap::from_pointee(config.proxy.clone()));
+        Self::with_swaps(config, rule_engine, proxy_swap)
+    }
+
+    /// Creates an `AppState` backed by shared `ArcSwap<RuleEngine>` and `ArcSwap<Option<ProxyConfig>>`.
+    #[must_use]
+    pub fn with_swaps(
+        config: Config,
+        rule_engine: Arc<ArcSwap<RuleEngine>>,
+        proxy_swap: Arc<ArcSwap<Option<ProxyConfig>>>,
+    ) -> Self {
         let journal = Arc::new(RequestJournal::new(config.server.max_journal_entries));
         Self {
             config,
             rule_engine,
+            proxy_swap,
             journal,
             proxy_engine: Arc::new(ProxyEngine::new()),
             recorder: None,
@@ -401,9 +431,11 @@ impl AppState {
         rule_engine: Arc<ArcSwap<RuleEngine>>,
         journal: Arc<RequestJournal>,
     ) -> Self {
+        let proxy_swap = Arc::new(ArcSwap::from_pointee(config.proxy.clone()));
         Self {
             config,
             rule_engine,
+            proxy_swap,
             journal,
             proxy_engine: Arc::new(ProxyEngine::new()),
             recorder: None,
@@ -415,6 +447,13 @@ impl AppState {
     #[must_use]
     pub fn with_recorder(mut self, recorder: Option<Arc<TrafficRecorder>>) -> Self {
         self.recorder = recorder;
+        self
+    }
+
+    /// Replaces the shared global proxy swap handle.
+    #[must_use]
+    pub fn with_proxy_swap(mut self, proxy_swap: Arc<ArcSwap<Option<ProxyConfig>>>) -> Self {
+        self.proxy_swap = proxy_swap;
         self
     }
 }

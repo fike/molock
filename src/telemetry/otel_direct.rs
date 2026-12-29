@@ -46,17 +46,26 @@ pub fn create_http_server_span(
 ) -> Option<Span> {
     let tracer = get_tracer()?;
 
+    let mut attrs = vec![
+        attributes::kv::http_method(method),
+        attributes::kv::http_target(target),
+    ];
+    if !route.is_empty() {
+        attrs.push(attributes::kv::http_route(route));
+    }
+
     let span = tracer
         .span_builder(name.to_string())
         .with_kind(SpanKind::Server)
-        .with_attributes(vec![
-            attributes::kv::http_method(method),
-            attributes::kv::http_target(target),
-            attributes::kv::http_route(route),
-        ])
+        .with_attributes(attrs)
         .start_with_context(&tracer, parent_cx);
 
     Some(span)
+}
+
+/// Set HTTP route attribute on a span using direct OpenTelemetry API.
+pub fn set_http_route(span: &mut Span, route: &str) {
+    span.set_attribute(attributes::kv::http_route(route));
 }
 
 /// Set HTTP response status code on a span using direct OpenTelemetry API
@@ -392,5 +401,57 @@ mod tests {
 
         let mut provider = TRACER_PROVIDER.write().unwrap();
         *provider = original_provider;
+    }
+
+    #[test]
+    fn test_set_http_route_records_bounded_route() {
+        use opentelemetry_sdk::error::OTelSdkResult;
+        use opentelemetry_sdk::trace::{SpanData, SpanExporter};
+
+        #[derive(Debug, Clone, Default)]
+        struct CaptureExporter {
+            spans: Arc<Mutex<Vec<SpanData>>>,
+        }
+
+        impl SpanExporter for CaptureExporter {
+            fn export(
+                &self,
+                batch: Vec<SpanData>,
+            ) -> impl std::future::Future<Output = OTelSdkResult> + Send {
+                let spans = self.spans.clone();
+                async move {
+                    spans.lock().unwrap().extend(batch);
+                    Ok(())
+                }
+            }
+        }
+
+        let _guard = TEST_LOCK.lock().unwrap();
+        let original_provider = TRACER_PROVIDER.read().unwrap().clone();
+
+        let exporter = CaptureExporter::default();
+        let provider = SdkTracerProvider::builder()
+            .with_simple_exporter(exporter.clone())
+            .build();
+        init_direct_tracer(Arc::new(provider.clone()));
+
+        let cx = Context::current();
+        let mut span =
+            create_http_server_span("http.request", "GET", "/users/123", "", &cx).unwrap();
+        set_http_route(&mut span, "/users/:id");
+        end_span(span);
+        let _ = provider.force_flush();
+
+        let spans = exporter.spans.lock().unwrap();
+        assert_eq!(spans.len(), 1);
+        let routes: Vec<String> = spans[0]
+            .attributes
+            .iter()
+            .filter(|kv| kv.key.as_str() == "http.route")
+            .map(|kv| kv.value.to_string())
+            .collect();
+        assert_eq!(routes, vec!["/users/:id".to_string()]);
+
+        *TRACER_PROVIDER.write().unwrap() = original_provider;
     }
 }
