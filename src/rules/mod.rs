@@ -17,6 +17,16 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::Arc;
 
+/// Returns `true` if `value` is a valid correlation request ID: non-empty, at most 128 bytes,
+/// and composed solely of printable ASCII characters (not whitespace-only).
+#[must_use]
+pub fn is_valid_request_id(value: &str) -> bool {
+    !value.is_empty()
+        && !value.trim().is_empty()
+        && value.len() <= 128
+        && value.bytes().all(|b| b.is_ascii_graphic() || b == b' ')
+}
+
 /// Domain errors produced during rule matching, request validation, and response execution.
 #[derive(Debug, thiserror::Error)]
 pub enum RuleError {
@@ -117,6 +127,17 @@ pub struct ExecutionContext {
     pub body: Option<String>,
     pub client_ip: String,
     pub path_params: HashMap<String, String>,
+}
+
+/// Borrowed HTTP request inputs passed to [`RuleEngine::execute_bytes_with_request_id`].
+#[derive(Debug, Clone, Copy)]
+pub struct RuleRequest<'a> {
+    pub method: &'a str,
+    pub path: &'a str,
+    pub query: &'a str,
+    pub headers: &'a HashMap<String, String>,
+    pub raw_body: &'a [u8],
+    pub client_ip: &'a str,
 }
 
 #[derive(Clone)]
@@ -265,14 +286,52 @@ impl RuleEngine {
         raw_body: &[u8],
         client_ip: &str,
     ) -> Result<RuleResponse, RuleError> {
-        let (endpoint_idx, endpoint) = self
-            .matcher
-            .find_match_with_index(method, path, headers, query)?;
+        let req = RuleRequest {
+            method,
+            path,
+            query,
+            headers,
+            raw_body,
+            client_ip,
+        };
+        self.execute_bytes_inner(req, None).await
+    }
+
+    /// Executes the rule engine for an incoming request with arbitrary raw body bytes and an
+    /// explicit correlation `request_id` resolved by the caller.
+    ///
+    /// Leaving `headers` untouched preserves raw header matching and journaling while guaranteeing
+    /// that invalid incoming `X-Request-ID` headers never leak into template rendering or responses.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RuleError::RouteNotFound`] if no endpoint matches, [`RuleError::InvalidJsonBody`]
+    /// or [`RuleError::SchemaValidationFailed`] when request body schema validation fails, or
+    /// [`RuleError::Execution`] if response execution fails.
+    pub async fn execute_bytes_with_request_id(
+        &self,
+        request: RuleRequest<'_>,
+        request_id: &str,
+    ) -> Result<RuleResponse, RuleError> {
+        self.execute_bytes_inner(request, Some(request_id)).await
+    }
+
+    async fn execute_bytes_inner(
+        &self,
+        request: RuleRequest<'_>,
+        explicit_request_id: Option<&str>,
+    ) -> Result<RuleResponse, RuleError> {
+        let (endpoint_idx, endpoint) = self.matcher.find_match_with_index(
+            request.method,
+            request.path,
+            request.headers,
+            request.query,
+        )?;
 
         // Validate body schema if configured (and preserve parsed JSON for condition/template evaluation)
         let mut parsed_body: Option<serde_json::Value> = None;
         if let Some(validator) = self.compiled_schemas_by_idx.get(&endpoint_idx) {
-            if raw_body.is_empty() {
+            if request.raw_body.is_empty() {
                 return Err(RuleError::SchemaValidationFailed {
                     endpoint: endpoint.name.clone(),
                     route: endpoint.path.clone(),
@@ -281,9 +340,11 @@ impl RuleEngine {
             }
 
             let json_body: serde_json::Value =
-                serde_json::from_slice(raw_body).map_err(|e| RuleError::InvalidJsonBody {
-                    route: endpoint.path.clone(),
-                    details: e.to_string(),
+                serde_json::from_slice(request.raw_body).map_err(|e| {
+                    RuleError::InvalidJsonBody {
+                        route: endpoint.path.clone(),
+                        details: e.to_string(),
+                    }
                 })?;
 
             let errors: Vec<String> = validator
@@ -300,31 +361,56 @@ impl RuleEngine {
             parsed_body = Some(json_body);
         }
 
-        let body_str = if raw_body.is_empty() {
+        let body_str = if request.raw_body.is_empty() {
             None
         } else {
-            std::str::from_utf8(raw_body).ok().map(str::to_string)
+            std::str::from_utf8(request.raw_body)
+                .ok()
+                .map(str::to_string)
         };
 
-        let path_params = self.matcher.extract_path_params(&endpoint.path, path);
+        let path_params = self
+            .matcher
+            .extract_path_params(&endpoint.path, request.path);
 
         let context = ExecutionContext {
-            method: method.to_string(),
-            path: path.to_string(),
-            query: query.to_string(),
-            headers: headers.clone(),
+            method: request.method.to_string(),
+            path: request.path.to_string(),
+            query: request.query.to_string(),
+            headers: request.headers.clone(),
             body: body_str,
-            client_ip: client_ip.to_string(),
+            client_ip: request.client_ip.to_string(),
             path_params,
         };
 
-        self.executor
-            .execute_with_parsed_body_at(endpoint_idx, endpoint, &context, parsed_body.as_ref())
-            .await
-            .map_err(|source| RuleError::Execution {
-                route: endpoint.path.clone(),
-                source,
-            })
+        let exec_res = match explicit_request_id {
+            Some(req_id) => {
+                self.executor
+                    .execute_with_parsed_body_at_with_request_id(
+                        endpoint_idx,
+                        endpoint,
+                        &context,
+                        parsed_body.as_ref(),
+                        req_id,
+                    )
+                    .await
+            }
+            None => {
+                self.executor
+                    .execute_with_parsed_body_at(
+                        endpoint_idx,
+                        endpoint,
+                        &context,
+                        parsed_body.as_ref(),
+                    )
+                    .await
+            }
+        };
+
+        exec_res.map_err(|source| RuleError::Execution {
+            route: endpoint.path.clone(),
+            source,
+        })
     }
 }
 
@@ -665,5 +751,49 @@ mod tests {
             .unwrap();
         assert_eq!(post_ok.status, 201);
         assert_eq!(post_ok.body.as_deref(), Some("created-42"));
+    }
+
+    #[tokio::test]
+    async fn test_execute_bytes_with_request_id_overrides_header_and_isolates_invalid() {
+        let endpoint = Endpoint {
+            name: "ReqIdEcho".to_string(),
+            method: "GET".to_string(),
+            path: "/corr".to_string(),
+            responses: vec![Response {
+                status: 200,
+                body: Some(r#"{"id":"{{request_id}}"}"#.to_string()),
+                default: true,
+                ..Response::default()
+            }],
+            ..Endpoint::default()
+        };
+
+        let engine = RuleEngine::new(&[endpoint]);
+        let mut headers = HashMap::new();
+        headers.insert("X-Request-ID".to_string(), "invalid\nid".to_string());
+
+        let resp = engine
+            .execute_bytes_with_request_id(
+                RuleRequest {
+                    method: "GET",
+                    path: "/corr",
+                    query: "",
+                    headers: &headers,
+                    raw_body: b"",
+                    client_ip: "127.0.0.1",
+                },
+                "resolved-corr-id-99",
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(
+            resp.headers.get("X-Request-ID").map(String::as_str),
+            Some("resolved-corr-id-99")
+        );
+        assert_eq!(
+            resp.body.as_deref(),
+            Some(r#"{"id":"resolved-corr-id-99"}"#)
+        );
     }
 }

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use crate::config::types::{FaultConfig, ProxyConfig, ProxyMode};
-use crate::rules::RuleError;
+use crate::rules::{RuleError, RuleRequest};
 use crate::server::app::AppState;
 use crate::server::journal::{
     format_body_preview, JournalEntry, JournalFilter, VerifyRequest, VerifyResponse,
@@ -142,6 +142,25 @@ struct PendingJournalMeta {
     endpoint_name: Option<String>,
 }
 
+fn resolve_request_id(req: &HttpRequest) -> String {
+    req.headers()
+        .get("x-request-id")
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        .filter(|s| crate::rules::is_valid_request_id(s))
+        .map_or_else(|| uuid::Uuid::new_v4().to_string(), str::to_string)
+}
+
+fn ensure_request_id_header(response: &mut HttpResponse, request_id: &str) {
+    if !response.headers().contains_key("x-request-id") {
+        if let Ok(val) = header::HeaderValue::from_str(request_id) {
+            response
+                .headers_mut()
+                .insert(header::HeaderName::from_static("x-request-id"), val);
+        }
+    }
+}
+
 #[allow(unused_variables)]
 #[allow(clippy::future_not_send)]
 pub async fn request_handler(
@@ -152,7 +171,7 @@ pub async fn request_handler(
     let start_time = Instant::now();
     let span = Span::current();
 
-    let request_id = uuid::Uuid::new_v4().to_string();
+    let request_id = resolve_request_id(&req);
     span.record("request.id", &request_id);
 
     info!(
@@ -168,7 +187,8 @@ pub async fn request_handler(
         .await;
 
     match result {
-        Ok((response, route_label, journal_meta)) => {
+        Ok((mut response, route_label, journal_meta)) => {
+            ensure_request_id_header(&mut response, &request_id);
             let latency = start_time.elapsed().as_secs_f64() * 1000.0;
             let status = response.status().as_u16();
 
@@ -238,10 +258,12 @@ pub async fn request_handler(
                 latency_ms = latency,
                 "Request processing failed"
             );
-            HttpResponse::InternalServerError().json(serde_json::json!({
+            let mut resp = HttpResponse::InternalServerError().json(serde_json::json!({
                 "error": "Internal server error",
                 "request_id": request_id
-            }))
+            }));
+            ensure_request_id_header(&mut resp, &request_id);
+            resp
         }
     }
 }
@@ -280,13 +302,16 @@ async fn forward_via_proxy(call: ProxyCall<'_>) -> ProcessOutcome {
     {
         Ok(proxied) => {
             if let Some(ref recorder) = call.data.recorder {
-                if let Err(err) = recorder.record_exchange(
-                    call.method,
-                    call.path,
-                    call.query,
-                    &proxied,
-                    &call.proxy_cfg.redact_headers,
-                ) {
+                if let Err(err) = recorder
+                    .record_exchange_async(
+                        call.method,
+                        call.path,
+                        call.query,
+                        &proxied,
+                        &call.proxy_cfg.redact_headers,
+                    )
+                    .await
+                {
                     tracing::error!(
                         request_id = %call.request_id,
                         error = %err,
@@ -304,9 +329,18 @@ async fn forward_via_proxy(call: ProxyCall<'_>) -> ProcessOutcome {
                     )
                 })?;
             let mut builder = HttpResponse::build(status_code);
-            for (k, v) in proxied.headers {
-                builder.insert_header((k, v));
+            let header_pairs: Vec<(String, String)> = if proxied.raw_headers.is_empty() {
+                proxied.headers.into_iter().collect()
+            } else {
+                proxied.raw_headers
+            };
+            for (k, v) in header_pairs {
+                if k.eq_ignore_ascii_case("x-request-id") {
+                    continue;
+                }
+                builder.append_header((k, v));
             }
+            builder.insert_header(("X-Request-ID", call.request_id));
             Ok((
                 builder.body(proxied.body),
                 call.route_label,
@@ -514,7 +548,17 @@ async fn process_request(
     }
 
     let response = match active_engine
-        .execute_bytes(&method, &path, &query, &headers, &body, &client_ip)
+        .execute_bytes_with_request_id(
+            RuleRequest {
+                method: &method,
+                path: &path,
+                query: &query,
+                headers: &headers,
+                raw_body: &body,
+                client_ip: &client_ip,
+            },
+            request_id,
+        )
         .await
     {
         Ok(resp) => resp,
@@ -1003,5 +1047,161 @@ mod tests {
             .respond_to(&test::TestRequest::default().to_http_request());
         assert_eq!(clear_resp.status(), 200);
         assert!(app_state.journal.is_empty());
+    }
+
+    #[actix_web::test]
+    async fn test_request_handler_correlates_request_id_and_rejects_invalid_incoming() {
+        use crate::config::types::{CallbackConfig, Endpoint, Response};
+        use wiremock::matchers::{method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let cb_server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/corr-cb"))
+            .respond_with(ResponseTemplate::new(200))
+            .mount(&cb_server)
+            .await;
+
+        let config = Config {
+            endpoints: vec![
+                Endpoint {
+                    name: "Correlate".to_string(),
+                    method: "GET".to_string(),
+                    path: "/correlate".to_string(),
+                    responses: vec![Response {
+                        status: 200,
+                        body: Some(r#"{"request_id":"{{request_id}}"}"#.to_string()),
+                        default: true,
+                        callbacks: vec![CallbackConfig {
+                            url: format!("{}/corr-cb", cb_server.uri()),
+                            method: "POST".to_string(),
+                            headers: HashMap::from([(
+                                "X-Corr".to_string(),
+                                "{{request_id}}".to_string(),
+                            )]),
+                            body: Some("{{request_id}}".to_string()),
+                            ..CallbackConfig::default()
+                        }],
+                        ..Response::default()
+                    }],
+                    ..Endpoint::default()
+                },
+                Endpoint {
+                    name: "HeaderMatchOnRaw".to_string(),
+                    method: "GET".to_string(),
+                    path: "/raw-hdr".to_string(),
+                    headers_regex: Some(HashMap::from([(
+                        "X-Request-ID".to_string(),
+                        "^bad\\s+id$".to_string(),
+                    )])),
+                    responses: vec![Response {
+                        status: 200,
+                        body: Some(r#"{"request_id":"{{request_id}}"}"#.to_string()),
+                        default: true,
+                        ..Response::default()
+                    }],
+                    ..Endpoint::default()
+                },
+            ],
+            ..Config::default()
+        };
+        let rule_engine = Arc::new(RuleEngine::new(&config.endpoints));
+        let app_state = web::Data::new(AppState::new(config, rule_engine));
+
+        // 1. Valid client-supplied X-Request-ID is reused across response header, body, journal, and callback
+        let req1 = test::TestRequest::get()
+            .uri("/correlate")
+            .insert_header(("X-Request-ID", "client-corr-123"))
+            .to_http_request();
+        let resp1 = request_handler(req1, web::Bytes::new(), app_state.clone())
+            .await
+            .respond_to(&test::TestRequest::default().to_http_request());
+        assert_eq!(resp1.status(), 200);
+        assert_eq!(
+            resp1
+                .headers()
+                .get("x-request-id")
+                .and_then(|v| v.to_str().ok()),
+            Some("client-corr-123")
+        );
+        let body1 = actix_web::body::to_bytes(resp1.into_body())
+            .await
+            .ok()
+            .unwrap();
+        let json1: serde_json::Value = serde_json::from_slice(&body1).unwrap();
+        assert_eq!(json1["request_id"], "client-corr-123");
+
+        // 2. Missing X-Request-ID generates one shared UUID across header, body, and journal
+        let req2 = test::TestRequest::get().uri("/correlate").to_http_request();
+        let resp2 = request_handler(req2, web::Bytes::new(), app_state.clone())
+            .await
+            .respond_to(&test::TestRequest::default().to_http_request());
+        assert_eq!(resp2.status(), 200);
+        let hdr2 = resp2
+            .headers()
+            .get("x-request-id")
+            .and_then(|v| v.to_str().ok())
+            .unwrap()
+            .to_string();
+        assert!(uuid::Uuid::parse_str(&hdr2).is_ok());
+        let body2 = actix_web::body::to_bytes(resp2.into_body())
+            .await
+            .ok()
+            .unwrap();
+        let json2: serde_json::Value = serde_json::from_slice(&body2).unwrap();
+        assert_eq!(json2["request_id"], hdr2);
+
+        // 3. Invalid X-Request-ID (too long / whitespace / non-ASCII) never leaks into ResponseExecutor,
+        //    while raw headers remain untouched for headers_regex matching
+        let long_id = "x".repeat(129);
+        for invalid in ["", "   ", long_id.as_str(), "bad-é"] {
+            let req = test::TestRequest::get()
+                .uri("/correlate")
+                .insert_header(("X-Request-ID", invalid))
+                .to_http_request();
+            let resp = request_handler(req, web::Bytes::new(), app_state.clone())
+                .await
+                .respond_to(&test::TestRequest::default().to_http_request());
+            let hdr = resp
+                .headers()
+                .get("x-request-id")
+                .and_then(|v| v.to_str().ok())
+                .unwrap()
+                .to_string();
+            assert!(uuid::Uuid::parse_str(&hdr).is_ok(), "invalid={invalid:?}");
+            let b = actix_web::body::to_bytes(resp.into_body())
+                .await
+                .ok()
+                .unwrap();
+            let j: serde_json::Value = serde_json::from_slice(&b).unwrap();
+            assert_eq!(j["request_id"], hdr);
+        }
+
+        // Wait for callbacks and verify correlation IDs
+        app_state
+            .callback_dispatcher
+            .drain(Duration::from_secs(2))
+            .await;
+        let entries = app_state.journal.query(&JournalFilter::default());
+        assert_eq!(entries.last().unwrap().id, "client-corr-123");
+        let cb_reqs = cb_server.received_requests().await.unwrap();
+        assert!(cb_reqs.iter().any(|r| {
+            r.headers.get("x-corr").and_then(|v| v.to_str().ok()) == Some("client-corr-123")
+                && r.body == b"client-corr-123"
+        }));
+        assert!(cb_reqs.iter().any(|r| {
+            r.headers.get("x-corr").and_then(|v| v.to_str().ok()) == Some(hdr2.as_str())
+                && r.body == hdr2.as_bytes()
+        }));
+
+        // Raw invalid header (whitespace-only vs spaces) still matches headers_regex if configured
+        let req_raw = test::TestRequest::get()
+            .uri("/raw-hdr")
+            .insert_header(("X-Request-ID", "bad   id"))
+            .to_http_request();
+        let resp_raw = request_handler(req_raw, web::Bytes::new(), app_state)
+            .await
+            .respond_to(&test::TestRequest::default().to_http_request());
+        assert_eq!(resp_raw.status(), 200);
     }
 }

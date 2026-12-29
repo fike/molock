@@ -148,6 +148,8 @@ pub struct RunningServers {
     pub admin_server: Option<Server>,
     /// Bound socket address of the dedicated admin HTTP server, if started.
     pub admin_addr: Option<std::net::SocketAddr>,
+    /// Shared callback dispatcher drained during graceful shutdown.
+    pub(crate) callback_dispatcher: Arc<CallbackDispatcher>,
 }
 
 /// Runs the Molock HTTP server with a static `RuleEngine`.
@@ -232,6 +234,8 @@ pub async fn run_servers_with_recorder(
         (None, None)
     };
 
+    let callback_dispatcher = shared_state.callback_dispatcher.clone();
+
     let bound_server = HttpServer::new(move || {
         let app_state = shared_state.clone();
         let prefix = admin_prefix.clone();
@@ -256,11 +260,14 @@ pub async fn run_servers_with_recorder(
         mock_addr,
         admin_server,
         admin_addr,
+        callback_dispatcher,
     })
 }
 
+const DEFAULT_CALLBACK_DRAIN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(4);
+
 /// Drives the mock and optional dedicated admin servers until `shutdown` resolves or either server
-/// exits, then gracefully stops and drains all active server handles.
+/// exits, then gracefully stops and drains all active server handles and in-flight callbacks.
 ///
 /// # Errors
 ///
@@ -271,6 +278,7 @@ where
 {
     let main_handle = servers.server.handle();
     let admin_handle = servers.admin_server.as_ref().map(Server::handle);
+    let callback_dispatcher = servers.callback_dispatcher;
 
     let mut main_task = tokio::spawn(servers.server);
     let mut admin_task = servers.admin_server.map(tokio::spawn);
@@ -293,12 +301,14 @@ where
                     tracing::warn!("Dedicated admin server task join error during shutdown: {e}");
                 }
             }
+            callback_dispatcher.drain(DEFAULT_CALLBACK_DRAIN_TIMEOUT).await;
             res??;
         }
         admin_res = admin_fut => {
             info!("Dedicated admin server stopped");
             main_handle.stop(true).await;
             let _ = main_task.await;
+            callback_dispatcher.drain(DEFAULT_CALLBACK_DRAIN_TIMEOUT).await;
             if let Some(res) = admin_res {
                 res??;
             }
@@ -326,6 +336,7 @@ where
                     }
                 }
             }
+            callback_dispatcher.drain(DEFAULT_CALLBACK_DRAIN_TIMEOUT).await;
             info!("Server shutdown complete");
         }
     }
@@ -500,5 +511,76 @@ mod tests {
         admin_handle3.stop(true).await;
         t3.await.unwrap().unwrap();
         assert!(std::net::TcpStream::connect(mock_addr3).is_err());
+    }
+
+    #[tokio::test]
+    async fn test_serve_until_shutdown_drains_inflight_callbacks() {
+        use crate::config::types::{CallbackConfig, Delay};
+        use wiremock::matchers::{method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let target = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/shutdown-hook"))
+            .respond_with(ResponseTemplate::new(200))
+            .mount(&target)
+            .await;
+
+        let cfg = Config {
+            server: crate::config::types::ServerConfig {
+                host: "127.0.0.1".to_string(),
+                port: 0,
+                workers: 1,
+                ..crate::config::types::ServerConfig::default()
+            },
+            endpoints: vec![Endpoint {
+                name: "AsyncHook".to_string(),
+                method: "POST".to_string(),
+                path: "/trigger".to_string(),
+                responses: vec![Response {
+                    status: 202,
+                    body: Some("accepted".to_string()),
+                    default: true,
+                    callbacks: vec![CallbackConfig {
+                        url: format!("{}/shutdown-hook", target.uri()),
+                        method: "POST".to_string(),
+                        delay: Some(Delay::Fixed("150ms".to_string())),
+                        timeout: "2s".to_string(),
+                        ..CallbackConfig::default()
+                    }],
+                    ..Response::default()
+                }],
+                ..Endpoint::default()
+            }],
+            ..Config::default()
+        };
+
+        let swap = Arc::new(ArcSwap::from(Arc::new(RuleEngine::new(&cfg.endpoints))));
+        let servers = run_servers_with_recorder(cfg, swap, None).await.unwrap();
+        let mock_addr = servers.mock_addr;
+
+        let (tx, rx) = tokio::sync::oneshot::channel::<()>();
+        let serve_task = tokio::spawn(serve_until_shutdown(servers, async move {
+            let _ = rx.await;
+        }));
+
+        let resp = reqwest::Client::new()
+            .post(format!("http://{mock_addr}/trigger"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), 202);
+        assert!(target.received_requests().await.unwrap().is_empty());
+
+        // Trigger shutdown immediately while callback is still delayed
+        tx.send(()).unwrap();
+        serve_task.await.unwrap().unwrap();
+
+        let delivered = target.received_requests().await.unwrap();
+        assert_eq!(
+            delivered.len(),
+            1,
+            "serve_until_shutdown must drain in-flight callbacks before returning"
+        );
     }
 }

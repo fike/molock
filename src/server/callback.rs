@@ -5,12 +5,32 @@ use crate::rules::PreparedCallback;
 use crate::telemetry::metrics::{record_callback, record_error};
 use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
+use std::time::Duration;
+use tokio::sync::Notify;
 use tracing::{info, warn, Instrument};
+
+struct ActiveTaskGuard {
+    active_tasks: Arc<AtomicUsize>,
+    drain_notify: Arc<Notify>,
+}
+
+impl Drop for ActiveTaskGuard {
+    fn drop(&mut self) {
+        if self.active_tasks.fetch_sub(1, Ordering::AcqRel) == 1 {
+            self.drain_notify.notify_waiters();
+        }
+    }
+}
 
 /// Asynchronous outbound HTTP webhook / callback dispatcher backed by a pooled `reqwest::Client`.
 #[derive(Clone, Debug)]
 pub struct CallbackDispatcher {
     client: reqwest::Client,
+    active_tasks: Arc<AtomicUsize>,
+    drain_notify: Arc<Notify>,
+    runtime_handle: Option<tokio::runtime::Handle>,
 }
 
 impl Default for CallbackDispatcher {
@@ -25,6 +45,51 @@ impl CallbackDispatcher {
     pub fn new() -> Self {
         Self {
             client: reqwest::Client::new(),
+            active_tasks: Arc::new(AtomicUsize::new(0)),
+            drain_notify: Arc::new(Notify::new()),
+            runtime_handle: tokio::runtime::Handle::try_current().ok(),
+        }
+    }
+
+    /// Returns the number of background callback tasks currently in flight.
+    #[must_use]
+    pub fn active_count(&self) -> usize {
+        self.active_tasks.load(Ordering::Acquire)
+    }
+
+    /// Waits up to `timeout` for all currently active background callback tasks to complete.
+    pub async fn drain(&self, timeout: Duration) {
+        let deadline = tokio::time::Instant::now() + timeout;
+        loop {
+            let notified = self.drain_notify.notified();
+            tokio::pin!(notified);
+            notified.as_mut().enable();
+
+            let active = self.active_tasks.load(Ordering::Acquire);
+            if active == 0 {
+                return;
+            }
+
+            let now = tokio::time::Instant::now();
+            if now >= deadline {
+                warn!(
+                    remaining_callbacks = active,
+                    "Callback drain timed out with in-flight callbacks still running"
+                );
+                return;
+            }
+
+            let remaining = deadline.saturating_duration_since(now);
+            if tokio::time::timeout(remaining, notified).await.is_err() {
+                let still_active = self.active_tasks.load(Ordering::Acquire);
+                if still_active > 0 {
+                    warn!(
+                        remaining_callbacks = still_active,
+                        "Callback drain timed out with in-flight callbacks still running"
+                    );
+                }
+                return;
+            }
         }
     }
 
@@ -224,7 +289,14 @@ impl CallbackDispatcher {
             #[cfg(feature = "otel")]
             let cx_clone = otel_cx.clone();
 
-            tokio::spawn(async move {
+            self.active_tasks.fetch_add(1, Ordering::AcqRel);
+            let _task_guard = ActiveTaskGuard {
+                active_tasks: self.active_tasks.clone(),
+                drain_notify: self.drain_notify.clone(),
+            };
+
+            let task_fut = async move {
+                let _guard = _task_guard;
                 #[cfg(feature = "otel")]
                 {
                     use opentelemetry::trace::FutureExt as _;
@@ -244,7 +316,13 @@ impl CallbackDispatcher {
                         .instrument(cb_span)
                         .await;
                 }
-            });
+            };
+
+            if let Some(ref handle) = self.runtime_handle {
+                drop(handle.spawn(task_fut));
+            } else {
+                drop(tokio::spawn(task_fut));
+            }
         }
     }
 }
@@ -451,5 +529,58 @@ mod tests {
             )
             .await;
         assert!(err_method.is_err());
+    }
+
+    #[tokio::test]
+    async fn test_callback_dispatcher_drain_waits_for_inflight_and_respects_timeout() {
+        let target = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/delayed-hook"))
+            .respond_with(ResponseTemplate::new(200))
+            .mount(&target)
+            .await;
+
+        let dispatcher = CallbackDispatcher::new();
+        assert_eq!(dispatcher.active_count(), 0);
+        // Draining when idle returns immediately
+        dispatcher.drain(Duration::from_secs(1)).await;
+
+        dispatcher.spawn_callbacks(
+            vec![PreparedCallback {
+                url: format!("{}/delayed-hook", target.uri()),
+                method: "POST".to_string(),
+                headers: HashMap::new(),
+                body: Bytes::from_static(b"ok"),
+                delay: Some(Duration::from_millis(100)),
+                timeout: Duration::from_secs(2),
+            }],
+            &HashMap::new(),
+            "/orders",
+            "req-drain-1",
+        );
+        assert_eq!(dispatcher.active_count(), 1);
+
+        dispatcher.drain(Duration::from_secs(2)).await;
+        assert_eq!(dispatcher.active_count(), 0);
+        let received = target.received_requests().await.unwrap();
+        assert_eq!(received.len(), 1);
+
+        // Drain must also stop waiting once timeout elapses
+        dispatcher.spawn_callbacks(
+            vec![PreparedCallback {
+                url: format!("{}/delayed-hook", target.uri()),
+                method: "POST".to_string(),
+                headers: HashMap::new(),
+                body: Bytes::new(),
+                delay: Some(Duration::from_millis(500)),
+                timeout: Duration::from_secs(2),
+            }],
+            &HashMap::new(),
+            "/orders",
+            "req-drain-2",
+        );
+        let started = std::time::Instant::now();
+        dispatcher.drain(Duration::from_millis(40)).await;
+        assert!(started.elapsed() < Duration::from_millis(300));
     }
 }
