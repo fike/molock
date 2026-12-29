@@ -11,7 +11,9 @@ const fn is_false(value: &bool) -> bool {
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct Config {
+    #[serde(default)]
     pub server: ServerConfig,
+    #[serde(default)]
     pub telemetry: TelemetryConfig,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub proxy: Option<ProxyConfig>,
@@ -391,11 +393,35 @@ impl Default for Response {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(untagged)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Delay {
     Fixed(String),
     Range(String),
+}
+
+impl Serialize for Delay {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        match self {
+            Self::Fixed(s) | Self::Range(s) => serializer.serialize_str(s),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for Delay {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let s = String::deserialize(deserializer)?;
+        if s.contains('-') {
+            Ok(Self::Range(s))
+        } else {
+            Ok(Self::Fixed(s))
+        }
+    }
 }
 
 impl Delay {
@@ -600,6 +626,37 @@ mod tests {
         assert_eq!(
             endpoint.query_regex.as_ref().unwrap().get("page"),
             Some(&"^[0-9]+$".to_string())
+        );
+    }
+
+    #[test]
+    fn test_delay_deserialization_and_serialization() {
+        let fixed: Delay = serde_json::from_str(r#""100ms""#).unwrap();
+        assert_eq!(fixed, Delay::Fixed("100ms".to_string()));
+        assert_eq!(serde_json::to_string(&fixed).unwrap(), r#""100ms""#);
+
+        let range: Delay = serde_json::from_str(r#""20ms-80ms""#).unwrap();
+        assert_eq!(range, Delay::Range("20ms-80ms".to_string()));
+        assert_eq!(serde_json::to_string(&range).unwrap(), r#""20ms-80ms""#);
+    }
+
+    #[test]
+    fn test_config_deserialization_defaults_server_and_telemetry() {
+        let yaml = r#"
+endpoints:
+  - name: "Minimal"
+    method: GET
+    path: "/minimal"
+    responses:
+      - status: 200
+        delay: 20ms-80ms
+"#;
+        let config: Config = serde_saphyr::from_str(yaml).unwrap();
+        assert_eq!(config.server.port, 8080);
+        assert!(config.telemetry.enabled);
+        assert_eq!(
+            config.endpoints[0].responses[0].delay,
+            Some(Delay::Range("20ms-80ms".to_string()))
         );
     }
 }

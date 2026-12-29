@@ -11,14 +11,15 @@ use std::collections::{BTreeMap, HashMap};
 #[derive(Clone)]
 pub struct RuleMatcher {
     endpoints: Vec<Endpoint>,
+    orig_indices: Vec<usize>,
     routers: HashMap<String, matchit::Router<Vec<usize>>>,
     dynamic_fallback_indices: HashMap<String, Vec<usize>>,
     uninserted_fallback_indices: HashMap<String, Vec<usize>>,
     custom_regex_indices: HashMap<String, Vec<usize>>,
     path_patterns: HashMap<String, Regex>,
-    custom_path_regexes: HashMap<String, Regex>,
-    headers_regexes: HashMap<String, HashMap<String, Regex>>,
-    query_regexes: HashMap<String, HashMap<String, Regex>>,
+    custom_path_regexes: HashMap<usize, Regex>,
+    headers_regexes: HashMap<usize, HashMap<String, Regex>>,
+    query_regexes: HashMap<usize, HashMap<String, Regex>>,
 }
 
 impl RuleMatcher {
@@ -27,17 +28,18 @@ impl RuleMatcher {
     /// # Errors
     ///
     /// Returns an error if any `path_regex`, `headers_regex`, or `query_regex` fails to compile.
-    pub fn try_new(mut endpoints: Vec<Endpoint>) -> anyhow::Result<Self> {
+    pub fn try_new(endpoints: Vec<Endpoint>) -> anyhow::Result<Self> {
         let mut path_patterns = HashMap::new();
         let mut custom_path_regexes = HashMap::new();
         let mut headers_regexes = HashMap::new();
         let mut query_regexes = HashMap::new();
 
-        // Sort endpoints by precedence:
+        // Sort endpoints by precedence while preserving original indices:
         // 1. Static paths > Parameterized (:param) > Wildcards (*)
         // 2. Longer paths before shorter paths
         // 3. More constrained endpoints (headers/query/path regex) before less constrained
-        endpoints.sort_by(|a, b| {
+        let mut indexed: Vec<(usize, Endpoint)> = endpoints.into_iter().enumerate().collect();
+        indexed.sort_by(|(_, a), (_, b)| {
             let a_score = Self::path_specificity_score(&a.path);
             let b_score = Self::path_specificity_score(&b.path);
 
@@ -46,6 +48,7 @@ impl RuleMatcher {
                 .then_with(|| b.path.len().cmp(&a.path.len()))
                 .then_with(|| Self::constraint_count(b).cmp(&Self::constraint_count(a)))
         });
+        let (orig_indices, endpoints): (Vec<usize>, Vec<Endpoint>) = indexed.into_iter().unzip();
 
         // Pre-compile regexes first and index route groups per HTTP method.
         let mut pattern_groups: HashMap<String, BTreeMap<String, Vec<usize>>> = HashMap::new();
@@ -71,7 +74,7 @@ impl RuleMatcher {
                         path_re_str, endpoint.name
                     )
                 })?;
-                custom_path_regexes.insert(endpoint.name.clone(), re);
+                custom_path_regexes.insert(idx, re);
                 custom_regex_indices
                     .entry(method_upper.clone())
                     .or_default()
@@ -89,7 +92,7 @@ impl RuleMatcher {
                     })?;
                     re_map.insert(header.to_lowercase(), re);
                 }
-                headers_regexes.insert(endpoint.name.clone(), re_map);
+                headers_regexes.insert(idx, re_map);
             }
 
             if let Some(ref query_regex_map) = endpoint.query_regex {
@@ -103,7 +106,7 @@ impl RuleMatcher {
                     })?;
                     re_map.insert(param.clone(), re);
                 }
-                query_regexes.insert(endpoint.name.clone(), re_map);
+                query_regexes.insert(idx, re_map);
             }
 
             if endpoint.path_regex.is_some() {
@@ -182,6 +185,7 @@ impl RuleMatcher {
 
         Ok(Self {
             endpoints,
+            orig_indices,
             routers,
             dynamic_fallback_indices,
             uninserted_fallback_indices,
@@ -320,31 +324,47 @@ impl RuleMatcher {
         headers: &HashMap<String, String>,
         query: &str,
     ) -> Result<&Endpoint, RuleError> {
+        self.find_match_with_index(method, path, headers, query)
+            .map(|(_, endpoint)| endpoint)
+    }
+
+    /// Finds a matching endpoint and returns `(original_index, &Endpoint)`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RuleError::RouteNotFound`] if no matching endpoint is found.
+    pub(crate) fn find_match_with_index(
+        &self,
+        method: &str,
+        path: &str,
+        headers: &HashMap<String, String>,
+        query: &str,
+    ) -> Result<(usize, &Endpoint), RuleError> {
         let normalized_request_path = Self::normalize_path(path);
         let method_upper = method.to_ascii_uppercase();
 
-        let radix_match =
-            self.routers.get(&method_upper).and_then(|router| {
-                router
-                    .at(&normalized_request_path)
-                    .ok()
-                    .and_then(|matched| {
-                        matched.value.iter().copied().find(|&idx| {
-                            self.matches_constraints(&self.endpoints[idx], headers, query)
-                        })
-                    })
-            });
+        let radix_match = self.routers.get(&method_upper).and_then(|router| {
+            router
+                .at(&normalized_request_path)
+                .ok()
+                .and_then(|matched| {
+                    matched
+                        .value
+                        .iter()
+                        .copied()
+                        .find(|&idx| self.matches_constraints(idx, headers, query))
+                })
+        });
 
         let custom_match = self
             .custom_regex_indices
             .get(&method_upper)
             .and_then(|indices| {
                 indices.iter().copied().find(|&idx| {
-                    let ep = &self.endpoints[idx];
                     self.custom_path_regexes
-                        .get(&ep.name)
+                        .get(&idx)
                         .is_some_and(|re| re.is_match(&normalized_request_path))
-                        && self.matches_constraints(ep, headers, query)
+                        && self.matches_constraints(idx, headers, query)
                 })
             });
 
@@ -369,12 +389,12 @@ impl RuleMatcher {
                 .find(|&idx| {
                     let ep = &self.endpoints[idx];
                     self.matches_path(&ep.path, &normalized_request_path)
-                        && self.matches_constraints(ep, headers, query)
+                        && self.matches_constraints(idx, headers, query)
                 })
         });
 
         if let Some(winner) = earlier_fallback.or(best_indexed) {
-            return Ok(&self.endpoints[winner]);
+            return Ok((self.orig_indices[winner], &self.endpoints[winner]));
         }
 
         Err(RuleError::RouteNotFound {
@@ -385,15 +405,15 @@ impl RuleMatcher {
 
     fn matches_constraints(
         &self,
-        endpoint: &Endpoint,
+        endpoint_idx: usize,
         headers: &HashMap<String, String>,
         query: &str,
     ) -> bool {
-        self.matches_headers(&endpoint.name, headers) && self.matches_query(&endpoint.name, query)
+        self.matches_headers(endpoint_idx, headers) && self.matches_query(endpoint_idx, query)
     }
 
-    fn matches_headers(&self, endpoint_name: &str, headers: &HashMap<String, String>) -> bool {
-        if let Some(re_map) = self.headers_regexes.get(endpoint_name) {
+    fn matches_headers(&self, endpoint_idx: usize, headers: &HashMap<String, String>) -> bool {
+        if let Some(re_map) = self.headers_regexes.get(&endpoint_idx) {
             for (header_name, re) in re_map {
                 let found = headers
                     .iter()
@@ -412,17 +432,15 @@ impl RuleMatcher {
         true
     }
 
-    fn matches_query(&self, endpoint_name: &str, query: &str) -> bool {
-        if let Some(re_map) = self.query_regexes.get(endpoint_name) {
+    fn matches_query(&self, endpoint_idx: usize, query: &str) -> bool {
+        if let Some(re_map) = self.query_regexes.get(&endpoint_idx) {
             for (param_name, re) in re_map {
-                let found = query
-                    .split('&')
-                    .filter_map(|s| s.split_once('='))
-                    .find(|(k, _)| k == param_name);
+                let found = url::form_urlencoded::parse(query.as_bytes())
+                    .find(|(k, _)| k.as_ref() == param_name.as_str());
 
                 match found {
                     Some((_, v)) => {
-                        if !re.is_match(v) {
+                        if !re.is_match(v.as_ref()) {
                             return false;
                         }
                     }
@@ -527,7 +545,8 @@ impl RuleMatcher {
                 }
                 _ => {
                     if !in_param {
-                        pattern.push(c);
+                        let mut buf = [0_u8; 4];
+                        pattern.push_str(&regex::escape(c.encode_utf8(&mut buf)));
                     }
                 }
             }
@@ -906,5 +925,120 @@ mod tests {
                 .name,
             "unconstrained"
         );
+    }
+
+    #[test]
+    fn test_query_regex_url_decoding() {
+        let mut endpoint = create_test_endpoint("query_decoded", "/search");
+        endpoint.query_regex = Some(HashMap::from([(
+            "name".to_string(),
+            "^hello world$".to_string(),
+        )]));
+        let matcher = RuleMatcher::new(vec![endpoint]);
+
+        assert!(matcher
+            .find_match_with_context("GET", "/search", &HashMap::new(), "name=hello%20world")
+            .is_ok());
+        assert!(matcher
+            .find_match_with_context("GET", "/search", &HashMap::new(), "name=hello+world")
+            .is_ok());
+        assert!(matcher
+            .find_match_with_context("GET", "/search", &HashMap::new(), "name=other")
+            .is_err());
+
+        let mut encoded_key_ep = create_test_endpoint("encoded_key", "/search2");
+        encoded_key_ep.query_regex = Some(HashMap::from([(
+            "user name".to_string(),
+            "^alice smith$".to_string(),
+        )]));
+        let matcher2 = RuleMatcher::new(vec![encoded_key_ep]);
+        assert!(matcher2
+            .find_match_with_context(
+                "GET",
+                "/search2",
+                &HashMap::new(),
+                "user%20name=alice%20smith"
+            )
+            .is_ok());
+    }
+
+    #[test]
+    fn test_compile_path_pattern_escapes_literal_chars() {
+        let endpoints = vec![
+            create_test_endpoint("dot_complex", "/v1.0/prefix-:id/*"),
+            create_test_endpoint("paren_complex", "/api/item(1)/prefix-:id/*"),
+        ];
+        let matcher = RuleMatcher::new(endpoints);
+
+        assert!(matcher.find_match("GET", "/v1.0/prefix-42/docs").is_ok());
+        assert!(matcher.find_match("GET", "/v1X0/prefix-42/docs").is_err());
+
+        assert!(matcher
+            .find_match("GET", "/api/item(1)/prefix-7/info")
+            .is_ok());
+        assert!(matcher
+            .find_match("GET", "/api/item1/prefix-7/info")
+            .is_err());
+    }
+
+    #[test]
+    fn test_duplicate_endpoint_names_isolated_in_matcher() {
+        let mut ep_a = create_test_endpoint("SharedName", "/items");
+        ep_a.method = "GET".to_string();
+        ep_a.headers_regex = Some(HashMap::from([(
+            "X-Mode".to_string(),
+            "^read$".to_string(),
+        )]));
+
+        let mut ep_b = create_test_endpoint("SharedName", "/items");
+        ep_b.method = "POST".to_string();
+        ep_b.query_regex = Some(HashMap::from([("v".to_string(), "^2$".to_string())]));
+
+        let matcher = RuleMatcher::new(vec![ep_a, ep_b]);
+
+        // GET /items must only check ep_a's headers_regex (not ep_b's query_regex)
+        let get_headers = HashMap::from([("x-mode".to_string(), "read".to_string())]);
+        assert!(matcher
+            .find_match_with_context("GET", "/items", &get_headers, "")
+            .is_ok());
+        assert!(matcher
+            .find_match_with_context("GET", "/items", &HashMap::new(), "")
+            .is_err());
+
+        // POST /items must only check ep_b's query_regex (not ep_a's headers_regex)
+        assert!(matcher
+            .find_match_with_context("POST", "/items", &HashMap::new(), "v=2")
+            .is_ok());
+        assert!(matcher
+            .find_match_with_context("POST", "/items", &HashMap::new(), "v=1")
+            .is_err());
+    }
+
+    #[test]
+    fn test_find_match_with_index_preserves_original_index_after_sorting() {
+        let endpoints = vec![
+            create_test_endpoint("wild", "/*"),
+            create_test_endpoint("param", "/users/:id"),
+            create_test_endpoint("static_me", "/users/me"),
+        ];
+        let matcher = RuleMatcher::new(endpoints);
+
+        let (idx_me, ep_me) = matcher
+            .find_match_with_index("GET", "/users/me", &HashMap::new(), "")
+            .unwrap();
+        assert_eq!(idx_me, 2);
+        assert_eq!(ep_me.name, "static_me");
+
+        let (idx_param, ep_param) = matcher
+            .find_match_with_index("GET", "/users/42", &HashMap::new(), "")
+            .unwrap();
+        assert_eq!(idx_param, 1);
+        assert_eq!(ep_param.name, "param");
+
+        let (idx_wild, ep_wild) = matcher
+            .find_match_with_index("GET", "/other/path", &HashMap::new(), "")
+            .unwrap();
+        assert_eq!(idx_wild, 0);
+        assert_eq!(ep_wild.name, "wild");
     }
 }

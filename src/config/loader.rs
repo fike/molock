@@ -207,7 +207,7 @@ impl ConfigLoader {
             }
         }
 
-        if config.telemetry.sampling_rate < 0.0 || config.telemetry.sampling_rate > 1.0 {
+        if !(0.0..=1.0).contains(&config.telemetry.sampling_rate) {
             anyhow::bail!("Sampling rate must be between 0.0 and 1.0");
         }
 
@@ -220,8 +220,12 @@ impl ConfigLoader {
             Self::validate_proxy_config(proxy, "global proxy")?;
         }
 
+        let mut seen_names = std::collections::HashSet::with_capacity(config.endpoints.len());
         for endpoint in &config.endpoints {
             Self::validate_endpoint(endpoint)?;
+            if !seen_names.insert(endpoint.name.as_str()) {
+                anyhow::bail!("Duplicate endpoint name '{}'", endpoint.name);
+            }
         }
 
         Ok(())
@@ -1738,5 +1742,56 @@ endpoints:
         )
         .unwrap();
         assert!(ConfigLoader::from_file(&bad_file_cfg).is_err());
+    }
+
+    #[test]
+    fn test_load_error_injection_example_config() {
+        let cfg = ConfigLoader::from_file("config/examples/error-injection.yaml").unwrap();
+        let slow_timeout = cfg
+            .endpoints
+            .iter()
+            .find(|ep| ep.name == "Slow Timeout")
+            .unwrap();
+        assert_eq!(
+            slow_timeout.responses[0].delay,
+            Some(crate::config::types::Delay::Range("1s-3s".to_string()))
+        );
+    }
+
+    #[test]
+    fn test_duplicate_endpoint_name_rejected() {
+        let yaml = r#"
+endpoints:
+  - name: "Duplicate Endpoint"
+    method: GET
+    path: "/first"
+    responses:
+      - status: 200
+  - name: "Duplicate Endpoint"
+    method: POST
+    path: "/second"
+    responses:
+      - status: 201
+"#;
+        let err = ConfigLoader::parse_str(yaml).unwrap_err();
+        assert!(
+            err.to_string().contains("Duplicate Endpoint"),
+            "Expected duplicate endpoint name in error, got: {err}"
+        );
+    }
+
+    #[test]
+    fn test_nan_sampling_rate_rejected() {
+        let yaml = r#"
+telemetry:
+  enabled: true
+  sampling_rate: .nan
+endpoints: []
+"#;
+        let err = ConfigLoader::parse_str(yaml).unwrap_err();
+        assert!(
+            err.to_string().contains("Sampling rate must be between"),
+            "Expected sampling rate error for NaN, got: {err}"
+        );
     }
 }
