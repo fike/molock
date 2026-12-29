@@ -71,7 +71,13 @@ export default definePipeline({
     step("deny-check", {
       priority: "fast",
       command: ["./scripts/check-cargo-deny.sh"],
-      inputs: ["Cargo.toml", "Cargo.lock", "deny.toml", "scripts/check-cargo-deny.sh"],
+      inputs: [
+        "Cargo.toml",
+        "Cargo.lock",
+        "deny.toml",
+        "benches/matcher_bench.rs",
+        "scripts/check-cargo-deny.sh",
+      ],
       resources: { vcpus: 2, memory_mb: 1024, timeout_ms: 300000 },
     }),
     step("audit-rustsec", {
