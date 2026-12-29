@@ -167,7 +167,6 @@ export default definePipeline({
       ],
       inputs: ["Cargo.toml", "Cargo.lock", "src/**/*.rs", "tests/**/*.rs", "config/**/*"],
       env_allowlist: ["CARGO_TARGET_DIR"],
-      distiller: "cargo",
       resources: { vcpus: 4, memory_mb: 4096, timeout_ms: 480000 },
     }),
 
