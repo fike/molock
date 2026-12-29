@@ -56,20 +56,21 @@ impl opentelemetry::propagation::Extractor for ActixHeaderExtractor<'_> {
     }
 }
 
-/// Initializes OpenTelemetry tracing.
+/// Initializes OpenTelemetry tracing (or console-only tracing when `config.enabled` is `false`).
 ///
 /// # Errors
 ///
 /// Returns an error if the tracer or logger providers cannot be built or initialized.
 #[cfg(feature = "otel")]
 pub fn init_tracing(config: &TelemetryConfig) -> anyhow::Result<()> {
-    if !config.enabled {
-        info!("Tracing is disabled");
+    if tracing::dispatcher::has_been_set() {
+        info!("A tracing subscriber is already set, skipping initialization");
         return Ok(());
     }
 
-    if tracing::dispatcher::has_been_set() {
-        info!("A tracing subscriber is already set, skipping initialization");
+    if !config.enabled {
+        init_console_subscriber(config);
+        info!("Telemetry tracing is disabled; console logging initialized");
         return Ok(());
     }
 
@@ -228,19 +229,15 @@ fn init_global_settings(tracer_provider: SdkTracerProvider) {
     otel_direct::init_direct_tracer(Arc::new(tracer_provider));
 }
 
-#[cfg(feature = "otel")]
-fn setup_subscriber(config: &TelemetryConfig, logger_provider: &SdkLoggerProvider) {
-    let tracer = opentelemetry::global::tracer("molock");
-    let telemetry_layer = tracing_opentelemetry::layer().with_tracer(tracer);
-    let otel_log_layer =
-        opentelemetry_appender_tracing::layer::OpenTelemetryTracingBridge::new(logger_provider);
+fn build_env_filter(config: &TelemetryConfig) -> tracing_subscriber::EnvFilter {
+    tracing_subscriber::EnvFilter::try_from_default_env()
+        .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new(&config.log_level))
+}
 
-    let subscriber = Registry::default()
-        .with(tracing_subscriber::EnvFilter::new(&config.log_level))
-        .with(telemetry_layer)
-        .with(otel_log_layer);
+fn init_console_subscriber(config: &TelemetryConfig) {
+    let subscriber = Registry::default().with(build_env_filter(config));
 
-    if config.log_format == "json" {
+    if config.log_format.eq_ignore_ascii_case("json") {
         let _ = subscriber
             .with(tracing_subscriber::fmt::layer().json())
             .try_init();
@@ -249,35 +246,46 @@ fn setup_subscriber(config: &TelemetryConfig, logger_provider: &SdkLoggerProvide
     }
 }
 
-/// Initializes tracing when OpenTelemetry is disabled.
-///
-/// # Errors
-///
-/// This function is infallible but returns `Result` for API consistency.
-#[cfg(not(feature = "otel"))]
-pub fn init_tracing(config: &TelemetryConfig) -> anyhow::Result<()> {
-    if !config.enabled {
-        info!("Tracing is disabled");
-        return Ok(());
-    }
+#[cfg(feature = "otel")]
+fn setup_subscriber(config: &TelemetryConfig, logger_provider: &SdkLoggerProvider) {
+    let tracer = opentelemetry::global::tracer("molock");
+    let telemetry_layer = tracing_opentelemetry::layer().with_tracer(tracer);
+    let otel_log_layer =
+        opentelemetry_appender_tracing::layer::OpenTelemetryTracingBridge::new(logger_provider);
 
-    if tracing::dispatcher::has_been_set() {
-        info!("A tracing subscriber is already set, skipping initialization");
-        return Ok(());
-    }
+    let subscriber = Registry::default()
+        .with(build_env_filter(config))
+        .with(telemetry_layer)
+        .with(otel_log_layer);
 
-    let subscriber =
-        Registry::default().with(tracing_subscriber::EnvFilter::new(&config.log_level));
-
-    if config.log_format == "json" {
+    if config.log_format.eq_ignore_ascii_case("json") {
         let _ = subscriber
             .with(tracing_subscriber::fmt::layer().json())
             .try_init();
     } else {
         let _ = subscriber.with(tracing_subscriber::fmt::layer()).try_init();
     }
+}
 
-    info!("Basic tracing initialized successfully");
+/// Initializes tracing when OpenTelemetry is disabled at compile time.
+///
+/// # Errors
+///
+/// This function is infallible but returns `Result` for API consistency.
+#[cfg(not(feature = "otel"))]
+pub fn init_tracing(config: &TelemetryConfig) -> anyhow::Result<()> {
+    if tracing::dispatcher::has_been_set() {
+        info!("A tracing subscriber is already set, skipping initialization");
+        return Ok(());
+    }
+
+    init_console_subscriber(config);
+
+    if config.enabled {
+        info!("Basic tracing initialized successfully");
+    } else {
+        info!("Telemetry tracing is disabled; console logging initialized");
+    }
     Ok(())
 }
 

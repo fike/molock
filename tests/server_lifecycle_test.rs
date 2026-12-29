@@ -213,3 +213,328 @@ async fn test_binary_sigterm_drains_mock_and_admin_ports() {
     assert!(client.get(&mock_url).send().await.is_err());
     assert!(client.get(&admin_url).send().await.is_err());
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn test_binary_emits_console_logs_when_telemetry_disabled() {
+    struct ChildGuard(Option<std::process::Child>);
+    impl Drop for ChildGuard {
+        fn drop(&mut self) {
+            if let Some(mut child) = self.0.take() {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+        }
+    }
+
+    let mock_probe = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let mock_port = mock_probe.local_addr().unwrap().port();
+    drop(mock_probe);
+
+    let dir = tempfile::tempdir().unwrap();
+    let cfg_path = dir.path().join("console-logs.yaml");
+    std::fs::write(
+        &cfg_path,
+        format!(
+            "server:\n  host: 127.0.0.1\n  port: {mock_port}\n  workers: 1\ntelemetry:\n  enabled: false\n  log_level: info\n  log_format: pretty\nendpoints:\n  - name: \"Ping\"\n    method: GET\n    path: \"/ping\"\n    responses:\n      - status: 200\n        body: \"pong\"\n        default: true\n"
+        ),
+    )
+    .unwrap();
+
+    let child = std::process::Command::new(env!("CARGO_BIN_EXE_molock"))
+        .arg("--config")
+        .arg(&cfg_path)
+        .env_remove("RUST_LOG")
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .expect("Failed to spawn molock binary");
+    let mut guard = ChildGuard(Some(child));
+
+    let client = reqwest::Client::new();
+    let mock_url = format!("http://127.0.0.1:{mock_port}/ping");
+
+    let mut ready = false;
+    for _ in 0..50 {
+        if client
+            .get(&mock_url)
+            .send()
+            .await
+            .is_ok_and(|r| r.status() == 200)
+        {
+            ready = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(ready, "Timed out waiting for mock listener");
+
+    let pid = guard.0.as_ref().unwrap().id();
+    let kill_status = std::process::Command::new("kill")
+        .args(["-TERM", &pid.to_string()])
+        .status()
+        .expect("Failed to send SIGTERM");
+    assert!(kill_status.success());
+
+    let child = guard.0.take().unwrap();
+    let output = timeout(
+        Duration::from_secs(5),
+        tokio::task::spawn_blocking(move || child.wait_with_output()),
+    )
+    .await
+    .expect("Timed out waiting for molock process to exit on SIGTERM")
+    .unwrap()
+    .unwrap();
+
+    let combined = format!(
+        "{}\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        combined.contains("Molock server is running on"),
+        "Expected startup log on stdout/stderr when telemetry.enabled is false; got:\n{combined}"
+    );
+    assert!(
+        combined.contains("Request successful") || combined.contains("Telemetry is disabled"),
+        "Expected operational/telemetry logs on stdout/stderr when telemetry.enabled is false; got:\n{combined}"
+    );
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn test_binary_emits_json_console_logs_and_respects_rust_log_when_telemetry_disabled() {
+    struct ChildGuard(Option<std::process::Child>);
+    impl Drop for ChildGuard {
+        fn drop(&mut self) {
+            if let Some(mut child) = self.0.take() {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+        }
+    }
+
+    let mock_probe = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let mock_port = mock_probe.local_addr().unwrap().port();
+    drop(mock_probe);
+
+    let dir = tempfile::tempdir().unwrap();
+    let cfg_path = dir.path().join("console-json-logs.yaml");
+    std::fs::write(
+        &cfg_path,
+        format!(
+            "server:\n  host: 127.0.0.1\n  port: {mock_port}\n  workers: 1\ntelemetry:\n  enabled: false\n  log_level: error\n  log_format: json\nendpoints:\n  - name: \"Ping\"\n    method: GET\n    path: \"/ping\"\n    responses:\n      - status: 200\n        body: \"pong\"\n        default: true\n"
+        ),
+    )
+    .unwrap();
+
+    let child = std::process::Command::new(env!("CARGO_BIN_EXE_molock"))
+        .arg("--config")
+        .arg(&cfg_path)
+        .env("RUST_LOG", "info")
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .expect("Failed to spawn molock binary");
+    let mut guard = ChildGuard(Some(child));
+
+    let client = reqwest::Client::new();
+    let mock_url = format!("http://127.0.0.1:{mock_port}/ping");
+
+    let mut ready = false;
+    for _ in 0..50 {
+        if client
+            .get(&mock_url)
+            .send()
+            .await
+            .is_ok_and(|r| r.status() == 200)
+        {
+            ready = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(ready, "Timed out waiting for mock listener");
+
+    let pid = guard.0.as_ref().unwrap().id();
+    let kill_status = std::process::Command::new("kill")
+        .args(["-TERM", &pid.to_string()])
+        .status()
+        .expect("Failed to send SIGTERM");
+    assert!(kill_status.success());
+
+    let child = guard.0.take().unwrap();
+    let output = timeout(
+        Duration::from_secs(5),
+        tokio::task::spawn_blocking(move || child.wait_with_output()),
+    )
+    .await
+    .expect("Timed out waiting for molock process to exit on SIGTERM")
+    .unwrap()
+    .unwrap();
+
+    let combined = format!(
+        "{}\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let json_lines: Vec<serde_json::Value> = combined
+        .lines()
+        .filter(|line| line.trim_start().starts_with('{'))
+        .filter_map(|line| serde_json::from_str(line).ok())
+        .collect();
+    assert!(
+        !json_lines.is_empty(),
+        "Expected JSON log lines on stdout/stderr when log_format is json and RUST_LOG=info; got:\n{combined}"
+    );
+    assert!(
+        combined.contains("Molock server is running on"),
+        "Expected RUST_LOG=info to override log_level=error; got:\n{combined}"
+    );
+}
+
+#[test]
+fn test_grafana_dashboard_and_datasources_parity() {
+    use serde::de::{Deserializer, MapAccess, SeqAccess, Visitor};
+    use std::collections::HashSet;
+    use std::fmt;
+    use std::path::Path;
+
+    struct NoDuplicateKeys;
+    impl<'de> serde::de::DeserializeSeed<'de> for NoDuplicateKeys {
+        type Value = ();
+        fn deserialize<D: Deserializer<'de>>(self, deserializer: D) -> Result<(), D::Error> {
+            deserializer.deserialize_any(self)
+        }
+    }
+    impl<'de> Visitor<'de> for NoDuplicateKeys {
+        type Value = ();
+        fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            f.write_str("any valid JSON without duplicate object keys")
+        }
+        fn visit_bool<E>(self, _: bool) -> Result<(), E> {
+            Ok(())
+        }
+        fn visit_i64<E>(self, _: i64) -> Result<(), E> {
+            Ok(())
+        }
+        fn visit_u64<E>(self, _: u64) -> Result<(), E> {
+            Ok(())
+        }
+        fn visit_f64<E>(self, _: f64) -> Result<(), E> {
+            Ok(())
+        }
+        fn visit_str<E>(self, _: &str) -> Result<(), E> {
+            Ok(())
+        }
+        fn visit_unit<E>(self) -> Result<(), E> {
+            Ok(())
+        }
+        fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<(), A::Error> {
+            while seq.next_element_seed(NoDuplicateKeys)?.is_some() {}
+            Ok(())
+        }
+        fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<(), A::Error> {
+            let mut seen = HashSet::new();
+            while let Some(key) = map.next_key::<String>()? {
+                if !seen.insert(key.clone()) {
+                    return Err(serde::de::Error::custom(format!(
+                        "duplicate JSON key: {key}"
+                    )));
+                }
+                map.next_value_seed(NoDuplicateKeys)?;
+            }
+            Ok(())
+        }
+    }
+
+    let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+    if !manifest_dir.join("deployment").exists() {
+        return;
+    }
+    let backup_path = manifest_dir.join("deployment/dashboards/molock-overview.json.backup");
+    assert!(
+        !backup_path.exists(),
+        "Backup file {} should be deleted",
+        backup_path.display()
+    );
+
+    let datasources_raw =
+        std::fs::read_to_string(manifest_dir.join("deployment/grafana-datasources.yml"))
+            .expect("Failed to read grafana-datasources.yml");
+    let datasources_yaml: serde_json::Value =
+        serde_saphyr::from_str(&datasources_raw).expect("Invalid grafana-datasources.yml");
+    let datasources = datasources_yaml["datasources"]
+        .as_array()
+        .expect("datasources must be a YAML sequence");
+    let prom_ds = datasources
+        .iter()
+        .find(|ds| ds["type"] == "prometheus")
+        .expect("Prometheus datasource must exist");
+    assert_eq!(
+        prom_ds["uid"].as_str(),
+        Some("prometheus"),
+        "Prometheus datasource must declare uid: prometheus"
+    );
+
+    let dashboard_raw =
+        std::fs::read_to_string(manifest_dir.join("deployment/dashboards/molock-overview.json"))
+            .expect("Failed to read molock-overview.json");
+    let mut de = serde_json::Deserializer::from_str(&dashboard_raw);
+    serde::de::DeserializeSeed::deserialize(NoDuplicateKeys, &mut de)
+        .expect("molock-overview.json must not contain duplicate keys");
+
+    let dashboard: serde_json::Value =
+        serde_json::from_str(&dashboard_raw).expect("molock-overview.json must be valid JSON");
+    let panels = dashboard["panels"]
+        .as_array()
+        .expect("dashboard.panels must be an array");
+
+    for panel in panels {
+        assert_eq!(
+            panel["datasource"]["uid"].as_str(),
+            Some("prometheus"),
+            "Panel {:?} datasource.uid must be prometheus",
+            panel["id"]
+        );
+        let targets = panel["targets"]
+            .as_array()
+            .expect("panel.targets must be an array");
+        for target in targets {
+            assert_eq!(
+                target["datasource"]["uid"].as_str(),
+                Some("prometheus"),
+                "Target in panel {:?} datasource.uid must be prometheus",
+                panel["id"]
+            );
+        }
+    }
+
+    let find_panel = |id: u64| -> &serde_json::Value {
+        panels
+            .iter()
+            .find(|p| p["id"].as_u64() == Some(id))
+            .unwrap_or_else(|| panic!("Missing panel id {id}"))
+    };
+
+    assert_eq!(
+        find_panel(2)["targets"][0]["expr"].as_str(),
+        Some("rate(http_server_request_count_total[5m])")
+    );
+    assert_eq!(
+        find_panel(3)["targets"][0]["expr"].as_str(),
+        Some("histogram_quantile(0.95, sum by (le, http_route) (rate(http_server_request_duration_milliseconds_bucket[5m])))")
+    );
+    assert_eq!(
+        find_panel(4)["targets"][0]["expr"].as_str(),
+        Some("sum by (http_response_status_code) (rate(http_server_request_count_total[5m]))")
+    );
+    assert_eq!(
+        find_panel(4)["targets"][0]["legendFormat"].as_str(),
+        Some("{{http_response_status_code}}")
+    );
+    assert_eq!(
+        find_panel(5)["targets"][0]["expr"].as_str(),
+        Some("rate(http_server_request_errors_total[5m])")
+    );
+}
