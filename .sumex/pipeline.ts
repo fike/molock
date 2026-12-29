@@ -78,7 +78,10 @@ export default definePipeline({
       resources: { vcpus: 2, memory_mb: 1024, timeout_ms: 120000 },
     }),
     step("sast-uirapia", {
-      command: ["uirapia", "scan", "."],
+      commands: [
+        ["uirapia", "advisories", "sync", "."],
+        ["uirapia", "scan", ".", "--require-fresh-advisories"],
+      ],
       inputs: [
         "Cargo.toml",
         "Cargo.lock",
@@ -101,7 +104,7 @@ export default definePipeline({
         "uirapia.toml",
         ".uirapia-baseline.json",
       ],
-      resources: { vcpus: 2, memory_mb: 1024, timeout_ms: 60000 },
+      resources: { vcpus: 2, memory_mb: 1024, timeout_ms: 120000 },
     }),
     step("docs-build", {
       command: ["mdbook", "build", "docs/book"],

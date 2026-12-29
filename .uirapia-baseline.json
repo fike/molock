@@ -1,16 +1,47 @@
 {
-  "entries": [
+  "@context": "https://openvex.dev/ns/v0.2.0",
+  "@id": "https://github.com/fike/molock/.uirapia-baseline.json",
+  "author": "Molock Maintainers",
+  "role": "Maintainer",
+  "timestamp": "2026-12-21T19:40:00Z",
+  "version": 1,
+  "tooling": "uirapia/0.3.0",
+  "statements": [
     {
-      "fingerprint": "e780adcbdecd0f7a4f6200d216b859ab8cc4f9735c50c9ff74fb3a4148dd4ce8",
-      "rule_id": "UIRAPIA-SCA-001",
-      "status": "risk_accepted",
-      "justification": "h2 0.3.27 (RUSTSEC-2026-0258): pulled transitively by actix-http 3.23 (actix-web 4.23.1) with no semver-compatible fix yet; Molock is a CI/testing mock server not exposed to untrusted public HTTP/2 traffic. Tracked in GH#48, .cargo/audit.toml, and deny.toml."
+      "vulnerability": {
+        "@id": "https://osv.dev/vulnerability/RUSTSEC-2026-0258",
+        "name": "RUSTSEC-2026-0258"
+      },
+      "timestamp": "2026-12-21T19:40:00Z",
+      "products": [
+        {
+          "@id": "pkg:cargo/h2@0.3.27",
+          "identifiers": {
+            "purl": "pkg:cargo/h2@0.3.27"
+          }
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_cannot_be_controlled_by_adversary",
+      "impact_statement": "h2 0.3.27 (RUSTSEC-2026-0258): pulled transitively by actix-http 3.23 (actix-web 4.23.1) with no semver-compatible fix yet; Molock is a CI/testing mock server not exposed to untrusted public HTTP/2 traffic. Tracked in GH#48, .cargo/audit.toml, and deny.toml."
     },
     {
-      "fingerprint": "a0674cb67e386035acc7ce18e73ec1c1b6e934a3bb16f58fbe6110b33d92b293",
-      "rule_id": "UIRAPIA-SCA-001",
-      "status": "risk_accepted",
-      "justification": "chrono 0.4.45 (RUSTSEC-2026-0543): unmaintained notice (no security vulnerability or upstream fix version published); future migration to jiff/time tracked in GH#89 and deny.toml."
+      "vulnerability": {
+        "@id": "https://osv.dev/vulnerability/RUSTSEC-2026-0543",
+        "name": "RUSTSEC-2026-0543"
+      },
+      "timestamp": "2026-12-21T19:40:00Z",
+      "products": [
+        {
+          "@id": "pkg:cargo/chrono",
+          "identifiers": {
+            "purl": "pkg:cargo/chrono"
+          }
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_present",
+      "impact_statement": "chrono (RUSTSEC-2026-0543): unmaintained notice (no security vulnerability or upstream fix version published); covers 0.4.x patch updates until migration to jiff/time tracked in GH#89 and deny.toml."
     }
   ]
 }
