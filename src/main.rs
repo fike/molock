@@ -263,8 +263,8 @@ fn start_hot_reload(
         }
     };
 
-    let mut watched_files = collect_watched_files(config_path, initial_config);
-    let mut watched_dirs = collect_watch_dirs(&watched_files);
+    let watched_files = collect_watched_files(config_path, initial_config);
+    let watched_dirs = collect_watch_dirs(&watched_files);
     let primary_dir = canonicalize_path(
         config_path
             .parent()
@@ -294,70 +294,15 @@ fn start_hot_reload(
         .spawn(move || {
             // Keep watcher alive for the lifetime of the background thread
             let mut watcher = watcher;
-            while let Ok(msg) = rx.recv() {
-                let event = match msg {
-                    Ok(ev) => ev,
-                    Err(notify_err) => {
-                        tracing::warn!("Hot-reload file watcher error (continuing): {notify_err}");
-                        continue;
-                    }
-                };
-                if !matches!(
-                    event.kind,
-                    notify::EventKind::Modify(_)
-                        | notify::EventKind::Create(_)
-                        | notify::EventKind::Remove(_)
-                        | notify::EventKind::Access(notify::event::AccessKind::Close(
-                            notify::event::AccessMode::Write
-                        ))
-                ) {
-                    continue;
-                }
-
-                let matches_target = event
-                    .paths
-                    .iter()
-                    .any(|p| watched_files.contains(&canonicalize_path(p)));
-                if !matches_target {
-                    continue;
-                }
-
-                // Coalesce bursty editor writes / atomic renames before reloading
-                while let Ok(coalesced) = rx.recv_timeout(std::time::Duration::from_millis(50)) {
-                    if let Err(notify_err) = coalesced {
-                        tracing::warn!(
-                            "Hot-reload file watcher error during coalesce (continuing): {notify_err}"
-                        );
-                    }
-                }
-
-                info!("Configuration or referenced file modified, reloading...");
-                match molock::rules::reload_rules_and_proxy_from_file(
-                    &config_path,
-                    &rule_engine_swap,
-                    Some(&proxy_swap),
-                ) {
-                    Ok(new_config) => {
-                        let new_files = collect_watched_files(&config_path, &new_config);
-                        let new_dirs = collect_watch_dirs(&new_files);
-                        for dir in new_dirs.difference(&watched_dirs) {
-                            if let Err(e) = watcher.watch(dir, RecursiveMode::NonRecursive) {
-                                tracing::warn!(
-                                    "Failed to watch {} for hot-reload: {e}",
-                                    dir.display()
-                                );
-                            }
-                        }
-                        for dir in watched_dirs.difference(&new_dirs) {
-                            let _ = watcher.unwatch(dir);
-                        }
-                        watched_files = new_files;
-                        watched_dirs = new_dirs;
-                        info!("Configuration reloaded successfully");
-                    }
-                    Err(e) => tracing::error!("Failed to reload configuration: {e}"),
-                }
-            }
+            run_hot_reload_loop_with_watcher(
+                Some(&mut watcher),
+                &rx,
+                &config_path,
+                &rule_engine_swap,
+                Some(&proxy_swap),
+                watched_files,
+                watched_dirs,
+            );
         })
     {
         tracing::error!("Failed to spawn hot-reload thread: {e}");
@@ -365,26 +310,30 @@ fn start_hot_reload(
 }
 
 #[cfg(feature = "hot-reload")]
-fn run_hot_reload_loop(
+fn run_hot_reload_loop_with_watcher<W: notify::Watcher>(
+    mut watcher: Option<&mut W>,
     rx: &std::sync::mpsc::Receiver<notify::Result<notify::Event>>,
     config_path: &Path,
     rule_engine_swap: &ArcSwap<RuleEngine>,
+    proxy_swap: Option<&ArcSwap<Option<ProxyConfig>>>,
+    mut watched_files: HashSet<PathBuf>,
+    mut watched_dirs: HashSet<PathBuf>,
 ) {
-    let target_name = config_path.file_name().map(std::ffi::OsStr::to_os_string);
+    use notify::RecursiveMode;
 
     while let Ok(msg) = rx.recv() {
         let event = match msg {
-            Ok(event) => event,
+            Ok(ev) => ev,
             Err(notify_err) => {
                 tracing::warn!("Hot-reload file watcher error (continuing): {notify_err}");
                 continue;
             }
         };
-
         if !matches!(
             event.kind,
             notify::EventKind::Modify(_)
                 | notify::EventKind::Create(_)
+                | notify::EventKind::Remove(_)
                 | notify::EventKind::Access(notify::event::AccessKind::Close(
                     notify::event::AccessMode::Write
                 ))
@@ -392,9 +341,10 @@ fn run_hot_reload_loop(
             continue;
         }
 
-        let matches_target = event.paths.iter().any(|p| {
-            p == config_path || (target_name.is_some() && p.file_name() == target_name.as_deref())
-        });
+        let matches_target = event
+            .paths
+            .iter()
+            .any(|p| watched_files.contains(&canonicalize_path(p)));
         if !matches_target {
             continue;
         }
@@ -408,12 +358,52 @@ fn run_hot_reload_loop(
             }
         }
 
-        info!("Configuration file modified, reloading...");
-        match molock::rules::reload_rules_from_file(config_path, rule_engine_swap) {
-            Ok(()) => info!("Configuration reloaded successfully"),
+        info!("Configuration or referenced file modified, reloading...");
+        match molock::rules::reload_rules_and_proxy_from_file(
+            config_path,
+            rule_engine_swap,
+            proxy_swap,
+        ) {
+            Ok(new_config) => {
+                let new_files = collect_watched_files(config_path, &new_config);
+                let new_dirs = collect_watch_dirs(&new_files);
+                if let Some(ref mut w) = watcher {
+                    for dir in new_dirs.difference(&watched_dirs) {
+                        if let Err(e) = w.watch(dir, RecursiveMode::NonRecursive) {
+                            tracing::warn!("Failed to watch {} for hot-reload: {e}", dir.display());
+                        }
+                    }
+                    for dir in watched_dirs.difference(&new_dirs) {
+                        let _ = w.unwatch(dir);
+                    }
+                }
+                watched_files = new_files;
+                watched_dirs = new_dirs;
+                info!("Configuration reloaded successfully");
+            }
             Err(e) => tracing::error!("Failed to reload configuration: {e}"),
         }
     }
+}
+
+#[cfg(all(test, feature = "hot-reload"))]
+fn run_hot_reload_loop(
+    rx: &std::sync::mpsc::Receiver<notify::Result<notify::Event>>,
+    config_path: &Path,
+    rule_engine_swap: &ArcSwap<RuleEngine>,
+) {
+    let mut watched_files = HashSet::new();
+    watched_files.insert(canonicalize_path(config_path));
+    let watched_dirs = collect_watch_dirs(&watched_files);
+    run_hot_reload_loop_with_watcher::<notify::RecommendedWatcher>(
+        None,
+        rx,
+        config_path,
+        rule_engine_swap,
+        None,
+        watched_files,
+        watched_dirs,
+    );
 }
 
 #[cfg(not(feature = "hot-reload"))]
