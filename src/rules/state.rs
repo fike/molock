@@ -62,6 +62,10 @@ impl StateManager {
     /// Returns the number of entries currently stored in the state map.
     #[must_use]
     pub fn len(&self) -> usize {
+        let _cap_guard = self
+            .capacity_lock
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         self.counters.len()
     }
 
