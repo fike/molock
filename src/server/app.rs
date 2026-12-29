@@ -5,20 +5,20 @@ use crate::config::Config;
 use crate::rules::RuleEngine;
 use crate::server::callback::CallbackDispatcher;
 use crate::server::journal::RequestJournal;
-use crate::server::openapi::ApiDoc;
+use crate::server::openapi::build_openapi_spec;
 use crate::server::proxy::{ProxyEngine, TrafficRecorder};
 use crate::telemetry::tracer::tracing_middleware;
 use actix_web::dev::Server;
 use actix_web::http::header;
 use actix_web::web;
 use actix_web::App;
+use actix_web::HttpRequest;
 use actix_web::HttpResponse;
 use actix_web::HttpServer;
 use actix_web::Responder;
 use arc_swap::ArcSwap;
 use std::sync::Arc;
 use tracing::info;
-use utoipa::OpenApi;
 use utoipa_swagger_ui::SwaggerUi;
 
 /// Normalizes `admin_prefix` so it has a single leading `/` and no trailing `/`.
@@ -40,6 +40,7 @@ pub fn configure_admin_routes(cfg: &mut web::ServiceConfig, prefix: &str, includ
     let prefix = normalize_admin_prefix(prefix);
     let openapi_path = format!("{prefix}/api-docs/openapi.json");
     let swagger_path = format!("{prefix}/swagger-ui/{{_:.*}}");
+    let prefixed_openapi = build_openapi_spec(&prefix, false);
 
     cfg.service(web::resource(format!("{prefix}/health")).to(crate::server::health_handler))
         .service(web::resource(format!("{prefix}/metrics")).to(crate::server::metrics_handler))
@@ -57,9 +58,10 @@ pub fn configure_admin_routes(cfg: &mut web::ServiceConfig, prefix: &str, includ
                 .route(web::post().to(crate::server::reset_state_handler)),
         )
         .service(web::resource(openapi_path.clone()).to(openapi_json_handler))
-        .service(SwaggerUi::new(swagger_path).url(openapi_path, ApiDoc::openapi()));
+        .service(SwaggerUi::new(swagger_path).url(openapi_path, prefixed_openapi));
 
     if include_root {
+        let root_openapi = build_openapi_spec(&prefix, true);
         cfg.service(web::resource("/health").to(crate::server::health_handler))
             .service(web::resource("/metrics").to(crate::server::metrics_handler))
             .service(
@@ -77,8 +79,7 @@ pub fn configure_admin_routes(cfg: &mut web::ServiceConfig, prefix: &str, includ
             )
             .service(web::resource("/api-docs/openapi.json").to(openapi_json_handler))
             .service(
-                SwaggerUi::new("/swagger-ui/{_:.*}")
-                    .url("/api-docs/openapi.json", ApiDoc::openapi()),
+                SwaggerUi::new("/swagger-ui/{_:.*}").url("/api-docs/openapi.json", root_openapi),
             );
     }
 }
@@ -107,7 +108,8 @@ pub fn bind_admin_server(
     listener: std::net::TcpListener,
     admin_prefix: &str,
 ) -> anyhow::Result<Server> {
-    let default_config = Config::default();
+    let mut default_config = Config::default();
+    default_config.server.admin_prefix = normalize_admin_prefix(admin_prefix);
     let default_engine = Arc::new(RuleEngine::new(&[]));
     let default_state = web::Data::new(AppState::new(default_config, default_engine));
     bind_admin_server_with_state(listener, admin_prefix, default_state)
@@ -333,12 +335,21 @@ where
     Ok(())
 }
 
-async fn openapi_json_handler() -> impl Responder {
-    let openapi = ApiDoc::openapi();
-    let json = serde_json::to_string(&openapi).unwrap();
-    HttpResponse::Ok()
-        .insert_header(header::ContentType::json())
-        .body(json)
+async fn openapi_json_handler(req: HttpRequest, data: web::Data<AppState>) -> impl Responder {
+    let prefix = normalize_admin_prefix(&data.config.server.admin_prefix);
+    let root_relative = req.path() != format!("{prefix}/api-docs/openapi.json");
+    let openapi = build_openapi_spec(&prefix, root_relative);
+    match serde_json::to_string(&openapi) {
+        Ok(json) => HttpResponse::Ok()
+            .insert_header(header::ContentType::json())
+            .body(json),
+        Err(err) => {
+            tracing::error!(error = %err, "Failed to serialize OpenAPI specification");
+            HttpResponse::InternalServerError().json(serde_json::json!({
+                "error": "Failed to serialize OpenAPI specification"
+            }))
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -441,14 +452,92 @@ mod tests {
 
     #[actix_web::test]
     async fn test_openapi_json_handler() {
-        let resp = openapi_json_handler()
+        let mut config = Config::default();
+        config.server.admin_prefix = "/_ctrl".to_string();
+        let state = web::Data::new(AppState::new(config, Arc::new(RuleEngine::new(&[]))));
+
+        let prefixed_req = actix_web::test::TestRequest::get()
+            .uri("/_ctrl/api-docs/openapi.json")
+            .to_http_request();
+        let resp = openapi_json_handler(prefixed_req.clone(), state.clone())
             .await
-            .respond_to(&actix_web::test::TestRequest::default().to_http_request());
+            .respond_to(&prefixed_req);
         assert_eq!(resp.status(), 200);
         assert_eq!(
             resp.headers().get(header::CONTENT_TYPE).unwrap(),
             "application/json"
         );
+        let body = actix_web::body::to_bytes(resp.into_body())
+            .await
+            .ok()
+            .unwrap();
+        let prefixed_json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert!(prefixed_json["paths"]
+            .as_object()
+            .unwrap()
+            .contains_key("/_ctrl/health"));
+
+        let root_req = actix_web::test::TestRequest::get()
+            .uri("/api-docs/openapi.json")
+            .to_http_request();
+        let root_resp = openapi_json_handler(root_req.clone(), state)
+            .await
+            .respond_to(&root_req);
+        assert_eq!(root_resp.status(), 200);
+        let root_body = actix_web::body::to_bytes(root_resp.into_body())
+            .await
+            .ok()
+            .unwrap();
+        let root_json: serde_json::Value = serde_json::from_slice(&root_body).unwrap();
+        assert!(root_json["paths"]
+            .as_object()
+            .unwrap()
+            .contains_key("/health"));
+
+        // Edge case: admin_prefix == "/api-docs" must not confuse root /api-docs/openapi.json
+        let mut api_docs_cfg = Config::default();
+        api_docs_cfg.server.admin_prefix = "/api-docs".to_string();
+        let api_docs_state =
+            web::Data::new(AppState::new(api_docs_cfg, Arc::new(RuleEngine::new(&[]))));
+
+        let root_collision_req = actix_web::test::TestRequest::get()
+            .uri("/api-docs/openapi.json")
+            .to_http_request();
+        let root_collision_resp =
+            openapi_json_handler(root_collision_req.clone(), api_docs_state.clone())
+                .await
+                .respond_to(&root_collision_req);
+        assert_eq!(root_collision_resp.status(), 200);
+        let root_collision_body = actix_web::body::to_bytes(root_collision_resp.into_body())
+            .await
+            .ok()
+            .unwrap();
+        let root_collision_json: serde_json::Value =
+            serde_json::from_slice(&root_collision_body).unwrap();
+        assert!(root_collision_json["paths"]
+            .as_object()
+            .unwrap()
+            .contains_key("/health"));
+
+        let prefixed_collision_req = actix_web::test::TestRequest::get()
+            .uri("/api-docs/api-docs/openapi.json")
+            .to_http_request();
+        let prefixed_collision_resp =
+            openapi_json_handler(prefixed_collision_req.clone(), api_docs_state)
+                .await
+                .respond_to(&prefixed_collision_req);
+        assert_eq!(prefixed_collision_resp.status(), 200);
+        let prefixed_collision_body =
+            actix_web::body::to_bytes(prefixed_collision_resp.into_body())
+                .await
+                .ok()
+                .unwrap();
+        let prefixed_collision_json: serde_json::Value =
+            serde_json::from_slice(&prefixed_collision_body).unwrap();
+        assert!(prefixed_collision_json["paths"]
+            .as_object()
+            .unwrap()
+            .contains_key("/api-docs/health"));
     }
 
     #[tokio::test]

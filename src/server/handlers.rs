@@ -8,7 +8,7 @@ use crate::server::journal::{
     format_body_preview, JournalEntry, JournalFilter, VerifyRequest, VerifyResponse,
 };
 use crate::server::openapi::{
-    HealthResponse, JournalClearResponse, JournalListResponse, MetricsResponse, StateResetRequest,
+    HealthResponse, JournalClearResponse, JournalListResponse, StateResetRequest,
     StateResetResponse,
 };
 use crate::telemetry::metrics::{
@@ -38,7 +38,7 @@ pub async fn health_handler() -> impl Responder {
     get,
     path = "/__molock/metrics",
     responses(
-        (status = 200, description = "Prometheus metrics", body = MetricsResponse)
+        (status = 200, description = "Prometheus metrics", body = String, content_type = "text/plain")
     )
 )]
 pub async fn metrics_handler() -> impl Responder {

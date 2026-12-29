@@ -28,15 +28,19 @@ enum Commands {
     },
 }
 
+/// High-performance HTTP mock server for CI/CD pipelines and testing.
 #[derive(Parser, Debug)]
 #[command(author, version, about, long_about = None)]
 struct Args {
+    /// Path to the Molock YAML configuration file.
     #[arg(short, long, default_value = "config/molock-config.yaml")]
     config: PathBuf,
 
+    /// Watch the configuration file and reload mock rules automatically without restarting.
     #[arg(long, default_value = "false")]
     hot_reload: bool,
 
+    /// Record proxied upstream HTTP exchanges into a redacted replay YAML file at this path.
     #[arg(long)]
     record: Option<PathBuf>,
 
@@ -184,9 +188,37 @@ fn start_hot_reload(_config_path: &Path, _rule_engine_swap: Arc<ArcSwap<RuleEngi
 #[cfg(test)]
 mod tests {
     use super::*;
+    use clap::CommandFactory;
     use std::fs::File;
     use std::io::Write;
     use tempfile::tempdir;
+
+    #[test]
+    fn test_cli_help_documents_all_flags() {
+        let mut cmd = Args::command();
+        let help = cmd.render_help().to_string();
+
+        assert!(
+            help.contains("High-performance mock server"),
+            "Expected CLI help to contain about description, got:\n{help}"
+        );
+
+        for flag in ["--config", "--hot-reload", "--record"] {
+            let line = help
+                .lines()
+                .find(|l| l.contains(flag))
+                .unwrap_or_else(|| panic!("Expected help output to list '{flag}':\n{help}"));
+            let after_flag = line.split(flag).nth(1).unwrap_or("").trim();
+            // Strip optional <VALUE> placeholder and check non-empty description remains
+            let desc = after_flag
+                .trim_start_matches(|c: char| !c.is_whitespace())
+                .trim();
+            assert!(
+                desc.len() >= 10 && !desc.starts_with('['),
+                "Expected '{flag}' to have a meaningful description in --help, got line: '{line}'"
+            );
+        }
+    }
 
     #[tokio::test]
     async fn test_run_invalid_config() {
