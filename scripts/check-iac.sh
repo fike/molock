@@ -9,7 +9,7 @@ export PATH="${HOME:-}/.local/bin:${PATH}"
 sh -n install.sh
 
 if command -v actionlint >/dev/null 2>&1; then
-  actionlint
+  actionlint .github/workflows/*.yml
 else
   echo "note: actionlint not installed in this environment; skipping." >&2
 fi

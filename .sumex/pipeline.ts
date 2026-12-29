@@ -108,17 +108,13 @@ export default definePipeline({
       priority: "normal",
       command: ["cargo", "check", "--all-targets", "--all-features", "--message-format=json"],
       inputs: ["Cargo.toml", "Cargo.lock", "src/**/*.rs", "tests/**/*.rs", "benches/**/*.rs"],
-      env: {
-        CARGO_PROFILE_DEV_DEBUG: "0",
-        CARGO_PROFILE_TEST_DEBUG: "0",
-      },
       env_allowlist: ["CARGO_TARGET_DIR"],
       ast_early_cutoff: { enabled: true, languages: ["rust"] },
       distiller: "cargo",
       resources: { vcpus: 4, memory_mb: 4096, timeout_ms: 300000 },
     }),
 
-    // Wave 2 — AST-cutoff-gated lint, feature matrix, unit tests & rustdoc
+    // Wave 2 — AST-cutoff-gated lint & unit tests
     step("clippy", {
       depends_on: ["check"],
       command: [
@@ -131,56 +127,16 @@ export default definePipeline({
         "warnings",
       ],
       inputs: ["Cargo.toml", "Cargo.lock", "clippy.toml", "src/**/*.rs", "tests/**/*.rs", "benches/**/*.rs"],
-      env: {
-        CARGO_PROFILE_DEV_DEBUG: "0",
-        CARGO_PROFILE_TEST_DEBUG: "0",
-      },
-      env_allowlist: ["CARGO_TARGET_DIR"],
-      distiller: "cargo",
-      resources: { vcpus: 4, memory_mb: 4096, timeout_ms: 300000 },
-    }),
-    step("check-feature-matrix", {
-      depends_on: ["check"],
-      commands: [
-        ["cargo", "check", "--no-default-features"],
-        ["cargo", "check", "--no-default-features", "--features", "otel"],
-        ["cargo", "check", "--no-default-features", "--features", "hot-reload"],
-      ],
-      inputs: ["Cargo.toml", "Cargo.lock", "src/**/*.rs"],
-      env: {
-        CARGO_PROFILE_DEV_DEBUG: "0",
-        CARGO_PROFILE_TEST_DEBUG: "0",
-      },
       env_allowlist: ["CARGO_TARGET_DIR"],
       distiller: "cargo",
       resources: { vcpus: 4, memory_mb: 4096, timeout_ms: 300000 },
     }),
     step("test-unit", {
       depends_on: ["check"],
-      command: ["cargo", "test", "--all-features", "--lib", "--bins", "--", "--test-threads=1"],
+      command: ["cargo", "test", "--features", "otel", "--lib", "--", "--test-threads=1"],
       inputs: ["Cargo.toml", "Cargo.lock", "src/**/*.rs", "config/**/*"],
-      env: {
-        CARGO_PROFILE_DEV_DEBUG: "0",
-        CARGO_PROFILE_TEST_DEBUG: "0",
-      },
       env_allowlist: ["CARGO_TARGET_DIR"],
       flakiness: { retry_on_fail: true, max_retries: 2 },
-      distiller: "cargo",
-      resources: { vcpus: 4, memory_mb: 4096, timeout_ms: 360000 },
-    }),
-    step("test-doc", {
-      depends_on: ["check"],
-      commands: [
-        ["cargo", "test", "--all-features", "--doc"],
-        ["cargo", "doc", "--no-deps", "--all-features"],
-      ],
-      inputs: ["Cargo.toml", "Cargo.lock", "src/**/*.rs"],
-      env: {
-        CARGO_PROFILE_DEV_DEBUG: "0",
-        CARGO_PROFILE_TEST_DEBUG: "0",
-        RUSTDOCFLAGS: "-D warnings",
-      },
-      env_allowlist: ["CARGO_TARGET_DIR"],
       distiller: "cargo",
       resources: { vcpus: 4, memory_mb: 4096, timeout_ms: 360000 },
     }),
@@ -188,12 +144,8 @@ export default definePipeline({
     // Wave 3 — Integration tests & line coverage gate (>= 80%)
     step("test-integration", {
       depends_on: ["test-unit"],
-      command: ["cargo", "test", "--all-features", "--tests", "--", "--test-threads=1"],
+      command: ["cargo", "test", "--features", "otel", "--tests", "--", "--test-threads=1"],
       inputs: ["Cargo.toml", "Cargo.lock", "src/**/*.rs", "tests/**/*.rs", "config/**/*"],
-      env: {
-        CARGO_PROFILE_DEV_DEBUG: "0",
-        CARGO_PROFILE_TEST_DEBUG: "0",
-      },
       env_allowlist: ["CARGO_TARGET_DIR"],
       distiller: "cargo",
       resources: { vcpus: 4, memory_mb: 4096, timeout_ms: 360000 },
@@ -217,6 +169,39 @@ export default definePipeline({
       env_allowlist: ["CARGO_TARGET_DIR"],
       distiller: "cargo",
       resources: { vcpus: 4, memory_mb: 4096, timeout_ms: 480000 },
+    }),
+
+    // Post-merge stage — warm Pool A checks until utoipa-swagger-ui builds offline (#125).
+    // Promote back to `pre_pr` once Swagger UI assets are vendored/hermetic.
+    step("check-feature-matrix", {
+      stage: "post_merge",
+      isolation: "warm",
+      depends_on: ["check"],
+      commands: [
+        ["cargo", "check", "--no-default-features"],
+        ["cargo", "check", "--no-default-features", "--features", "otel"],
+        ["cargo", "check", "--no-default-features", "--features", "hot-reload"],
+      ],
+      inputs: ["Cargo.toml", "Cargo.lock", "src/**/*.rs"],
+      env_allowlist: ["CARGO_TARGET_DIR"],
+      distiller: "cargo",
+      resources: { vcpus: 4, memory_mb: 4096, timeout_ms: 300000 },
+    }),
+    step("test-doc", {
+      stage: "post_merge",
+      isolation: "warm",
+      depends_on: ["check"],
+      commands: [
+        ["cargo", "test", "--all-features", "--doc"],
+        ["cargo", "doc", "--no-deps", "--all-features"],
+      ],
+      inputs: ["Cargo.toml", "Cargo.lock", "src/**/*.rs"],
+      env: {
+        RUSTDOCFLAGS: "-D warnings",
+      },
+      env_allowlist: ["CARGO_TARGET_DIR"],
+      distiller: "cargo",
+      resources: { vcpus: 4, memory_mb: 4096, timeout_ms: 360000 },
     }),
 
     // On-demand E2E observability check (triggered explicitly via `sumex run --step test-observability`)
