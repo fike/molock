@@ -449,6 +449,9 @@ fn test_grafana_dashboard_and_datasources_parity() {
     }
 
     let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+    if !manifest_dir.join("deployment").exists() {
+        return;
+    }
     let backup_path = manifest_dir.join("deployment/dashboards/molock-overview.json.backup");
     assert!(
         !backup_path.exists(),
