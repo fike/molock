@@ -26,8 +26,13 @@ The following table lists the configurable parameters of the Molock chart and th
 | `image.tag` | Image tag | `.Chart.AppVersion` |
 | `service.type` | Service type | `ClusterIP` |
 | `service.port` | Service port | `8080` |
+| `ingress.enabled` | Enable Ingress resource | `false` |
+| `podSecurityContext` | Pod-level security context (`runAsUser: 1000`, `RuntimeDefault` seccomp) | (see values.yaml) |
+| `securityContext` | Container security context (`allowPrivilegeEscalation: false`, `drop: [ALL]`) | (see values.yaml) |
 | `config` | Molock application configuration | (see values.yaml) |
 | `resources` | Resource requests and limits | (see values.yaml) |
+
+> **Security Scan Note (`KSV-0125`)**: The default `image.repository` (`ghcr.io/fike/molock`) uses GitHub Container Registry. Trivy's built-in `KSV-0125` policy only trusts `azurecr.io`, `ecr`, and `gcr.io` by default; pass `--config-data` with `ksv0125.trusted_registries: ["ghcr.io"]` (or override `image.repository` with your internal mirror) when enforcing `KSV-0125` in CI.
 
 ### Customizing Molock Rules
 

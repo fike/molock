@@ -83,7 +83,7 @@ for i in {1..100}; do
                     "sequence": $i
                 }
             }
-        }$(if [ $i -lt 100 ]; then echo ","; fi)
+        }$(if [ "$i" -lt 100 ]; then echo ","; fi)
 EOF
 done
 

@@ -30,10 +30,10 @@ help:
 	@echo "  security     - Sync OSV advisories and run Uirapia AppSec scan"
 
 build:
-	cargo build --release
+	cargo build --release --all-features
 
 test:
-	cargo test --features otel
+	cargo test --all-features -- --test-threads=1
 
 test-coverage:
 	cargo llvm-cov --all-features --summary-only --fail-under-lines 80 -- --test-threads=1
@@ -42,7 +42,7 @@ run:
 	cargo run --release -- --config config/molock-config.yaml
 
 dev:
-	cargo run --features otel -- --config config/molock-config.yaml
+	cargo run --all-features -- --config config/molock-config.yaml
 
 benchmark-run:
 	cargo run --release -- --config config/benchmark-config.yaml
@@ -59,7 +59,7 @@ clean:
 	rm -rf target/ coverage/
 
 lint:
-	cargo clippy --features otel -- -D warnings
+	cargo clippy --all-targets --all-features -- -D warnings
 
 lint-pedantic:
 	@./.agents/skills/code-quality/scripts/find_code_smells.sh
@@ -68,7 +68,7 @@ fmt:
 	cargo fmt --all
 
 check:
-	cargo check --features otel
+	cargo check --all-targets --all-features
 
 bench:
 	cargo bench
@@ -142,7 +142,7 @@ observability-down:
 
 test-full:
 	@echo "Running unit and integration tests..."
-	cargo test --features otel
+	cargo test --all-features -- --test-threads=1
 	@echo "Starting observability stack for validation..."
 	docker compose -f deployment/docker-compose.yml up -d otel-collector jaeger prometheus
 	@echo "Waiting for stack to be ready (10 seconds)..."

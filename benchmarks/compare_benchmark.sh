@@ -52,9 +52,11 @@ run_test() {
     local data_file="$4"
 
     log_header "Testing Scenario: $name"
-    echo "## Scenario: $name" >> "$REPORT_FILE"
-    echo "| Tool | Concurrency | Requests/sec | Latency (mean) | 95% Latency | Errors (Fail/Non-2xx) |" >> "$REPORT_FILE"
-    echo "| :--- | :--- | :--- | :--- | :--- | :--- |" >> "$REPORT_FILE"
+    {
+        echo "## Scenario: $name"
+        echo "| Tool | Concurrency | Requests/sec | Latency (mean) | 95% Latency | Errors (Fail/Non-2xx) |"
+        echo "| :--- | :--- | :--- | :--- | :--- | :--- |"
+    } >> "$REPORT_FILE"
 
     for c in "${CONCURRENCIES[@]}"; do
         for tool in "Molock" "MockServer"; do

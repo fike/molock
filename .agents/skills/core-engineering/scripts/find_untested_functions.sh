@@ -35,11 +35,11 @@ LINE_NUMBER=0
 while IFS= read -r line; do
     LINE_NUMBER=$((LINE_NUMBER + 1))
 
-    if printf '%s\n' "$line" | grep -qE '^\s*(pub(\([^)]*\))?\s+)?(async\s+)?(const\s+)?fn\s+[a-z_]'; then
+    if grep -qE '^\s*(pub(\([^)]*\))?\s+)?(async\s+)?(const\s+)?fn\s+[a-z_]' <<< "$line"; then
         FUNC_NAME=$(printf '%s\n' "$line" | sed -nE 's/.*fn[[:space:]]+([a-zA-Z_][a-zA-Z0-9_]*).*/\1/p')
         [ -z "$FUNC_NAME" ] && continue
 
-        if printf '%s\n' "$TEST_CODE" | grep -qw "$FUNC_NAME" || { [ -d tests ] && grep -rqw "$FUNC_NAME" tests/; }; then
+        if grep -qw "$FUNC_NAME" <<< "$TEST_CODE" || { [ -d tests ] && grep -rqw "$FUNC_NAME" tests/; }; then
             echo "✓ line $LINE_NUMBER: $FUNC_NAME"
         else
             echo "✗ line $LINE_NUMBER: $FUNC_NAME (no test reference found)"
