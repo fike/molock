@@ -2,8 +2,14 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use dashmap::DashMap;
-use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+
+/// Default maximum number of tracked state entries before oldest entries are evicted.
+pub const DEFAULT_MAX_STATE_ENTRIES: usize = 100_000;
+const CLEANUP_INTERVAL: Duration = Duration::from_secs(60);
+const CLEANUP_OP_STRIDE: u64 = 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct StateEntryKey {
@@ -15,6 +21,10 @@ struct StateEntryKey {
 pub struct StateManager {
     counters: Arc<DashMap<StateEntryKey, CounterState>>,
     ttl: Duration,
+    max_entries: usize,
+    ops_since_cleanup: Arc<AtomicU64>,
+    last_cleanup: Arc<Mutex<Instant>>,
+    capacity_lock: Arc<Mutex<()>>,
 }
 
 #[derive(Debug, Clone)]
@@ -24,19 +34,41 @@ struct CounterState {
 }
 
 impl StateManager {
-    /// Creates a new `StateManager` with a 1-hour TTL.
+    /// Creates a new `StateManager` with a 1-hour TTL and [`DEFAULT_MAX_STATE_ENTRIES`] capacity.
     #[must_use]
     pub fn new() -> Self {
         Self::with_ttl(Duration::from_hours(1))
     }
 
-    /// Creates a new `StateManager` with a custom TTL.
+    /// Creates a new `StateManager` with a custom TTL and [`DEFAULT_MAX_STATE_ENTRIES`] capacity.
     #[must_use]
     pub fn with_ttl(ttl: Duration) -> Self {
+        Self::with_ttl_and_capacity(ttl, DEFAULT_MAX_STATE_ENTRIES)
+    }
+
+    /// Creates a new `StateManager` with a custom TTL and maximum entry capacity.
+    #[must_use]
+    pub fn with_ttl_and_capacity(ttl: Duration, max_entries: usize) -> Self {
         Self {
             counters: Arc::new(DashMap::new()),
             ttl,
+            max_entries,
+            ops_since_cleanup: Arc::new(AtomicU64::new(0)),
+            last_cleanup: Arc::new(Mutex::new(Instant::now())),
+            capacity_lock: Arc::new(Mutex::new(())),
         }
+    }
+
+    /// Returns the number of entries currently stored in the state map.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.counters.len()
+    }
+
+    /// Returns `true` if no entries are currently stored in the state map.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.counters.is_empty()
     }
 
     /// Increments the request count for a given unscoped key.
@@ -51,30 +83,87 @@ impl StateManager {
         self.increment_scoped_opt(Some(scope), key)
     }
 
-    fn increment_scoped_opt(&self, scope: Option<&str>, key: &str) -> u64 {
-        self.cleanup_expired();
+    fn maybe_cleanup_expired(&self, now: Instant) {
+        let ops = self.ops_since_cleanup.fetch_add(1, Ordering::Relaxed) + 1;
+        let stride_due = ops.is_multiple_of(CLEANUP_OP_STRIDE);
+        let mut should_cleanup = false;
+        if let Ok(mut last) = self.last_cleanup.try_lock() {
+            if stride_due || now.duration_since(*last) >= CLEANUP_INTERVAL {
+                *last = now;
+                should_cleanup = true;
+            }
+        }
+        if should_cleanup {
+            self.cleanup_expired_at(now);
+        }
+    }
 
+    fn evict_if_at_capacity(&self, now: Instant) {
+        if self.counters.len() < self.max_entries {
+            return;
+        }
+        self.cleanup_expired_at(now);
+        while self.counters.len() >= self.max_entries {
+            let oldest_key = self
+                .counters
+                .iter()
+                .min_by_key(|entry| entry.value().last_updated)
+                .map(|entry| entry.key().clone());
+            match oldest_key {
+                Some(k) => {
+                    let _ = self.counters.remove(&k);
+                }
+                None => break,
+            }
+        }
+    }
+
+    fn increment_scoped_opt(&self, scope: Option<&str>, key: &str) -> u64 {
         let now = Instant::now();
+        self.maybe_cleanup_expired(now);
+
+        if self.max_entries == 0 {
+            return 0;
+        }
+
         let entry_key = StateEntryKey {
             scope: scope.map(str::to_string),
             key: key.to_string(),
         };
 
-        let mut entry = self
-            .counters
-            .entry(entry_key)
-            .or_insert_with(|| CounterState {
-                count: 0,
-                last_updated: now,
-            });
-
-        if now.duration_since(entry.last_updated) > self.ttl {
-            entry.count = 0;
+        if let Some(mut existing) = self.counters.get_mut(&entry_key) {
+            if now.duration_since(existing.last_updated) > self.ttl {
+                existing.count = 0;
+            }
+            existing.count += 1;
+            existing.last_updated = now;
+            return existing.count;
         }
 
-        entry.count += 1;
-        entry.last_updated = now;
-        entry.count
+        let _cap_guard = self
+            .capacity_lock
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+
+        if let Some(mut existing) = self.counters.get_mut(&entry_key) {
+            if now.duration_since(existing.last_updated) > self.ttl {
+                existing.count = 0;
+            }
+            existing.count += 1;
+            existing.last_updated = now;
+            return existing.count;
+        }
+
+        self.evict_if_at_capacity(now);
+
+        self.counters.insert(
+            entry_key,
+            CounterState {
+                count: 1,
+                last_updated: now,
+            },
+        );
+        1
     }
 
     /// Returns the request count for a given unscoped key without triggering a full cleanup scan.
@@ -107,7 +196,10 @@ impl StateManager {
 
     /// Removes expired entries from the state.
     pub fn cleanup_expired(&self) {
-        let now = Instant::now();
+        self.cleanup_expired_at(Instant::now());
+    }
+
+    fn cleanup_expired_at(&self, now: Instant) {
         self.counters
             .retain(|_, state| now.duration_since(state.last_updated) <= self.ttl);
     }
@@ -181,8 +273,63 @@ mod tests {
 
         manager.cleanup_expired();
 
+        assert_eq!(manager.len(), 0);
         assert_eq!(manager.get_count("test1"), 0);
         assert_eq!(manager.get_count("test2"), 0);
+    }
+
+    #[test]
+    fn test_amortized_cleanup_does_not_scan_every_increment_and_runs_on_stride() {
+        let manager = StateManager::with_ttl(Duration::from_millis(50));
+        assert_eq!(manager.increment_count("expired-a"), 1);
+
+        thread::sleep(Duration::from_millis(80));
+
+        // A single increment on another key should not run a full-map cleanup scan
+        assert_eq!(manager.increment_count("fresh-b"), 1);
+        assert_eq!(manager.len(), 2);
+        // Lookup still enforces per-entry TTL even before cleanup_expired runs
+        assert_eq!(manager.get_count("expired-a"), 0);
+
+        // Reaching the 1024-increment stride triggers amortized cleanup
+        for _ in 0..1024 {
+            let _ = manager.increment_count("fresh-b");
+        }
+        assert_eq!(manager.len(), 1);
+    }
+
+    #[test]
+    fn test_with_ttl_and_capacity_evicts_oldest_and_cleans_expired_first() {
+        let manager = StateManager::with_ttl_and_capacity(Duration::from_secs(60), 3);
+        assert_eq!(manager.increment_count("k1"), 1);
+        thread::sleep(Duration::from_millis(5));
+        assert_eq!(manager.increment_count("k2"), 1);
+        thread::sleep(Duration::from_millis(5));
+        assert_eq!(manager.increment_count("k3"), 1);
+        assert_eq!(manager.len(), 3);
+
+        // Updating existing key at capacity must not evict anything
+        thread::sleep(Duration::from_millis(5));
+        assert_eq!(manager.increment_count("k1"), 2);
+        assert_eq!(manager.len(), 3);
+        assert_eq!(manager.get_count("k2"), 1);
+
+        // Inserting a brand-new key at capacity evicts the oldest entry (k2)
+        assert_eq!(manager.increment_count("k4"), 1);
+        assert_eq!(manager.len(), 3);
+        assert_eq!(manager.get_count("k2"), 0);
+        assert_eq!(manager.get_count("k1"), 2);
+        assert_eq!(manager.get_count("k3"), 1);
+        assert_eq!(manager.get_count("k4"), 1);
+
+        // When expired entries exist at capacity, cleanup frees room without evicting live entries
+        let ttl_mgr = StateManager::with_ttl_and_capacity(Duration::from_millis(40), 2);
+        assert_eq!(ttl_mgr.increment_count("old1"), 1);
+        assert_eq!(ttl_mgr.increment_count("old2"), 1);
+        thread::sleep(Duration::from_millis(70));
+        assert_eq!(ttl_mgr.increment_count("new1"), 1);
+        assert_eq!(ttl_mgr.len(), 1);
+        assert_eq!(ttl_mgr.get_count("new1"), 1);
     }
 
     #[test]
@@ -267,5 +414,44 @@ mod tests {
 
         assert_eq!(manager.get_scoped_count("ep", "k"), 0);
         assert_eq!(manager.increment_scoped_count("ep", "k"), 1);
+    }
+
+    #[test]
+    fn test_concurrent_new_keys_strictly_bounded_by_capacity() {
+        use std::sync::Barrier;
+
+        for round in 0..25 {
+            let max_entries = 10;
+            let num_threads = 16;
+            let manager = StateManager::with_ttl_and_capacity(Duration::from_secs(60), max_entries);
+            let barrier = Arc::new(Barrier::new(num_threads));
+            let mut handles = Vec::with_capacity(num_threads);
+
+            for tid in 0..num_threads {
+                let mgr = manager.clone();
+                let b = barrier.clone();
+                handles.push(thread::spawn(move || {
+                    b.wait();
+                    for k in 0..20 {
+                        let _ = mgr.increment_count(&format!("r{round}-t{tid}-k{k}"));
+                        assert!(
+                            mgr.len() <= max_entries,
+                            "round {round}: concurrent StateManager len {} exceeded max_entries {max_entries}",
+                            mgr.len()
+                        );
+                    }
+                }));
+            }
+
+            for h in handles {
+                h.join().unwrap();
+            }
+
+            assert!(
+                manager.len() <= max_entries,
+                "round {round}: final len {} exceeded max_entries {max_entries}",
+                manager.len()
+            );
+        }
     }
 }

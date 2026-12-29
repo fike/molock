@@ -130,8 +130,31 @@ impl ResponseExecutor {
         context: &ExecutionContext,
         pre_parsed_body: Option<&serde_json::Value>,
     ) -> anyhow::Result<RuleResponse> {
-        self.execute_with_parsed_body_inner(None, endpoint, context, pre_parsed_body)
+        self.execute_with_parsed_body_inner(None, endpoint, context, pre_parsed_body, None)
             .await
+    }
+
+    /// Executes the response for a matched endpoint using an explicit correlation `request_id`
+    /// resolved by the caller, ignoring any `X-Request-ID` header inside `context.headers`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if no response can be selected or if delay parsing fails.
+    pub async fn execute_with_parsed_body_with_request_id(
+        &self,
+        endpoint: &Endpoint,
+        context: &ExecutionContext,
+        pre_parsed_body: Option<&serde_json::Value>,
+        request_id: &str,
+    ) -> anyhow::Result<RuleResponse> {
+        self.execute_with_parsed_body_inner(
+            None,
+            endpoint,
+            context,
+            pre_parsed_body,
+            Some(request_id),
+        )
+        .await
     }
 
     /// Executes the response for a matched endpoint identified by its original index `endpoint_idx`.
@@ -146,8 +169,38 @@ impl ResponseExecutor {
         context: &ExecutionContext,
         pre_parsed_body: Option<&serde_json::Value>,
     ) -> anyhow::Result<RuleResponse> {
-        self.execute_with_parsed_body_inner(Some(endpoint_idx), endpoint, context, pre_parsed_body)
-            .await
+        self.execute_with_parsed_body_inner(
+            Some(endpoint_idx),
+            endpoint,
+            context,
+            pre_parsed_body,
+            None,
+        )
+        .await
+    }
+
+    /// Executes the response for a matched endpoint identified by `endpoint_idx` using an explicit
+    /// correlation `request_id` resolved by the caller.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if no response can be selected or if delay parsing fails.
+    pub(crate) async fn execute_with_parsed_body_at_with_request_id(
+        &self,
+        endpoint_idx: usize,
+        endpoint: &Endpoint,
+        context: &ExecutionContext,
+        pre_parsed_body: Option<&serde_json::Value>,
+        request_id: &str,
+    ) -> anyhow::Result<RuleResponse> {
+        self.execute_with_parsed_body_inner(
+            Some(endpoint_idx),
+            endpoint,
+            context,
+            pre_parsed_body,
+            Some(request_id),
+        )
+        .await
     }
 
     async fn execute_with_parsed_body_inner(
@@ -156,6 +209,7 @@ impl ResponseExecutor {
         endpoint: &Endpoint,
         context: &ExecutionContext,
         pre_parsed_body: Option<&serde_json::Value>,
+        explicit_request_id: Option<&str>,
     ) -> anyhow::Result<RuleResponse> {
         info!(
             endpoint = %endpoint.name,
@@ -294,11 +348,11 @@ impl ResponseExecutor {
             tokio::time::sleep(Duration::from_millis(delay)).await;
         }
 
-        let request_id = context
-            .headers
-            .iter()
-            .find(|(k, _)| k.eq_ignore_ascii_case("x-request-id"))
-            .map_or_else(|| uuid::Uuid::new_v4().to_string(), |(_, v)| v.clone());
+        let request_id = if let Some(explicit) = explicit_request_id {
+            explicit.to_string()
+        } else {
+            resolve_context_request_id(&context.headers)
+        };
 
         let has_dynamic_body = selected_response
             .body
@@ -870,16 +924,21 @@ impl ResponseExecutor {
     #[cfg(test)]
     fn render_template(template: &str, context: &ExecutionContext, request_count: u64) -> String {
         let engine = TemplateEngine::empty();
-        let request_id = context
-            .headers
-            .iter()
-            .find(|(k, _)| k.eq_ignore_ascii_case("x-request-id"))
-            .map_or_else(|| uuid::Uuid::new_v4().to_string(), |(_, v)| v.clone());
+        let request_id = resolve_context_request_id(&context.headers);
         let ctx_val = RequestTemplateContext::into_value(context, request_count, request_id, None);
         engine
             .render_str(template, &ctx_val)
             .unwrap_or_else(|_| template.to_string())
     }
+}
+
+fn resolve_context_request_id(headers: &HashMap<String, String>) -> String {
+    headers
+        .iter()
+        .find(|(k, _)| k.eq_ignore_ascii_case("x-request-id"))
+        .map(|(_, v)| v.trim())
+        .filter(|s| crate::rules::is_valid_request_id(s))
+        .map_or_else(|| uuid::Uuid::new_v4().to_string(), str::to_string)
 }
 
 #[cfg(test)]

@@ -39,10 +39,11 @@ pub enum ProxyError {
 }
 
 /// Buffered upstream HTTP response returned by [`ProxyEngine`].
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct ProxiedResponse {
     pub status: u16,
     pub headers: HashMap<String, String>,
+    pub raw_headers: Vec<(String, String)>,
     pub body: web::Bytes,
 }
 
@@ -185,12 +186,14 @@ impl ProxyEngine {
 
         let status = upstream_resp.status().as_u16();
         let mut resp_headers = HashMap::new();
+        let mut raw_headers = Vec::new();
         for (k, v) in upstream_resp.headers() {
             if Self::is_hop_by_hop_header(k.as_str()) {
                 continue;
             }
             if let Ok(val_str) = v.to_str() {
                 resp_headers.insert(k.to_string(), val_str.to_string());
+                raw_headers.push((k.to_string(), val_str.to_string()));
             }
         }
 
@@ -198,6 +201,7 @@ impl ProxyEngine {
         Ok(ProxiedResponse {
             status,
             headers: resp_headers,
+            raw_headers,
             body: web::Bytes::from(resp_bytes.to_vec()),
         })
     }
@@ -291,6 +295,14 @@ pub struct TrafficRecorder {
     fixtures_dir: PathBuf,
     fixtures_rel_prefix: String,
     state: Mutex<RecorderState>,
+    io_lock: tokio::sync::Mutex<()>,
+}
+
+struct RecordPersistPlan {
+    yaml_path: PathBuf,
+    fixtures_dir: PathBuf,
+    binary_fixture: Option<(PathBuf, web::Bytes)>,
+    endpoints: Vec<Endpoint>,
 }
 
 impl TrafficRecorder {
@@ -334,6 +346,7 @@ impl TrafficRecorder {
             fixtures_dir,
             fixtures_rel_prefix,
             state: Mutex::new(RecorderState::default()),
+            io_lock: tokio::sync::Mutex::new(()),
         })
     }
 
@@ -376,11 +389,55 @@ impl TrafficRecorder {
         response: &ProxiedResponse,
         redact_headers: &[String],
     ) -> anyhow::Result<()> {
+        let Some(plan) = self.prepare_record_plan(method, path, query, response, redact_headers)?
+        else {
+            return Ok(());
+        };
+        persist_record_plan(plan)
+    }
+
+    /// Asynchronously records a proxied HTTP request/response pair without blocking async workers.
+    ///
+    /// Disk persistence is serialized with an async mutex acquired before mutating recorder state
+    /// and offloaded onto `tokio::task::spawn_blocking`, preventing `yaml.tmp` races and
+    /// out-of-order overwrites.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if writing binary fixtures, serializing/writing the YAML file, or the
+    /// background blocking task fails.
+    pub async fn record_exchange_async(
+        &self,
+        method: &str,
+        path: &str,
+        query: &str,
+        response: &ProxiedResponse,
+        redact_headers: &[String],
+    ) -> anyhow::Result<()> {
+        let _io_guard = self.io_lock.lock().await;
+        let Some(plan) = self.prepare_record_plan(method, path, query, response, redact_headers)?
+        else {
+            return Ok(());
+        };
+        tokio::task::spawn_blocking(move || persist_record_plan(plan))
+            .await
+            .context("TrafficRecorder background persistence task failed")?
+    }
+
+    fn prepare_record_plan(
+        &self,
+        method: &str,
+        path: &str,
+        query: &str,
+        response: &ProxiedResponse,
+        redact_headers: &[String],
+    ) -> anyhow::Result<Option<RecordPersistPlan>> {
         let mut guard = self
             .state
             .lock()
             .map_err(|_| anyhow::anyhow!("TrafficRecorder mutex poisoned"))?;
 
+        let mut binary_fixture = None;
         let (body, body_file) = if response.body.is_empty() {
             (None, None)
         } else {
@@ -389,18 +446,10 @@ impl TrafficRecorder {
                     (Some(text.to_string()), None)
                 }
                 _ => {
-                    std::fs::create_dir_all(&self.fixtures_dir).with_context(|| {
-                        format!(
-                            "Failed to create fixtures directory '{}'",
-                            self.fixtures_dir.display()
-                        )
-                    })?;
                     guard.next_fixture_id += 1;
                     let filename = format!("response_{}.bin", guard.next_fixture_id);
                     let disk_path = self.fixtures_dir.join(&filename);
-                    std::fs::write(&disk_path, &response.body).with_context(|| {
-                        format!("Failed to write binary fixture '{}'", disk_path.display())
-                    })?;
+                    binary_fixture = Some((disk_path, response.body.clone()));
                     (
                         None,
                         Some(format!("{}/{}", self.fixtures_rel_prefix, filename)),
@@ -431,7 +480,7 @@ impl TrafficRecorder {
                     && new_response.body_file.is_none()
                     && last.body_file.is_none()
                 {
-                    return Ok(());
+                    return Ok(None);
                 }
             }
 
@@ -476,36 +525,56 @@ impl TrafficRecorder {
             guard.key_to_index.insert(key, ep_idx);
         }
 
-        let config = Config {
-            server: ServerConfig::default(),
-            telemetry: TelemetryConfig {
-                enabled: false,
-                ..TelemetryConfig::default()
-            },
-            proxy: None,
-            openapi_specs: Vec::new(),
+        Ok(Some(RecordPersistPlan {
+            yaml_path: self.yaml_path.clone(),
+            fixtures_dir: self.fixtures_dir.clone(),
+            binary_fixture,
             endpoints: guard.endpoints.clone(),
-        };
-
-        let yaml_content = serde_saphyr::to_string(&config)
-            .with_context(|| "Failed to serialize recorded configuration to YAML")?;
-
-        let tmp_path = self.yaml_path.with_extension("yaml.tmp");
-        std::fs::write(&tmp_path, yaml_content.as_bytes()).with_context(|| {
-            format!(
-                "Failed to write temporary YAML file '{}'",
-                tmp_path.display()
-            )
-        })?;
-        std::fs::rename(&tmp_path, &self.yaml_path).with_context(|| {
-            format!(
-                "Failed to persist recorded YAML config '{}'",
-                self.yaml_path.display()
-            )
-        })?;
-
-        Ok(())
+        }))
     }
+}
+
+fn persist_record_plan(plan: RecordPersistPlan) -> anyhow::Result<()> {
+    if let Some((disk_path, bytes)) = plan.binary_fixture {
+        std::fs::create_dir_all(&plan.fixtures_dir).with_context(|| {
+            format!(
+                "Failed to create fixtures directory '{}'",
+                plan.fixtures_dir.display()
+            )
+        })?;
+        std::fs::write(&disk_path, &bytes)
+            .with_context(|| format!("Failed to write binary fixture '{}'", disk_path.display()))?;
+    }
+
+    let config = Config {
+        server: ServerConfig::default(),
+        telemetry: TelemetryConfig {
+            enabled: false,
+            ..TelemetryConfig::default()
+        },
+        proxy: None,
+        openapi_specs: Vec::new(),
+        endpoints: plan.endpoints,
+    };
+
+    let yaml_content = serde_saphyr::to_string(&config)
+        .with_context(|| "Failed to serialize recorded configuration to YAML")?;
+
+    let tmp_path = plan.yaml_path.with_extension("yaml.tmp");
+    std::fs::write(&tmp_path, yaml_content.as_bytes()).with_context(|| {
+        format!(
+            "Failed to write temporary YAML file '{}'",
+            tmp_path.display()
+        )
+    })?;
+    std::fs::rename(&tmp_path, &plan.yaml_path).with_context(|| {
+        format!(
+            "Failed to persist recorded YAML config '{}'",
+            plan.yaml_path.display()
+        )
+    })?;
+
+    Ok(())
 }
 
 #[cfg(test)]
@@ -697,6 +766,7 @@ mod tests {
                         ("Set-Cookie".to_string(), "sid=supersecret".to_string()),
                     ]),
                     body: web::Bytes::from_static(br#"{"step":1}"#),
+                    ..ProxiedResponse::default()
                 },
                 &redact,
             )
@@ -715,6 +785,7 @@ mod tests {
                         ("Set-Cookie".to_string(), "sid=supersecret".to_string()),
                     ]),
                     body: web::Bytes::from_static(br#"{"step":1}"#),
+                    ..ProxiedResponse::default()
                 },
                 &redact,
             )
@@ -742,6 +813,7 @@ mod tests {
                     status: 200,
                     headers: HashMap::new(),
                     body: web::Bytes::from_static(br#"{"step":2}"#),
+                    ..ProxiedResponse::default()
                 },
                 &redact,
             )
@@ -757,6 +829,7 @@ mod tests {
                     status: 200,
                     headers: HashMap::new(),
                     body: web::Bytes::from_static(b"Hello {{not_a_template}}"),
+                    ..ProxiedResponse::default()
                 },
                 &redact,
             )
@@ -772,6 +845,7 @@ mod tests {
                     status: 200,
                     headers: HashMap::new(),
                     body: web::Bytes::from_static(&[0x89, 0x50, 0x4E, 0x47, 0xFF]),
+                    ..ProxiedResponse::default()
                 },
                 &redact,
             )
@@ -815,6 +889,7 @@ mod tests {
                         status: 200,
                         headers: HashMap::new(),
                         body: web::Bytes::from(step.as_bytes().to_vec()),
+                        ..ProxiedResponse::default()
                     },
                     &[],
                 )
@@ -830,6 +905,7 @@ mod tests {
                         status: 200,
                         headers: HashMap::new(),
                         body: web::Bytes::from(step.as_bytes().to_vec()),
+                        ..ProxiedResponse::default()
                     },
                     &[],
                 )
@@ -861,5 +937,79 @@ mod tests {
         assert_eq!(b1.body.as_deref(), Some("b-1"));
         assert_eq!(a2.body.as_deref(), Some("a-2"));
         assert_eq!(b2.body.as_deref(), Some("b-2"));
+    }
+
+    #[tokio::test]
+    async fn test_proxy_engine_preserves_multi_value_headers() {
+        let upstream = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/cookies"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .append_header("Set-Cookie", "a=1; Path=/")
+                    .append_header("Set-Cookie", "b=2; HttpOnly")
+                    .set_body_string("ok"),
+            )
+            .mount(&upstream)
+            .await;
+
+        let engine = ProxyEngine::new();
+        let cfg = ProxyConfig {
+            target_url: upstream.uri(),
+            ..ProxyConfig::default()
+        };
+
+        let resp = engine
+            .forward(&cfg, "GET", "/cookies", "", &HashMap::new(), b"")
+            .await
+            .unwrap();
+
+        let cookies: Vec<&str> = resp
+            .raw_headers
+            .iter()
+            .filter(|(k, _)| k.eq_ignore_ascii_case("set-cookie"))
+            .map(|(_, v)| v.as_str())
+            .collect();
+        assert_eq!(cookies, vec!["a=1; Path=/", "b=2; HttpOnly"]);
+    }
+
+    #[tokio::test]
+    async fn test_traffic_recorder_async_concurrent_writes_preserve_all_endpoints() {
+        let dir = tempfile::tempdir().unwrap();
+        let yaml_target = dir.path().join("async-concurrent.yaml");
+        let recorder = std::sync::Arc::new(TrafficRecorder::new(&yaml_target).unwrap());
+
+        let mut handles = Vec::new();
+        for i in 0..16_usize {
+            let rec = recorder.clone();
+            handles.push(tokio::spawn(async move {
+                let body = if i % 4 == 0 {
+                    web::Bytes::from(vec![0xFF_u8, 0x00, u8::try_from(i).unwrap()])
+                } else {
+                    web::Bytes::from(format!(r#"{{"idx":{i}}}"#))
+                };
+                rec.record_exchange_async(
+                    "GET",
+                    &format!("/ep-{i}"),
+                    "",
+                    &ProxiedResponse {
+                        status: 200,
+                        headers: HashMap::from([("x-idx".to_string(), i.to_string())]),
+                        raw_headers: vec![("x-idx".to_string(), i.to_string())],
+                        body,
+                    },
+                    &[],
+                )
+                .await
+            }));
+        }
+
+        for h in handles {
+            h.await.unwrap().unwrap();
+        }
+
+        let cfg = ConfigLoader::from_file(recorder.yaml_path()).unwrap();
+        assert_eq!(cfg.endpoints.len(), 16);
+        assert!(!recorder.yaml_path().with_extension("yaml.tmp").exists());
     }
 }

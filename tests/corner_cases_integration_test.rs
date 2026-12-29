@@ -2596,3 +2596,133 @@ async fn test_issue_121_error_injection_and_query_regex_url_decoding_end_to_end(
     .await;
     assert_eq!(miss_resp.status(), 404);
 }
+
+#[actix_web::test]
+async fn test_integration_proxy_preserves_multiple_set_cookie_headers() {
+    use molock::config::types::{ProxyConfig, ProxyMode};
+    use wiremock::matchers::{method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    let upstream = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/multi-cookie"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .append_header("Set-Cookie", "session=abc; Path=/")
+                .append_header("Set-Cookie", "prefs=dark; HttpOnly")
+                .set_body_string("ok"),
+        )
+        .mount(&upstream)
+        .await;
+
+    let config = Config {
+        proxy: Some(ProxyConfig {
+            target_url: upstream.uri(),
+            mode: ProxyMode::Missing,
+            ..ProxyConfig::default()
+        }),
+        ..Config::default()
+    };
+
+    let rule_engine = Arc::new(RuleEngine::new(&config.endpoints));
+    let app_state = web::Data::new(AppState::new(config.clone(), rule_engine));
+    let prefix = config.server.admin_prefix.clone();
+
+    let app = test::init_service(App::new().configure(move |cfg| {
+        molock::server::app::configure_mock_app(cfg, app_state.clone(), &prefix, 1024 * 1024);
+    }))
+    .await;
+
+    let resp = test::call_service(
+        &app,
+        test::TestRequest::get().uri("/multi-cookie").to_request(),
+    )
+    .await;
+    assert_eq!(resp.status(), 200);
+
+    let cookies: Vec<&str> = resp
+        .headers()
+        .get_all("set-cookie")
+        .filter_map(|v| v.to_str().ok())
+        .collect();
+    assert_eq!(cookies, vec!["session=abc; Path=/", "prefs=dark; HttpOnly"]);
+}
+
+#[actix_web::test]
+async fn test_integration_proxy_upstream_x_request_id_does_not_diverge_from_journal() {
+    use molock::config::types::{ProxyConfig, ProxyMode};
+    use molock::server::journal::JournalFilter;
+    use wiremock::matchers::{method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    let upstream = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/upstream-req-id"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .insert_header("X-Request-ID", "upstream-own-id-999")
+                .set_body_string("ok"),
+        )
+        .mount(&upstream)
+        .await;
+
+    let config = Config {
+        proxy: Some(ProxyConfig {
+            target_url: upstream.uri(),
+            mode: ProxyMode::Missing,
+            ..ProxyConfig::default()
+        }),
+        ..Config::default()
+    };
+
+    let rule_engine = Arc::new(RuleEngine::new(&config.endpoints));
+    let app_state = web::Data::new(AppState::new(config.clone(), rule_engine));
+    let state_check = app_state.clone();
+    let prefix = config.server.admin_prefix.clone();
+
+    let app = test::init_service(App::new().configure(move |cfg| {
+        molock::server::app::configure_mock_app(cfg, app_state.clone(), &prefix, 1024 * 1024);
+    }))
+    .await;
+
+    // 1. Without client X-Request-ID: Molock's generated request_id overrides upstream's X-Request-ID
+    let resp1 = test::call_service(
+        &app,
+        test::TestRequest::get()
+            .uri("/upstream-req-id")
+            .to_request(),
+    )
+    .await;
+    assert_eq!(resp1.status(), 200);
+    let hdr1 = resp1
+        .headers()
+        .get("x-request-id")
+        .and_then(|v| v.to_str().ok())
+        .unwrap()
+        .to_string();
+    assert_ne!(hdr1, "upstream-own-id-999");
+    assert!(uuid::Uuid::parse_str(&hdr1).is_ok());
+
+    // 2. With valid client X-Request-ID: response header preserves client's ID and matches journal
+    let resp2 = test::call_service(
+        &app,
+        test::TestRequest::get()
+            .uri("/upstream-req-id")
+            .insert_header(("X-Request-ID", "client-req-456"))
+            .to_request(),
+    )
+    .await;
+    assert_eq!(resp2.status(), 200);
+    let hdr2 = resp2
+        .headers()
+        .get("x-request-id")
+        .and_then(|v| v.to_str().ok())
+        .unwrap()
+        .to_string();
+    assert_eq!(hdr2, "client-req-456");
+
+    let entries = state_check.journal.query(&JournalFilter::default());
+    assert_eq!(entries.len(), 2);
+    assert_eq!(entries[0].id, hdr2);
+    assert_eq!(entries[1].id, hdr1);
+}

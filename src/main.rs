@@ -129,48 +129,68 @@ fn start_hot_reload(config_path: &Path, rule_engine_swap: Arc<ArcSwap<RuleEngine
     }
 
     let config_path = config_path.to_path_buf();
-    let target_name = config_path.file_name().map(std::ffi::OsStr::to_os_string);
 
     if let Err(e) = std::thread::Builder::new()
         .name("molock-hot-reload".to_string())
         .spawn(move || {
             // Keep watcher alive for the lifetime of the background thread
             let _watcher = watcher;
-            while let Ok(Ok(event)) = rx.recv() {
-                if !matches!(
-                    event.kind,
-                    notify::EventKind::Modify(_)
-                        | notify::EventKind::Create(_)
-                        | notify::EventKind::Access(notify::event::AccessKind::Close(
-                            notify::event::AccessMode::Write
-                        ))
-                ) {
-                    continue;
-                }
-
-                let matches_target = event.paths.iter().any(|p| {
-                    p == &config_path
-                        || (target_name.is_some() && p.file_name() == target_name.as_deref())
-                });
-                if !matches_target {
-                    continue;
-                }
-
-                // Coalesce bursty editor writes / atomic renames before reloading
-                while rx
-                    .recv_timeout(std::time::Duration::from_millis(50))
-                    .is_ok()
-                {}
-
-                info!("Configuration file modified, reloading...");
-                match molock::rules::reload_rules_from_file(&config_path, &rule_engine_swap) {
-                    Ok(()) => info!("Configuration reloaded successfully"),
-                    Err(e) => tracing::error!("Failed to reload configuration: {e}"),
-                }
-            }
+            run_hot_reload_loop(&rx, &config_path, &rule_engine_swap);
         })
     {
         tracing::error!("Failed to spawn hot-reload thread: {e}");
+    }
+}
+
+#[cfg(feature = "hot-reload")]
+fn run_hot_reload_loop(
+    rx: &std::sync::mpsc::Receiver<notify::Result<notify::Event>>,
+    config_path: &Path,
+    rule_engine_swap: &ArcSwap<RuleEngine>,
+) {
+    let target_name = config_path.file_name().map(std::ffi::OsStr::to_os_string);
+
+    while let Ok(msg) = rx.recv() {
+        let event = match msg {
+            Ok(event) => event,
+            Err(notify_err) => {
+                tracing::warn!("Hot-reload file watcher error (continuing): {notify_err}");
+                continue;
+            }
+        };
+
+        if !matches!(
+            event.kind,
+            notify::EventKind::Modify(_)
+                | notify::EventKind::Create(_)
+                | notify::EventKind::Access(notify::event::AccessKind::Close(
+                    notify::event::AccessMode::Write
+                ))
+        ) {
+            continue;
+        }
+
+        let matches_target = event.paths.iter().any(|p| {
+            p == config_path || (target_name.is_some() && p.file_name() == target_name.as_deref())
+        });
+        if !matches_target {
+            continue;
+        }
+
+        // Coalesce bursty editor writes / atomic renames before reloading
+        while let Ok(coalesced) = rx.recv_timeout(std::time::Duration::from_millis(50)) {
+            if let Err(notify_err) = coalesced {
+                tracing::warn!(
+                    "Hot-reload file watcher error during coalesce (continuing): {notify_err}"
+                );
+            }
+        }
+
+        info!("Configuration file modified, reloading...");
+        match molock::rules::reload_rules_from_file(config_path, rule_engine_swap) {
+            Ok(()) => info!("Configuration reloaded successfully"),
+            Err(e) => tracing::error!("Failed to reload configuration: {e}"),
+        }
     }
 }
 
@@ -299,6 +319,61 @@ mod tests {
             updated,
             "Expected hot reload to swap in the new /reloaded endpoint"
         );
+    }
+
+    #[cfg(feature = "hot-reload")]
+    #[tokio::test]
+    async fn test_hot_reload_loop_survives_watcher_error_and_reloads() {
+        let dir = tempdir().unwrap();
+        let config_path = dir.path().join("config.yaml");
+        std::fs::write(
+            &config_path,
+            "server:\n  host: 127.0.0.1\n  port: 0\n  workers: 1\n  max_request_size: 1048576\nendpoints: []\ntelemetry:\n  enabled: false\n",
+        )
+        .unwrap();
+
+        let rule_engine = Arc::new(RuleEngine::new(&[]));
+        let rule_engine_swap = Arc::new(ArcSwap::from(rule_engine));
+        let (tx, rx) = std::sync::mpsc::channel();
+
+        let cfg_clone = config_path.clone();
+        let swap_clone = rule_engine_swap.clone();
+        let handle = std::thread::spawn(move || {
+            run_hot_reload_loop(&rx, &cfg_clone, &swap_clone);
+        });
+
+        // Inject transient watcher error; loop must log and continue
+        tx.send(Err(notify::Error::generic("transient"))).unwrap();
+
+        // Update file and emit valid modify event after the transient error
+        std::fs::write(
+            &config_path,
+            "server:\n  host: 127.0.0.1\n  port: 8080\n  workers: 1\n  max_request_size: 1048576\nendpoints:\n  - name: \"AfterErr\"\n    method: GET\n    path: \"/after-err\"\n    responses:\n      - status: 200\n        body: \"recovered\"\n        default: true\ntelemetry:\n  enabled: false\n",
+        )
+        .unwrap();
+
+        let event = notify::Event::new(notify::EventKind::Modify(notify::event::ModifyKind::Any))
+            .add_path(config_path);
+        tx.send(Ok(event)).unwrap();
+        drop(tx);
+
+        tokio::task::spawn_blocking(move || handle.join().unwrap())
+            .await
+            .unwrap();
+
+        let resp = rule_engine_swap
+            .load()
+            .execute(
+                "GET",
+                "/after-err",
+                "",
+                &std::collections::HashMap::new(),
+                None,
+                "127.0.0.1",
+            )
+            .await
+            .expect("Expected hot-reload loop to recover after watcher error and reload");
+        assert_eq!(resp.body.as_deref(), Some("recovered"));
     }
 
     #[cfg(not(feature = "hot-reload"))]
