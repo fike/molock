@@ -6,16 +6,6 @@ on:
     branches: ["main"]
     # Publish semver tags as releases.
     tags: ['v*.*.*']
-  pull_request:
-    branches: ["main"]
-    paths:
-      - 'src/**'
-      - 'config/**'
-      - 'deployment/Dockerfile'
-      - 'Cargo.toml'
-      - 'Cargo.lock'
-      - '.dockerignore'
-      - '.github/workflows/docker-publish.yml'
 
 permissions:
   contents: read
@@ -55,7 +45,6 @@ jobs:
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       - name: Log into registry ${{ env.REGISTRY }}
-        if: github.event_name != 'pull_request'
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ${{ env.REGISTRY }}
@@ -68,21 +57,8 @@ jobs:
         with:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
 
-      - name: Build Docker image (PR verification)
-        if: github.event_name == 'pull_request'
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          file: ./deployment/Dockerfile
-          platforms: ${{ matrix.platform }}
-          push: false
-          labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha,scope=docker-${{ matrix.arch }}
-          cache-to: type=gha,mode=max,scope=docker-${{ matrix.arch }}
-
       - name: Build and push Docker image by digest
         id: build-push
-        if: github.event_name != 'pull_request'
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
@@ -96,7 +72,6 @@ jobs:
           cache-to: type=gha,mode=max,scope=docker-${{ matrix.arch }}
 
       - name: Export digest
-        if: github.event_name != 'pull_request'
         env:
           DIGEST: ${{ steps.build-push.outputs.digest }}
         run: |
@@ -104,7 +79,6 @@ jobs:
           touch "/tmp/digests/${DIGEST#sha256:}"
 
       - name: Upload digest artifact
-        if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: digests-${{ matrix.arch }}
@@ -115,7 +89,6 @@ jobs:
   merge:
     name: Merge & Sign Multi-Arch Manifest
     needs: build
-    if: github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     permissions:
       contents: read

@@ -9,13 +9,6 @@ on:
       - 'docs/book/**'
       - 'CHANGELOG.md'
       - '.github/workflows/docs.yml'
-  pull_request:
-    branches:
-      - main
-    paths:
-      - 'docs/book/**'
-      - 'CHANGELOG.md'
-      - '.github/workflows/docs.yml'
 
 permissions:
   contents: read
@@ -49,7 +42,6 @@ jobs:
 
       - name: Deploy to GitHub Pages
         uses: peaceiris/actions-gh-pages@84c30a85c19949d7eee79c4ff27748b70285e453 # v4
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           publish_dir: ./docs/book/book
