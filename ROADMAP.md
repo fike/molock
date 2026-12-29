@@ -34,6 +34,13 @@ See [CHANGELOG.md](CHANGELOG.md) for detailed release notes.
 - [x] **Graceful Admin Shutdown**: Track and drain the dedicated `admin_port` listener on `SIGINT`/`SIGTERM`.
 - [x] **CI & Makefile Fixes**: Fail CI cleanly on `cargo clippy` warnings and fix `docker-compose.yml` filename references in `Makefile`.
 
+### Core Hardening, Runtime Parity & DX Fixes ([#121](https://github.com/fike/molock/issues/121)–[#125](https://github.com/fike/molock/issues/125))
+- [ ] **Rule Engine & Config Correctness ([#121](https://github.com/fike/molock/issues/121))**: Fix `Delay::Range` YAML/JSON deserialization, `#[serde(default)]` on top-level `Config`, `probability` + `default: true` fallthrough, duplicate endpoint name isolation, URL-decoded `query_regex`, escaped path pattern literals, and `NaN` `sampling_rate` rejection.
+- [ ] **Runtime Correlation, Hot-Reload & Async I/O ([#122](https://github.com/fike/molock/issues/122))**: Unify `X-Request-ID` across responses, logs, and `RequestJournal`, keep `--hot-reload` alive on transient watcher errors, replace per-request `StateManager` full-map scans with amortized bounded cleanup, move `TrafficRecorder` writes off async workers, preserve multi-value proxy headers, and drain in-flight callbacks on shutdown.
+- [ ] **Console Logging & Grafana Dashboard Parity ([#123](https://github.com/fike/molock/issues/123))**: Enable console `tracing` output when `telemetry.enabled: false`, fix all four PromQL panels and datasource UID wiring in `deployment/dashboards/molock-overview.json`, and remove the hardcoded `:8889` OTLP HTTP startup probe.
+- [ ] **OpenAPI/Swagger UI, CLI Help & Docs Parity ([#124](https://github.com/fike/molock/issues/124))**: Rewrite OpenAPI paths dynamically for custom `admin_prefix`, document top-level CLI flags in `molock --help`, refresh `README.md` to `v0.3.x`, and align `install.sh` / Helm README metadata.
+- [ ] **Hermetic Builds, IaC Hardening & Test Rigor ([#125](https://github.com/fike/molock/issues/125))**: Remove unused dependencies (`utoipa-actix-web`, `opentelemetry-semantic-conventions`), make `utoipa-swagger-ui` builds hermetic, resolve Helm/Dockerfile `trivy` and `hadolint` findings, replace tautological tests, kill `StateManager` mutation gaps, and align `docs.yml`, `.sumex/pipeline.ts`, `Makefile`, `slsa-verify.yml`, and `shellcheck`.
+
 ### Observability Parity & Hot-Reload Completeness ([#88](https://github.com/fike/molock/issues/88))
 - [ ] **Bounded Telemetry Cardinality & Batch Wiring**: Use bounded matched route patterns on direct OTel spans, drop high-cardinality SSE count metric labels, and wire `export_batch_size`, `export_timeout_millis`, and histogram bucket views.
 - [ ] **Prometheus Metrics Endpoint**: Replace the `GET /__molock/metrics` placeholder stub with live Prometheus exposition (or align collector scrape configuration and docs).
@@ -45,6 +52,16 @@ See [CHANGELOG.md](CHANGELOG.md) for detailed release notes.
 - [ ] **Deterministic Chaos Seed**: Support `--seed <u64>` for reproducible probabilistic faults, delays, and randomized template outputs.
 - [ ] **Native CORS Support**: Add optional `server.cors` configuration for browser preflight (`OPTIONS`) and frontend E2E test suites.
 - [ ] **Distribution & Dependency Follow-ups**: Ship native Linux `aarch64` (`arm64`) release tarballs in `.github/workflows/release.yml` and evaluate migrating `chrono` (`RUSTSEC-2026-0543`) to `jiff` or `time`.
+
+### CI Diagnostics, Stateful Workflows & Contract Validation
+High-leverage capabilities that close core gaps with industry mock servers while preserving Molock's lean, deterministic, single-binary Rust architecture:
+- [ ] **CLI Diagnostics & Editor Schema ([#126](https://github.com/fike/molock/issues/126))**: Add `molock validate --config <file>` (`text`/`json` dry-run CI gate), `molock routes` (compiled precedence inspection), and `molock schema` (YAML JSON Schema export for IDE autocomplete).
+- [ ] **Near-Miss Matching Diagnostics**: Explain unmatched `404` responses (and record near-miss diffs in `RequestJournal`) by highlighting the closest candidate rules and the exact predicate (`method`, `path_regex`, `headers_regex`, `query_regex`, or JSON Schema) that failed.
+- [ ] **Cross-Endpoint Stateful Scenarios (FSM) & Lightweight In-Memory CRUD**: Support named scenario state transitions shared across endpoints (e.g., `POST /login` transitioning `logged_out` → `logged_in` for `GET /me`) and optional bounded in-memory CRUD buckets for multi-step integration tests.
+- [ ] **Proxy Contract Drift Validation**: Validate both inbound requests and live upstream proxy responses against `openapi_specs`, surfacing contract violations in response headers, `RequestJournal`, and OpenTelemetry metrics.
+- [ ] **Practical Template Helpers (Crypto, Encoding & Seeded Faker)**: Add deterministic MiniJinja filters (`hmac_sha256`, `sha256`, `base64`, `url_encode`) for signing realistic webhook `callbacks` (e.g., Stripe/GitHub) plus seeded synthetic data generators (`faker.*` and OpenAPI `format` synthesis).
+- [ ] **Realistic Latency Distributions & Bandwidth Shaping**: Complement fixed/uniform delays with `lognormal` / `normal` latency distributions (for realistic `p95`/`p99` tails) and optional response bandwidth throttling (`bytes/s`).
+- [ ] **Migration Importers, GraphQL & Ecosystem Integrations**: Extend `molock import` to **HAR**, **Postman Collections**, and **WireMock JSON** mappings; add lightweight **GraphQL** HTTP operation/variable matching; offer an optional lightweight live traffic inspector (`/__molock/ui`); and publish official **Testcontainers** integration helpers.
 
 ### Supply-Chain Audit Hygiene ([#48](https://github.com/fike/molock/issues/48))
 - [ ] **Clear Upstream Advisory Ignores**: Remove `h2` (`RUSTSEC-2026-0258`) and `cookie` (`RUSTSEC-2026-0594`) suppressions from `.cargo/audit.toml` and `.uirapia-baseline.json` once `actix-web` upgrades past `h2` 0.3 and `cookie` 0.16.
@@ -61,6 +78,13 @@ See [CHANGELOG.md](CHANGELOG.md) for detailed release notes.
 - [ ] **Distribution & Diátaxis Portal**: Add POSIX `install.sh` (`SHA256SUMS` + Cosign Rekor v2), `cargo-binstall` metadata, and static `site/` + `/docs/` Diátaxis documentation portal parity.
 
 ### Long-Term Exploration
-- [ ] **Inbound TLS / mTLS**: Native HTTPS termination and mutual TLS client certificate verification for mock listeners.
+- [ ] **Inbound TLS / mTLS**: Native HTTPS termination (including ephemeral self-signed certs for local/browser E2E) and mutual TLS client certificate verification for mock listeners.
 - [ ] **gRPC & Protobuf Mocking**: First-class gRPC unary/streaming mock routing and reflection from `.proto` descriptors.
 - [ ] **WebSockets Support**: Full-duplex WebSocket frame mocking, conditional replies, and connection fault injection.
+
+## Scope Guardrails (Non-Goals)
+
+To keep Molock a fast, predictable, auditable single-binary mock server for CI/CD, chaos engineering, and AI-agent testing loops, the following are intentionally **out of scope** for the core binary:
+- Heavyweight message-broker protocol emulators (Kafka, AMQP/RabbitMQ, MQTT).
+- Non-API infrastructure protocol servers (SMTP mail catchers, FTP virtual filesystems).
+- Embedded LLM runtimes or mandatory cloud/SaaS control-plane dependencies.
