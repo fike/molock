@@ -68,7 +68,7 @@ start_server() {
     log_info "Starting Molock server on port $SERVER_PORT..."
 
     # Kill any existing server on this port
-    lsof -ti:$SERVER_PORT | xargs kill -9 2>/dev/null || true
+    lsof -ti:"$SERVER_PORT" | xargs kill -9 2>/dev/null || true
 
     # Start server in background with benchmark config
     cargo run --release -- --config config/benchmark-config.yaml > server.log 2>&1 &
@@ -79,7 +79,7 @@ start_server() {
     local retry_count=0
 
     while [ $retry_count -lt $max_retries ]; do
-        if curl -s -f http://localhost:$SERVER_PORT/health > /dev/null 2>&1; then
+        if curl -s -f http://localhost:"$SERVER_PORT"/health > /dev/null 2>&1; then
             log_success "Server started successfully (PID: $SERVER_PID)"
             return 0
         fi
@@ -254,14 +254,14 @@ cleanup() {
     log_info "Cleaning up..."
 
     # Kill the server
-    if [ -n "$SERVER_PID" ] && kill -0 $SERVER_PID 2>/dev/null; then
+    if [ -n "$SERVER_PID" ] && kill -0 "$SERVER_PID" 2>/dev/null; then
         log_info "Stopping Molock server (PID: $SERVER_PID)..."
-        kill $SERVER_PID 2>/dev/null || true
+        kill "$SERVER_PID" 2>/dev/null || true
         sleep $SERVER_SHUTDOWN_WAIT
     fi
 
     # Clean up any remaining processes
-    lsof -ti:$SERVER_PORT | xargs kill -9 2>/dev/null || true
+    lsof -ti:"$SERVER_PORT" | xargs kill -9 2>/dev/null || true
 
     log_success "Cleanup completed"
 }

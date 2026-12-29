@@ -73,7 +73,6 @@ opentelemetry = { version = "0.33.1", features = ["metrics", "trace", "logs"], o
 opentelemetry_sdk = { version = "0.33.1", features = ["rt-tokio", "trace", "logs"], optional = true }
 opentelemetry-otlp = { version = "0.33.1", features = ["grpc-tonic", "http-proto", "logs", "reqwest"], optional = true }
 opentelemetry-http = { version = "0.33.1", optional = true }
-opentelemetry-semantic-conventions = { version = "0.33.1", optional = true }
 opentelemetry-appender-tracing = { version = "0.33.1", optional = true }
 tracing-opentelemetry = { version = "0.34.0", optional = true }
 
@@ -82,7 +81,6 @@ notify = { version = "9.0.0", optional = true }
 
 # OpenAPI / Swagger UI
 utoipa = { version = "6.0.0", features = ["actix_extras"] }
-utoipa-actix-web = "0.2.0"
 utoipa-swagger-ui = { version = "10.0.2", features = ["actix-web", "vendored"] }
 
 # JSON Schema validation

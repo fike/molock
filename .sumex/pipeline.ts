@@ -51,9 +51,14 @@ export default definePipeline({
       command: ["./scripts/check-iac.sh"],
       inputs: [
         ".github/workflows/*.yml",
+        "deployment/Dockerfile",
+        "deployment/Dockerfile.simple",
         "deployment/molock/**/*",
         "install.sh",
         "scripts/*.sh",
+        "tests/validate_observability.sh",
+        "benchmarks/*.sh",
+        ".agents/skills/core-engineering/scripts/*.sh",
       ],
       resources: { vcpus: 2, memory_mb: 1024, timeout_ms: 120000 },
     }),
@@ -170,11 +175,9 @@ export default definePipeline({
       resources: { vcpus: 4, memory_mb: 4096, timeout_ms: 480000 },
     }),
 
-    // Post-merge stage — warm Pool A checks until utoipa-swagger-ui builds offline (#125).
-    // Promote back to `pre_pr` once Swagger UI assets are vendored/hermetic.
+    // Pre-PR feature matrix & rustdoc checks (utoipa-swagger-ui builds offline via vendored assets, #129).
     step("check-feature-matrix", {
-      stage: "post_merge",
-      isolation: "warm",
+      stage: "pre_pr",
       depends_on: ["check"],
       commands: [
         ["cargo", "check", "--no-default-features"],
@@ -187,8 +190,7 @@ export default definePipeline({
       resources: { vcpus: 4, memory_mb: 4096, timeout_ms: 300000 },
     }),
     step("test-doc", {
-      stage: "post_merge",
-      isolation: "warm",
+      stage: "pre_pr",
       depends_on: ["check"],
       commands: [
         ["cargo", "test", "--all-features", "--doc"],

@@ -49,7 +49,7 @@ MOLOCK_PID=$!
 # Ensure cleanup on exit
 cleanup() {
     echo "Cleaning up..."
-    kill $MOLOCK_PID || true
+    kill "$MOLOCK_PID" || true
     rm -f config/test-validation.yaml molock_validation.log
 }
 trap cleanup EXIT
@@ -58,11 +58,11 @@ trap cleanup EXIT
 echo "Waiting for Molock to start..."
 # Increased timeout to 60 seconds for CI environments where compilation might happen
 for i in {1..60}; do
-    if curl -s $MOLOCK_URL/health > /dev/null; then
+    if curl -s "$MOLOCK_URL/health" > /dev/null; then
         echo "Molock is up!"
         break
     fi
-    if [ $i -eq 60 ]; then
+    if [ "$i" -eq 60 ]; then
         echo "Error: Molock failed to start within 60 seconds."
         cat molock_validation.log
         exit 1
@@ -73,7 +73,7 @@ done
 # 3. Generate traffic
 echo "Generating traffic..."
 for i in {1..10}; do
-    curl -s $MOLOCK_URL/health > /dev/null
+    curl -s "$MOLOCK_URL/health" > /dev/null
     sleep 0.1
 done
 
@@ -98,7 +98,7 @@ if echo "$QUERY_RESULT" | grep -q "http_server_request_count_total"; then
     echo "SUCCESS: Metrics found in Prometheus."
 else
     echo "WARNING: Metrics not found in Prometheus yet (might be timing). Checking OTel Collector logs..."
-    if docker logs $OTEL_COLLECTOR_LOGS 2>&1 | grep -q "LogRecord"; then
+    if docker logs "$OTEL_COLLECTOR_LOGS" 2>&1 | grep -q "LogRecord"; then
         echo "SUCCESS: OTLP signals found in OTel Collector logs."
     else
         echo "ERROR: No signals found in OTel Collector."
@@ -107,4 +107,3 @@ else
 fi
 
 echo "=== Observability Validation Passed Successfully ==="
-exit 0

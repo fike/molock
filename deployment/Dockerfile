@@ -3,8 +3,8 @@ FROM rust:1.100-trixie@sha256:d8efef4176c256ac3b3a94cb964ce570e37906df5a818b4e8a
 
 # Install required system dependencies
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    pkg-config \
-    libssl-dev \
+    pkg-config=1.8.1-4 \
+    libssl-dev=3.5.10-1~deb13u1 \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
@@ -32,12 +32,12 @@ FROM debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a63
 
 # Install runtime dependencies
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    ca-certificates \
-    curl \
+    ca-certificates=20250419+deb13u1 \
+    curl=8.14.1-2+deb13u7 \
     && rm -rf /var/lib/apt/lists/*
 
 # Create non-root user
-RUN groupadd -r molock && useradd -r -g molock -m -d /app molock
+RUN groupadd -r -g 1000 molock && useradd -r -u 1000 -g molock -m -d /app molock
 
 # Create configuration directory
 RUN mkdir -p /etc/molock/config && chown -R molock:molock /etc/molock
@@ -49,11 +49,11 @@ COPY --from=builder --chown=molock:molock /app/target/release/molock /usr/local/
 COPY --chown=molock:molock config /etc/molock/config
 
 # Switch to non-root user
-USER molock
+USER 1000:1000
 
 # Health check
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
-    CMD curl -f http://localhost:8080/__molock/health || exit 1
+    CMD ["curl", "-f", "http://localhost:8080/__molock/health"]
 
 # Expose port
 EXPOSE 8080

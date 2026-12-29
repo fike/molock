@@ -72,9 +72,33 @@ jobs:
           shopt -s nullglob
           tarballs=(./artifacts/*.tar.gz)
           provenances=(./artifacts/*.intoto.jsonl)
-          FILENAME="${tarballs[0]:-}"
-          PROVENANCE="${provenances[0]:-}"
-          slsa-verifier verify-artifact "$FILENAME" \
-            --provenance-path "$PROVENANCE" \
-            --source-uri "github.com/${GITHUB_REPOSITORY}" \
-            --tag-name "${RELEASE_TAG}"
+
+          if [ "${#tarballs[@]}" -eq 0 ]; then
+            echo "::error::No *.tar.gz release artifacts found in ./artifacts" >&2
+            exit 1
+          fi
+
+          if [ "${#provenances[@]}" -eq 0 ]; then
+            echo "::error::No *.intoto.jsonl provenance files found in ./artifacts" >&2
+            exit 1
+          fi
+
+          for tarball in "${tarballs[@]}"; do
+            provenance=""
+            if [ -f "${tarball}.intoto.jsonl" ]; then
+              provenance="${tarball}.intoto.jsonl"
+            elif [ -f "${tarball%.tar.gz}.intoto.jsonl" ]; then
+              provenance="${tarball%.tar.gz}.intoto.jsonl"
+            elif [ "${#provenances[@]}" -eq 1 ]; then
+              provenance="${provenances[0]}"
+            else
+              echo "::error::No matching provenance file found for ${tarball}" >&2
+              exit 1
+            fi
+
+            echo "Verifying ${tarball} using ${provenance}..."
+            slsa-verifier verify-artifact "$tarball" \
+              --provenance-path "$provenance" \
+              --source-uri "github.com/${GITHUB_REPOSITORY}" \
+              --tag-name "${RELEASE_TAG}"
+          done

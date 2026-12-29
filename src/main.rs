@@ -51,6 +51,13 @@ async fn main() -> anyhow::Result<()> {
 }
 
 async fn run(args: Args) -> anyhow::Result<()> {
+    run_with_shutdown(args, shutdown_signal()).await
+}
+
+async fn run_with_shutdown<F>(args: Args, shutdown: F) -> anyhow::Result<()>
+where
+    F: std::future::Future<Output = ()>,
+{
     if let Some(Commands::Import { openapi, output }) = args.command {
         let cfg = OpenApiImporter::import_to_yaml_file(&openapi, &output).with_context(|| {
             format!(
@@ -94,7 +101,7 @@ async fn run(args: Args) -> anyhow::Result<()> {
     }
     info!("Press Ctrl+C to shutdown");
 
-    serve_until_shutdown(servers, shutdown_signal()).await?;
+    serve_until_shutdown(servers, shutdown).await?;
 
     shutdown_telemetry();
 
@@ -254,11 +261,11 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_run_success_shutdown() {
+    async fn test_run_zero_port_rejected() {
         let dir = tempdir().unwrap();
         let config_path = dir.path().join("config.yaml");
         let mut file = File::create(&config_path).unwrap();
-        writeln!(file, "server:\n  host: 127.0.0.1\n  port: 0\n  workers: 1\n  max_request_size: 1048576\nendpoints: []\ntelemetry:\n  enabled: true\n  endpoint: http://localhost:4317\n  protocol: grpc").unwrap();
+        writeln!(file, "server:\n  host: 127.0.0.1\n  port: 0\n  workers: 1\n  max_request_size: 1048576\nendpoints: []\ntelemetry:\n  enabled: false").unwrap();
 
         let args = Args {
             config: config_path,
@@ -267,8 +274,71 @@ mod tests {
             command: None,
         };
 
-        // This will at least cover the telemetry init and server creation
-        let _ = run(args).await;
+        let err = run(args)
+            .await
+            .expect_err("port: 0 must be rejected by config validation");
+        assert!(
+            format!("{err:#}").contains("Server port cannot be 0"),
+            "Unexpected error message: {err:#}"
+        );
+    }
+
+    #[tokio::test]
+    async fn test_run_success_shutdown() {
+        let probe = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = probe.local_addr().unwrap().port();
+        drop(probe);
+
+        let dir = tempdir().unwrap();
+        let config_path = dir.path().join("config.yaml");
+        let mut file = File::create(&config_path).unwrap();
+        writeln!(
+            file,
+            "server:\n  host: 127.0.0.1\n  port: {port}\n  workers: 1\n  max_request_size: 1048576\nendpoints: []\ntelemetry:\n  enabled: false"
+        )
+        .unwrap();
+
+        let args = Args {
+            config: config_path,
+            hot_reload: false,
+            record: None,
+            command: None,
+        };
+
+        let (shutdown_tx, shutdown_rx) = tokio::sync::oneshot::channel::<()>();
+        let server_task = tokio::spawn(run_with_shutdown(args, async move {
+            let _ = shutdown_rx.await;
+        }));
+
+        let client = reqwest::Client::new();
+        let health_url = format!("http://127.0.0.1:{port}/__molock/health");
+        let mut ready = false;
+        for _ in 0..50 {
+            if client
+                .get(&health_url)
+                .send()
+                .await
+                .is_ok_and(|r| r.status() == 200)
+            {
+                ready = true;
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        assert!(
+            ready,
+            "Expected server started by run_with_shutdown to respond on {health_url}"
+        );
+
+        shutdown_tx.send(()).unwrap();
+        let result = tokio::time::timeout(std::time::Duration::from_secs(5), server_task)
+            .await
+            .expect("Timed out waiting for graceful shutdown")
+            .expect("Server task panicked");
+        assert!(
+            result.is_ok(),
+            "run_with_shutdown returned error: {result:?}"
+        );
     }
 
     #[cfg(feature = "hot-reload")]

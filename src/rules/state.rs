@@ -268,12 +268,14 @@ mod tests {
 
         assert_eq!(manager.get_count("test1"), 1);
         assert_eq!(manager.get_count("test2"), 1);
+        assert_eq!(manager.counters.len(), 2);
 
         thread::sleep(Duration::from_millis(150));
 
         manager.cleanup_expired();
 
         assert_eq!(manager.len(), 0);
+        assert_eq!(manager.counters.len(), 0);
         assert_eq!(manager.get_count("test1"), 0);
         assert_eq!(manager.get_count("test2"), 0);
     }
@@ -330,6 +332,40 @@ mod tests {
         assert_eq!(ttl_mgr.increment_count("new1"), 1);
         assert_eq!(ttl_mgr.len(), 1);
         assert_eq!(ttl_mgr.get_count("new1"), 1);
+    }
+
+    #[test]
+    fn test_cleanup_expired_retains_active_and_evicts_expired_entries() {
+        let manager = StateManager::with_ttl(Duration::from_secs(5));
+        let now = Instant::now();
+
+        manager.counters.insert(
+            StateEntryKey {
+                scope: None,
+                key: "expired".to_string(),
+            },
+            CounterState {
+                count: 3,
+                last_updated: now.checked_sub(Duration::from_secs(10)).unwrap(),
+            },
+        );
+        manager.counters.insert(
+            StateEntryKey {
+                scope: Some("ep".to_string()),
+                key: "active".to_string(),
+            },
+            CounterState {
+                count: 7,
+                last_updated: now,
+            },
+        );
+
+        assert_eq!(manager.counters.len(), 2);
+        manager.cleanup_expired();
+
+        assert_eq!(manager.counters.len(), 1);
+        assert_eq!(manager.get_count("expired"), 0);
+        assert_eq!(manager.get_scoped_count("ep", "active"), 7);
     }
 
     #[test]

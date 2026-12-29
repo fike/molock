@@ -11,7 +11,7 @@ echo "Checking SPDX Apache-2.0 headers in Rust files..."
 echo "================================================="
 
 while IFS= read -r -d '' file; do
-    if head -n 5 "$file" | grep -qE "SPDX-License-Identifier|Copyright|Licensed under"; then
+    if grep -qE "SPDX-License-Identifier|Copyright|Licensed under" < <(head -n 5 "$file"); then
         echo "  ✓ $file"
         continue
     fi
