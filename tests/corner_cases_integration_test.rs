@@ -710,6 +710,58 @@ async fn test_integration_user_health_and_metrics_not_shadowed() {
 }
 
 #[actix_web::test]
+async fn test_integration_swagger_ui_serves_vendored_assets() {
+    let config = Config::default();
+    let rule_engine = Arc::new(RuleEngine::new(&config.endpoints));
+    let app_state = web::Data::new(AppState::new(config.clone(), rule_engine));
+    let admin_prefix = config.server.admin_prefix.clone();
+
+    let app = test::init_service(App::new().configure(|cfg| {
+        molock::server::app::configure_mock_app(cfg, app_state.clone(), &admin_prefix, 1024 * 1024)
+    }))
+    .await;
+
+    let index_resp = test::call_service(
+        &app,
+        test::TestRequest::get()
+            .uri("/__molock/swagger-ui/index.html")
+            .to_request(),
+    )
+    .await;
+    assert_eq!(index_resp.status(), 200);
+    let content_type = index_resp
+        .headers()
+        .get("content-type")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    assert!(
+        content_type.contains("text/html"),
+        "expected text/html content-type, got {content_type}"
+    );
+    let index_body = test::read_body(index_resp).await;
+    let index_text = String::from_utf8_lossy(&index_body);
+    assert!(
+        index_text.contains("swagger-ui"),
+        "expected Swagger UI HTML body to reference swagger-ui"
+    );
+
+    let init_resp = test::call_service(
+        &app,
+        test::TestRequest::get()
+            .uri("/__molock/swagger-ui/swagger-initializer.js")
+            .to_request(),
+    )
+    .await;
+    assert_eq!(init_resp.status(), 200);
+    let init_body = test::read_body(init_resp).await;
+    let init_text = String::from_utf8_lossy(&init_body);
+    assert!(
+        init_text.contains("/__molock/api-docs/openapi.json"),
+        "expected swagger-initializer.js to point at /__molock/api-docs/openapi.json"
+    );
+}
+
+#[actix_web::test]
 async fn test_integration_custom_admin_prefix() {
     let mut config = Config::default();
     config.server.admin_prefix = "/_internal".to_string();
