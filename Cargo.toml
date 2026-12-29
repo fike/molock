@@ -83,7 +83,7 @@ notify = { version = "9.0.0", optional = true }
 # OpenAPI / Swagger UI
 utoipa = { version = "6.0.0", features = ["actix_extras"] }
 utoipa-actix-web = "0.2.0"
-utoipa-swagger-ui = { version = "10.0.2", features = ["actix-web", "reqwest"] }
+utoipa-swagger-ui = { version = "10.0.2", features = ["actix-web", "vendored"] }
 
 # JSON Schema validation
 jsonschema = "0.65.0"
