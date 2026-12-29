@@ -22,7 +22,7 @@ The following table lists the configurable parameters of the Molock chart and th
 | Parameter | Description | Default |
 | --------- | ----------- | ------- |
 | `replicaCount` | Number of replicas | `1` |
-| `image.repository` | Image repository | `molock` |
+| `image.repository` | Image repository | `ghcr.io/fike/molock` |
 | `image.tag` | Image tag | `.Chart.AppVersion` |
 | `service.type` | Service type | `ClusterIP` |
 | `service.port` | Service port | `8080` |

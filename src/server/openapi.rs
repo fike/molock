@@ -39,13 +39,45 @@ use utoipa::ToSchema;
 )]
 pub struct ApiDoc;
 
+/// Builds the `OpenAPI` specification with internal `/__molock/*` paths rewritten
+/// to the configured `admin_prefix`, or stripped to root-relative paths (`/*`) when
+/// `root_relative` is `true` (used on dedicated `admin_port` root routes).
+#[must_use]
+pub fn build_openapi_spec(admin_prefix: &str, root_relative: bool) -> utoipa::openapi::OpenApi {
+    let prefix = crate::server::app::normalize_admin_prefix(admin_prefix);
+    let mut openapi = ApiDoc::openapi();
+    let original_paths = std::mem::take(&mut openapi.paths.paths);
+    for (path, item) in original_paths {
+        let rewritten = if let Some(suffix) = path.strip_prefix("/__molock/") {
+            if root_relative {
+                format!("/{suffix}")
+            } else {
+                format!("{prefix}/{suffix}")
+            }
+        } else if path == "/__molock" {
+            if root_relative {
+                "/".to_string()
+            } else {
+                prefix.clone()
+            }
+        } else {
+            path
+        };
+        openapi.paths.paths.insert(rewritten, item);
+    }
+    openapi
+}
+
 /// A placeholder function to provide `OpenAPI` documentation for the catch-all request handler.
 #[utoipa::path(
     get,
     path = "/{any:.*}",
     responses(
         (status = 200, description = "Mock response - returns configured mock response"),
-        (status = 500, description = "Internal server error", body = ErrorResponse)
+        (status = 400, description = "Request body failed schema validation", body = ErrorResponse),
+        (status = 404, description = "No matching mock rule found", body = ErrorResponse),
+        (status = 500, description = "Internal server error", body = ErrorResponse),
+        (status = 502, description = "Upstream proxy error", body = ErrorResponse)
     )
 )]
 #[allow(dead_code)]
@@ -92,4 +124,37 @@ pub struct StateResetRequest {
 pub struct StateResetResponse {
     pub reset: bool,
     pub cleared_keys: usize,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_build_openapi_spec_rewrites_custom_prefix() {
+        let spec = build_openapi_spec("/_ctrl/", false);
+        assert!(spec.paths.paths.contains_key("/_ctrl/health"));
+        assert!(spec.paths.paths.contains_key("/_ctrl/metrics"));
+        assert!(spec.paths.paths.contains_key("/_ctrl/requests"));
+        assert!(spec.paths.paths.contains_key("/_ctrl/requests/verify"));
+        assert!(spec.paths.paths.contains_key("/_ctrl/state/reset"));
+        assert!(spec.paths.paths.contains_key("/{any:.*}"));
+        assert!(spec.paths.paths.keys().all(|k| !k.starts_with("/__molock")));
+    }
+
+    #[test]
+    fn test_build_openapi_spec_root_relative_strips_prefix() {
+        let spec = build_openapi_spec("/_ctrl", true);
+        assert!(spec.paths.paths.contains_key("/health"));
+        assert!(spec.paths.paths.contains_key("/metrics"));
+        assert!(spec.paths.paths.contains_key("/requests"));
+        assert!(spec.paths.paths.contains_key("/requests/verify"));
+        assert!(spec.paths.paths.contains_key("/state/reset"));
+        assert!(spec.paths.paths.contains_key("/{any:.*}"));
+        assert!(spec
+            .paths
+            .paths
+            .keys()
+            .all(|k| !k.starts_with("/__molock") && !k.starts_with("/_ctrl")));
+    }
 }

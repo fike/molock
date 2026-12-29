@@ -1,10 +1,14 @@
 #!/bin/sh
 # SPDX-License-Identifier: Apache-2.0
 #
-# Molock standalone binary installer (POSIX sh; Linux & macOS, x86_64 & ARM64).
-# Downloads the official GitHub Release archive, enforces fail-closed SHA-256
-# verification via SHA256SUMS, honors standard POSIX PREFIX and DESTDIR staging
-# conventions, and installs or uninstalls `molock` without requiring Rust.
+# Molock standalone binary installer (POSIX sh; Linux x86_64).
+# Downloads the official GitHub Release archive (x86_64-unknown-linux-gnu),
+# enforces fail-closed SHA-256 verification via SHA256SUMS, honors standard
+# POSIX PREFIX and DESTDIR staging conventions, and installs or uninstalls
+# `molock` without requiring Rust.
+#
+# Pre-built ARM64 and macOS tarballs are tracked in issue #89; on other
+# platforms use `cargo install molock` or the multi-arch Docker image.
 #
 # Usage:
 #   curl -fsSL https://raw.githubusercontent.com/fike/molock/main/install.sh | sh
@@ -185,33 +189,16 @@ esac
 OS_RAW="$(uname -s)"
 ARCH_RAW="$(uname -m)"
 
-case "$OS_RAW" in
-  Linux)
-    OS_TRIPLE="unknown-linux-gnu"
-    ;;
-  Darwin)
-    OS_TRIPLE="apple-darwin"
+case "${OS_RAW}:${ARCH_RAW}" in
+  Linux:x86_64|Linux:amd64)
+    TARGET="x86_64-unknown-linux-gnu"
     ;;
   *)
-    echo "error: unsupported OS '$OS_RAW' (build from source with 'cargo install molock')" >&2
+    echo "error: pre-built release binaries are currently only published for Linux x86_64 (x86_64-unknown-linux-gnu); detected '${OS_RAW}/${ARCH_RAW}'." >&2
+    echo "hint: install from source with 'cargo install molock' or run the multi-arch Docker image 'ghcr.io/fike/molock:latest' (ARM64/macOS binaries tracked in issue #89)." >&2
     exit 1
     ;;
 esac
-
-case "$ARCH_RAW" in
-  x86_64|amd64)
-    ARCH_TRIPLE="x86_64"
-    ;;
-  aarch64|arm64)
-    ARCH_TRIPLE="aarch64"
-    ;;
-  *)
-    echo "error: unsupported CPU architecture '$ARCH_RAW'" >&2
-    exit 1
-    ;;
-esac
-
-TARGET="${ARCH_TRIPLE}-${OS_TRIPLE}"
 
 if [ -n "$BASE_URL" ]; then
   validate_url "$BASE_URL"

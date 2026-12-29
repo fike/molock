@@ -1,6 +1,6 @@
 # Molock - High-Performance Mock Server
 
-Molock is a production-ready mock server designed for high-throughput environments, CI/CD pipelines, and stress testing. Built in Rust with Actix-web, it provides configurable and observable mock endpoints with native OpenTelemetry integration.
+Molock is a production-ready mock server designed for high-throughput environments, CI/CD pipelines, and resilience testing. Built in Rust with Actix-web, it provides configurable and observable mock endpoints with native OpenTelemetry integration.
 
 [![SLSA 3](https://img.shields.io/badge/SLSA-3-brightgreen)](https://slsa.dev/spec/v1.0/levels)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
@@ -11,9 +11,9 @@ Molock is a production-ready mock server designed for high-throughput environmen
 
 Molock is built on three foundational pillars:
 
-1.  🚀 **Extreme Performance**: Leveraging Rust and Actix-web for zero-allocation hot paths and maximum throughput (>10k req/s).
-2.  🔭 **Native Observability**: OpenTelemetry is a first-class citizen, providing out-of-the-box traces, metrics, and logs.
-3.  🛡️ **Rigorous Quality**: Developed using strict Test-Driven Development (TDD) with >80% line/branch coverage and SLSA Level 3 supply chain security.
+1. 🚀 **Extreme Performance**: Leveraging Rust and Actix-web for low-overhead hot paths and high concurrency (>10k req/s).
+2. 🔭 **Native Observability**: OpenTelemetry is a first-class citizen, providing out-of-the-box traces, metrics, and logs.
+3. 🛡️ **Rigorous Quality**: Developed using strict Test-Driven Development (TDD) with >=80% line coverage and SLSA Level 3 supply chain security.
 
 ## 🏗️ Architecture
 
@@ -25,39 +25,56 @@ graph TD
     Server --> Engine[Rule Engine]
     Engine --> Matcher{Request Matcher}
     Matcher -->|Match| Exec[Executor]
-    Matcher -->|No Match| Fallback[404 Default]
-    Exec --> Template[Template Renderer]
+    Matcher -->|No Match| ProxyOr404[Proxy Fallback or 404]
+    Exec --> Template[Template / SSE / Faults]
     Template --> Response[HTTP Response]
+    Exec -.-> Callbacks[Async Callbacks]
 
     Server -.-> Telemetry[Tracing/Metrics/Logs]
     Telemetry -.-> Collector[OTel Collector]
 ```
 
-## ✨ Features
+## ✨ Features (`v0.3.x`)
 
-- **High Performance**: Built for speed and stability under high concurrency.
-- **Dynamic Rules**: Match requests by Method, Path (with params), Headers, Query, and Body.
-- **Response Control**: Failure injection (probability), fixed/random delays, and custom headers.
-- **Resilience Testing**: Native support for simulating flaky services and retry patterns using stateful rules.
-- **Stateful Logic**: Per-client state counters for simulating retry patterns.
-- **Hot Reload**: Automatic configuration reloading without server restart.
-- **Multi-architecture Support**: Native Docker images for both `amd64` (Intel/AMD) and `arm64` (Apple Silicon/Graviton).
-- **Docker & Helm Ready**: Optimized container images and Helm Charts for Kubernetes deployment.
+- **High Performance**: Built on Actix-web and Tokio for speed and stability under high concurrency.
+- **Dynamic Rules & Templating**: Match requests by Method, Path (`:id`, `*`), Headers/Query/Path regex, JSON Schema validation, and conditional expressions with MiniJinja templates and `body_file` fixtures.
+- **OpenAPI 3.0 / 3.1 Import**: Generate Molock YAML via `molock import --openapi ... --output ...` or load specs directly at startup with `openapi_specs`.
+- **Upstream Proxy & Traffic Recording**: Forward unmatched or all requests (`proxy:`) and record live traffic with `--record <path>` into redacted, offline-replayable YAML configs.
+- **Failure, Latency & Transport Fault Injection**: Fixed/range delays, probability-based errors, and TCP/transport faults (`empty_response`, `malformed_chunk`, `truncated_body`, `slow_drip`).
+- **Server-Sent Events (SSE) & Async Callbacks**: Stream SSE payloads (`sse:`) and dispatch delayed outbound webhook callbacks (`callbacks:`) with W3C `traceparent` propagation.
+- **Stateful Logic & Admin API**: Per-client/header state counters, bounded Request Journal, CI call-count assertions (`/__molock/requests/verify`), state reset (`/__molock/state/reset`), custom `admin_prefix`, optional dedicated `admin_port`, and vendored Swagger UI (`/__molock/swagger-ui/`).
+- **Hot Reload**: Automatic configuration reloading without server restart (`--hot-reload`).
+- **Multi-architecture Docker & Helm Ready**: Multi-arch container images (`amd64` and `arm64`) and Helm chart (`deployment/molock`) for Kubernetes.
 
 ## 🚀 Quick Start
 
 ### Prerequisites
-- Rust 1.70+
-- Docker & Docker Compose (for the observability stack)
+
+- Rust **1.85+** (latest stable toolchain, when building from source)
+- Docker & Docker Compose v2 (optional, for container runs or the local observability stack)
 
 ### Installation
 
+**Standalone binary installer (Linux `x86_64`, SHA-256 verified):**
+
 ```bash
-# Clone the repository
+curl -fsSL https://raw.githubusercontent.com/fike/molock/main/install.sh | sh
+```
+
+*(Pre-built ARM64/macOS tarballs are tracked in [#89](https://github.com/fike/molock/issues/89). On macOS or ARM64, use `cargo install molock` or the multi-arch Docker image below.)*
+
+**Install via Cargo:**
+
+```bash
+cargo install molock
+```
+
+**Build from source:**
+
+```bash
 git clone https://github.com/fike/molock.git
 cd molock
 
-# Build and run
 make build
 make run
 ```
@@ -70,40 +87,70 @@ If you have a Kubernetes cluster, you can deploy Molock using the provided Helm 
 helm install my-molock ./deployment/molock
 ```
 
-The chart uses the official image from `ghcr.io/fike/molock` by default.
+The chart uses `ghcr.io/fike/molock` by default. See [deployment/molock/README.md](deployment/molock/README.md) for chart parameters.
 
 ### Docker Usage
 
-You can run the official image directly. Molock provides multi-architecture images for both **x86_64** (AMD64) and **arm64** (Apple Silicon/Graviton):
+Run the official multi-architecture image (`linux/amd64` and `linux/arm64`) directly:
 
 ```bash
 docker pull ghcr.io/fike/molock:latest
-docker run -p 8080:8080 -v $(pwd)/config:/etc/molock/config ghcr.io/fike/molock:latest
+docker run --rm -p 8080:8080 ghcr.io/fike/molock:latest
+```
+
+To use your own configuration file without shadowing the rest of `/etc/molock/config`, mount a single file and pass `--config`:
+
+```bash
+docker run --rm -p 8080:8080 \
+  -v "$(pwd)/molock.yaml:/etc/molock/molock.yaml:ro" \
+  ghcr.io/fike/molock:latest --config /etc/molock/molock.yaml
 ```
 
 ### Immediate Usage
 
-Test the default configuration with `curl`:
+Test the built-in Admin API and default example configuration with `curl`:
 
 ```bash
-# Health check (with dynamic timestamp)
+# Built-in unshadowed Admin API health check
+curl http://localhost:8080/__molock/health
+
+# Example user-defined mock endpoints (from config/molock-config.yaml)
 curl http://localhost:8080/health
-
-# Path parameter matching
 curl http://localhost:8080/users/123
-
-# Regex/Condition matching (triggers 404)
 curl http://localhost:8080/users/unknown
+```
+
+Generate a configuration from an OpenAPI 3.x spec or record live upstream responses:
+
+```bash
+# Import an OpenAPI 3.0/3.1 spec into Molock YAML
+molock import --openapi ./openapi.yaml --output ./molock.yaml
+
+# Run with hot reload or record proxied traffic to a redacted replay YAML
+molock --config ./molock.yaml --hot-reload
+molock --config ./molock.yaml --record ./recorded.yaml
+```
+
+Verify recorded calls in CI tests via the Admin API:
+
+```bash
+curl -X POST http://localhost:8080/__molock/requests/verify \
+  -H "Content-Type: application/json" \
+  -d '{"method":"GET","path":"/users/123","exact":1}'
 ```
 
 ## ⚙️ Configuration
 
-Molock uses YAML for configuration. A simple example:
+Molock uses YAML for configuration. A minimal valid example:
 
 ```yaml
 server:
   port: 8080
   workers: 4
+  admin_prefix: "/__molock"
+
+telemetry:
+  enabled: false
 
 endpoints:
   - name: "Get User"
@@ -113,20 +160,24 @@ endpoints:
       - status: 200
         delay: 50ms
         body: '{"id": "{{id}}", "name": "John Doe"}'
+        headers:
+          Content-Type: application/json
       - status: 404
         condition: "id == 'unknown'"
         body: '{"error": "not found"}'
+        headers:
+          Content-Type: application/json
 ```
 
-See [config/molock-config.yaml](config/molock-config.yaml) for a comprehensive reference of all features including templating, stateful logic, and telemetry settings.
+See [config/molock-config.yaml](config/molock-config.yaml) for a comprehensive reference covering templating, stateful logic, SSE, fault injection, callbacks, `openapi_specs`, upstream proxy, and OpenTelemetry settings.
 
 ## 🔭 Observability
 
 Molock integrates deeply with the OpenTelemetry ecosystem:
 
-- **Traces**: Full request lifecycle spans exported via OTLP.
-- **Metrics**: Prometheus-compatible metrics for throughput, latency, and error rates.
-- **Logs**: Structured JSON logging with trace context correlation.
+- **Traces**: Full request lifecycle spans exported via OTLP (gRPC or HTTP/protobuf).
+- **Metrics**: OpenTelemetry metrics exported to OTLP/Prometheus for throughput, latency, error rates, faults, and SSE events.
+- **Logs**: Structured JSON or pretty logging with trace context correlation.
 
 ### Local Monitoring Stack
 
@@ -148,7 +199,7 @@ Molock delivers **10x higher throughput** than Java-based alternatives (like Moc
 | :--- | :--- | :---: | :---: | :---: |
 | **Health Check** | **Molock** | 100 | **12,086** | 13ms |
 | | MockServer | 100 | 1,222 | 223ms |
-| **User Retrieval**| **Molock** | 300 | **9,528** | 52ms |
+| **User Retrieval** | **Molock** | 300 | **9,528** | 52ms |
 | | MockServer | 300 | 0 (Failed) | N/A |
 
 For detailed methodology, see [BENCHMARKING.md](BENCHMARKING.md).
@@ -161,7 +212,7 @@ For detailed methodology, see [BENCHMARKING.md](BENCHMARKING.md).
 make build          # Build release binary
 make test           # Run unit and integration tests
 make test-coverage  # Generate coverage report (requires cargo-llvm-cov)
-make lint           # Run clippy and format checks
+make lint           # Run clippy checks
 ```
 
 ### Contributing

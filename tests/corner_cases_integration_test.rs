@@ -815,6 +815,231 @@ async fn test_integration_dedicated_admin_port() {
 }
 
 #[actix_web::test]
+async fn test_integration_custom_admin_prefix_openapi_and_swagger_ui() {
+    let mut config = Config::default();
+    config.server.admin_prefix = "/_ctrl".to_string();
+
+    let rule_engine = Arc::new(RuleEngine::new(&config.endpoints));
+    let app_state = web::Data::new(AppState::new(config.clone(), rule_engine));
+    let admin_prefix = config.server.admin_prefix.clone();
+
+    let app = test::init_service(App::new().configure(|cfg| {
+        molock::server::app::configure_mock_app(cfg, app_state.clone(), &admin_prefix, 1024 * 1024)
+    }))
+    .await;
+
+    let openapi_resp = test::call_service(
+        &app,
+        test::TestRequest::get()
+            .uri("/_ctrl/api-docs/openapi.json")
+            .to_request(),
+    )
+    .await;
+    assert_eq!(openapi_resp.status(), 200);
+    let openapi_json: serde_json::Value = test::read_body_json(openapi_resp).await;
+    let paths = openapi_json["paths"].as_object().unwrap();
+
+    for expected in [
+        "/_ctrl/health",
+        "/_ctrl/metrics",
+        "/_ctrl/requests",
+        "/_ctrl/requests/verify",
+        "/_ctrl/state/reset",
+        "/{any:.*}",
+    ] {
+        assert!(
+            paths.contains_key(expected),
+            "Expected OpenAPI spec to contain path '{expected}', got keys: {:?}",
+            paths.keys().collect::<Vec<_>>()
+        );
+    }
+    assert!(
+        paths.keys().all(|k| !k.starts_with("/__molock")),
+        "Expected no /__molock paths in rewritten OpenAPI spec, got: {:?}",
+        paths.keys().collect::<Vec<_>>()
+    );
+
+    // metrics_handler should document text/plain response
+    assert!(
+        paths["/_ctrl/metrics"]["get"]["responses"]["200"]["content"]
+            .get("text/plain")
+            .is_some(),
+        "Expected /_ctrl/metrics 200 response to document text/plain content type, got: {}",
+        paths["/_ctrl/metrics"]["get"]["responses"]["200"]
+    );
+
+    // Catch-all route should document 200, 400, 404, 500, 502 responses
+    let catch_all_responses = paths["/{any:.*}"]["get"]["responses"].as_object().unwrap();
+    for status in ["200", "400", "404", "500", "502"] {
+        assert!(
+            catch_all_responses.contains_key(status),
+            "Expected catch-all OpenAPI responses to include {status}"
+        );
+    }
+
+    let init_resp = test::call_service(
+        &app,
+        test::TestRequest::get()
+            .uri("/_ctrl/swagger-ui/swagger-initializer.js")
+            .to_request(),
+    )
+    .await;
+    assert_eq!(init_resp.status(), 200);
+    let init_body = test::read_body(init_resp).await;
+    let init_text = String::from_utf8_lossy(&init_body);
+    assert!(
+        init_text.contains("/_ctrl/api-docs/openapi.json"),
+        "expected swagger-initializer.js to point at /_ctrl/api-docs/openapi.json, got: {init_text}"
+    );
+    assert!(
+        !init_text.contains("/__molock/api-docs/openapi.json"),
+        "expected swagger-initializer.js not to point at /__molock/api-docs/openapi.json"
+    );
+}
+
+#[tokio::test]
+async fn test_integration_dedicated_admin_port_openapi_and_swagger_ui() {
+    let mut config = Config::default();
+    config.server.admin_prefix = "/_ctrl".to_string();
+    let rule_engine = Arc::new(RuleEngine::new(&config.endpoints));
+    let app_state = web::Data::new(AppState::new(config, rule_engine));
+
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server =
+        molock::server::app::bind_admin_server_with_state(listener, "/_ctrl", app_state).unwrap();
+    let handle = server.handle();
+    let task = tokio::spawn(server);
+
+    // Root-relative OpenAPI spec on dedicated admin_port
+    let root_spec_resp = reqwest::get(format!("http://{addr}/api-docs/openapi.json"))
+        .await
+        .unwrap();
+    assert_eq!(root_spec_resp.status(), 200);
+    let root_spec: serde_json::Value = root_spec_resp.json().await.unwrap();
+    let root_paths = root_spec["paths"].as_object().unwrap();
+    for expected in [
+        "/health",
+        "/metrics",
+        "/requests",
+        "/requests/verify",
+        "/state/reset",
+    ] {
+        assert!(
+            root_paths.contains_key(expected),
+            "Expected root-relative OpenAPI spec to contain '{expected}', got: {:?}",
+            root_paths.keys().collect::<Vec<_>>()
+        );
+    }
+    assert!(
+        root_paths
+            .keys()
+            .all(|k| !k.starts_with("/__molock") && !k.starts_with("/_ctrl")),
+        "Expected no prefixed admin paths in root-relative OpenAPI spec, got: {:?}",
+        root_paths.keys().collect::<Vec<_>>()
+    );
+
+    let root_init = reqwest::get(format!("http://{addr}/swagger-ui/swagger-initializer.js"))
+        .await
+        .unwrap();
+    assert_eq!(root_init.status(), 200);
+    let root_init_text = root_init.text().await.unwrap();
+    assert!(
+        root_init_text.contains("\"/api-docs/openapi.json\""),
+        "Expected root swagger-initializer.js to point at /api-docs/openapi.json, got: {root_init_text}"
+    );
+
+    // Prefixed OpenAPI spec on dedicated admin_port
+    let prefixed_spec_resp = reqwest::get(format!("http://{addr}/_ctrl/api-docs/openapi.json"))
+        .await
+        .unwrap();
+    assert_eq!(prefixed_spec_resp.status(), 200);
+    let prefixed_spec: serde_json::Value = prefixed_spec_resp.json().await.unwrap();
+    let prefixed_paths = prefixed_spec["paths"].as_object().unwrap();
+    for expected in ["/_ctrl/health", "/_ctrl/requests"] {
+        assert!(
+            prefixed_paths.contains_key(expected),
+            "Expected prefixed OpenAPI spec to contain '{expected}', got: {:?}",
+            prefixed_paths.keys().collect::<Vec<_>>()
+        );
+    }
+
+    let prefixed_init = reqwest::get(format!(
+        "http://{addr}/_ctrl/swagger-ui/swagger-initializer.js"
+    ))
+    .await
+    .unwrap();
+    assert_eq!(prefixed_init.status(), 200);
+    let prefixed_init_text = prefixed_init.text().await.unwrap();
+    assert!(
+        prefixed_init_text.contains("/_ctrl/api-docs/openapi.json"),
+        "Expected prefixed swagger-initializer.js to point at /_ctrl/api-docs/openapi.json, got: {prefixed_init_text}"
+    );
+
+    handle.stop(true).await;
+    let _ = task.await;
+}
+
+#[tokio::test]
+async fn test_integration_dedicated_admin_port_api_docs_prefix_disambiguation() {
+    let mut config = Config::default();
+    config.server.admin_prefix = "/api-docs".to_string();
+    let rule_engine = Arc::new(RuleEngine::new(&config.endpoints));
+    let app_state = web::Data::new(AppState::new(config, rule_engine));
+
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server =
+        molock::server::app::bind_admin_server_with_state(listener, "/api-docs", app_state)
+            .unwrap();
+    let handle = server.handle();
+    let task = tokio::spawn(server);
+
+    // Root route on dedicated admin_port must stay root-relative even when admin_prefix == "/api-docs"
+    let root_spec_resp = reqwest::get(format!("http://{addr}/api-docs/openapi.json"))
+        .await
+        .unwrap();
+    assert_eq!(root_spec_resp.status(), 200);
+    let root_spec: serde_json::Value = root_spec_resp.json().await.unwrap();
+    let root_paths = root_spec["paths"].as_object().unwrap();
+    assert!(
+        root_paths.contains_key("/health"),
+        "Expected root /api-docs/openapi.json to contain '/health', got: {:?}",
+        root_paths.keys().collect::<Vec<_>>()
+    );
+    assert!(
+        root_paths.contains_key("/requests"),
+        "Expected root /api-docs/openapi.json to contain '/requests', got: {:?}",
+        root_paths.keys().collect::<Vec<_>>()
+    );
+    assert!(
+        !root_paths.contains_key("/api-docs/health"),
+        "Expected root /api-docs/openapi.json not to contain '/api-docs/health'"
+    );
+
+    // Prefixed route /api-docs/api-docs/openapi.json must emit /api-docs/* paths
+    let prefixed_spec_resp = reqwest::get(format!("http://{addr}/api-docs/api-docs/openapi.json"))
+        .await
+        .unwrap();
+    assert_eq!(prefixed_spec_resp.status(), 200);
+    let prefixed_spec: serde_json::Value = prefixed_spec_resp.json().await.unwrap();
+    let prefixed_paths = prefixed_spec["paths"].as_object().unwrap();
+    assert!(
+        prefixed_paths.contains_key("/api-docs/health"),
+        "Expected /api-docs/api-docs/openapi.json to contain '/api-docs/health', got: {:?}",
+        prefixed_paths.keys().collect::<Vec<_>>()
+    );
+    assert!(
+        prefixed_paths.contains_key("/api-docs/requests"),
+        "Expected /api-docs/api-docs/openapi.json to contain '/api-docs/requests', got: {:?}",
+        prefixed_paths.keys().collect::<Vec<_>>()
+    );
+
+    handle.stop(true).await;
+    let _ = task.await;
+}
+
+#[actix_web::test]
 async fn test_integration_conditional_expressions_evaluation() {
     let mut config = molock::config::ConfigLoader::from_file("config/molock-config.yaml").unwrap();
     // Avoid unintended artificial delays or 1-5% random faults while still exercising condition rules
