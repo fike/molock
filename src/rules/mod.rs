@@ -424,11 +424,30 @@ pub fn reload_rules_from_file(
     config_path: &std::path::Path,
     rule_engine_swap: &arc_swap::ArcSwap<RuleEngine>,
 ) -> anyhow::Result<()> {
+    let _ = reload_rules_and_proxy_from_file(config_path, rule_engine_swap, None)?;
+    Ok(())
+}
+
+/// Reloads configuration from `config_path` into `rule_engine_swap` and optional `proxy_swap`,
+/// preserving `StateManager` counters and returning the newly loaded [`crate::config::Config`].
+///
+/// # Errors
+///
+/// Returns an error if reading, validating, or compiling the updated configuration fails;
+/// on failure, both `rule_engine_swap` and `proxy_swap` remain unchanged.
+pub fn reload_rules_and_proxy_from_file(
+    config_path: &std::path::Path,
+    rule_engine_swap: &arc_swap::ArcSwap<RuleEngine>,
+    proxy_swap: Option<&arc_swap::ArcSwap<Option<crate::config::ProxyConfig>>>,
+) -> anyhow::Result<crate::config::Config> {
     let new_config = crate::config::ConfigLoader::from_file(config_path)?;
     let current_state = rule_engine_swap.load().state_manager();
     let new_engine = RuleEngine::try_new_with_state(&new_config.endpoints, current_state)?;
     rule_engine_swap.store(Arc::new(new_engine));
-    Ok(())
+    if let Some(swap) = proxy_swap {
+        swap.store(Arc::new(new_config.proxy.clone()));
+    }
+    Ok(new_config)
 }
 
 #[cfg(test)]

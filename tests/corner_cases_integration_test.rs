@@ -2951,3 +2951,236 @@ async fn test_integration_proxy_upstream_x_request_id_does_not_diverge_from_jour
     assert_eq!(entries[0].id, hdr2);
     assert_eq!(entries[1].id, hdr1);
 }
+
+#[cfg(feature = "otel")]
+#[actix_web::test]
+async fn test_integration_otel_direct_span_bounded_http_route() {
+    use opentelemetry_sdk::error::OTelSdkResult;
+    use opentelemetry_sdk::trace::{SdkTracerProvider, SpanData, SpanExporter};
+    use std::sync::Mutex;
+
+    #[derive(Debug, Clone, Default)]
+    struct TestSpanExporter {
+        spans: Arc<Mutex<Vec<SpanData>>>,
+    }
+
+    impl SpanExporter for TestSpanExporter {
+        fn export(
+            &self,
+            batch: Vec<SpanData>,
+        ) -> impl std::future::Future<Output = OTelSdkResult> + Send {
+            let spans = self.spans.clone();
+            async move {
+                spans.lock().unwrap().extend(batch);
+                Ok(())
+            }
+        }
+    }
+
+    let exporter = TestSpanExporter::default();
+    let provider = SdkTracerProvider::builder()
+        .with_simple_exporter(exporter.clone())
+        .build();
+    molock::telemetry::otel_direct::init_direct_tracer(Arc::new(provider.clone()));
+
+    let config = Config {
+        endpoints: vec![Endpoint {
+            name: "GetUser".to_string(),
+            method: "GET".to_string(),
+            path: "/users/:id".to_string(),
+            responses: vec![Response {
+                status: 200,
+                body: Some(r#"{"ok":true}"#.to_string()),
+                default: true,
+                ..Response::default()
+            }],
+            ..Endpoint::default()
+        }],
+        ..Config::default()
+    };
+
+    let rule_engine = Arc::new(RuleEngine::new(&config.endpoints));
+    let app_state = web::Data::new(AppState::new(config.clone(), rule_engine));
+    let prefix = config.server.admin_prefix.clone();
+
+    let app = test::init_service(
+        App::new()
+            .wrap(molock::telemetry::tracer::tracing_middleware())
+            .configure(move |cfg| {
+                molock::server::app::configure_mock_app(
+                    cfg,
+                    app_state.clone(),
+                    &prefix,
+                    1024 * 1024,
+                );
+            }),
+    )
+    .await;
+
+    let ok_resp = test::call_service(
+        &app,
+        test::TestRequest::get().uri("/users/123").to_request(),
+    )
+    .await;
+    assert_eq!(ok_resp.status(), 200);
+
+    let health_resp = test::call_service(
+        &app,
+        test::TestRequest::get()
+            .uri("/__molock/health")
+            .to_request(),
+    )
+    .await;
+    assert_eq!(health_resp.status(), 200);
+
+    let unmatched_resp = test::call_service(
+        &app,
+        test::TestRequest::get()
+            .uri("/does-not-exist/999")
+            .to_request(),
+    )
+    .await;
+    assert_eq!(unmatched_resp.status(), 404);
+
+    let _ = provider.force_flush();
+    let spans = exporter.spans.lock().unwrap();
+    assert_eq!(spans.len(), 3, "Expected 3 finished direct OTel spans");
+
+    let routes: Vec<String> = spans
+        .iter()
+        .map(|s| {
+            s.attributes
+                .iter()
+                .find(|kv| kv.key.as_str() == "http.route")
+                .map(|kv| kv.value.to_string())
+                .unwrap_or_default()
+        })
+        .collect();
+
+    assert_eq!(
+        routes,
+        vec![
+            "/users/:id".to_string(),
+            "/__molock/health".to_string(),
+            "unmatched".to_string()
+        ],
+        "Direct OTel spans must record bounded http.route values rather than raw request paths"
+    );
+}
+
+#[actix_web::test]
+async fn test_integration_metrics_endpoint_and_collector_option_a() {
+    let config = Config::default();
+    let rule_engine = Arc::new(RuleEngine::new(&config.endpoints));
+    let app_state = web::Data::new(AppState::new(config.clone(), rule_engine));
+    let prefix = config.server.admin_prefix.clone();
+
+    let app = test::init_service(App::new().configure(move |cfg| {
+        molock::server::app::configure_mock_app(cfg, app_state.clone(), &prefix, 1024 * 1024);
+    }))
+    .await;
+
+    let resp = test::call_service(
+        &app,
+        test::TestRequest::get()
+            .uri("/__molock/metrics")
+            .to_request(),
+    )
+    .await;
+    assert_eq!(resp.status(), 200);
+    let body = String::from_utf8(test::read_body(resp).await.to_vec()).unwrap();
+    assert!(
+        body.contains("8889"),
+        "Expected /__molock/metrics notice to point to OTel Collector :8889, got: {body}"
+    );
+
+    let collector_cfg = include_str!("../deployment/otel-collector-config.yaml");
+    assert!(
+        !collector_cfg.contains("metrics_path: '/__molock/metrics'"),
+        "Dead molock Prometheus scrape job must be removed from otel-collector-config.yaml"
+    );
+    assert!(
+        collector_cfg.contains("0.0.0.0:8889"),
+        "OTel Collector Prometheus exporter on :8889 must remain enabled"
+    );
+}
+
+#[actix_web::test]
+async fn test_integration_hot_reload_global_proxy_swap() {
+    use wiremock::matchers::{method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    let upstream_a = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/proxied"))
+        .respond_with(ResponseTemplate::new(200).set_body_string("from-upstream-a"))
+        .mount(&upstream_a)
+        .await;
+
+    let upstream_b = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/proxied"))
+        .respond_with(ResponseTemplate::new(200).set_body_string("from-upstream-b"))
+        .mount(&upstream_b)
+        .await;
+
+    let dir = tempfile::tempdir().unwrap();
+    let cfg_path = dir.path().join("proxy-reload.yaml");
+    std::fs::write(
+        &cfg_path,
+        format!(
+            "server:\n  host: 127.0.0.1\n  port: 8080\n  workers: 1\ntelemetry:\n  enabled: false\nproxy:\n  target_url: \"{}\"\n  mode: missing\nendpoints: []\n",
+            upstream_a.uri()
+        ),
+    )
+    .unwrap();
+
+    let cfg = molock::config::ConfigLoader::from_file(&cfg_path).unwrap();
+    let rule_engine_swap = Arc::new(arc_swap::ArcSwap::from_pointee(
+        RuleEngine::try_new(&cfg.endpoints).unwrap(),
+    ));
+    let proxy_swap = Arc::new(arc_swap::ArcSwap::from_pointee(cfg.proxy.clone()));
+    let app_state = web::Data::new(AppState::with_swaps(
+        cfg.clone(),
+        rule_engine_swap.clone(),
+        proxy_swap.clone(),
+    ));
+    let prefix = cfg.server.admin_prefix.clone();
+
+    let app = test::init_service(App::new().configure(move |c| {
+        molock::server::app::configure_mock_app(c, app_state.clone(), &prefix, 1024 * 1024);
+    }))
+    .await;
+
+    let resp_a =
+        test::call_service(&app, test::TestRequest::get().uri("/proxied").to_request()).await;
+    assert_eq!(resp_a.status(), 200);
+    assert_eq!(
+        test::read_body(resp_a).await,
+        web::Bytes::from_static(b"from-upstream-a")
+    );
+
+    // Reload config pointing global proxy to upstream_b
+    std::fs::write(
+        &cfg_path,
+        format!(
+            "server:\n  host: 127.0.0.1\n  port: 8080\n  workers: 1\ntelemetry:\n  enabled: false\nproxy:\n  target_url: \"{}\"\n  mode: missing\nendpoints: []\n",
+            upstream_b.uri()
+        ),
+    )
+    .unwrap();
+    molock::rules::reload_rules_and_proxy_from_file(
+        &cfg_path,
+        &rule_engine_swap,
+        Some(&proxy_swap),
+    )
+    .unwrap();
+
+    let resp_b =
+        test::call_service(&app, test::TestRequest::get().uri("/proxied").to_request()).await;
+    assert_eq!(resp_b.status(), 200);
+    assert_eq!(
+        test::read_body(resp_b).await,
+        web::Bytes::from_static(b"from-upstream-b")
+    );
+}

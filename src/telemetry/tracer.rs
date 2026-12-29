@@ -2,11 +2,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use crate::config::TelemetryConfig;
-#[cfg(feature = "otel")]
+use crate::server::handlers::MatchedRoute;
 use crate::telemetry::attributes;
 #[cfg(feature = "otel")]
 use crate::telemetry::otel_direct;
 use actix_web::dev::{Service, ServiceRequest, ServiceResponse, Transform};
+use actix_web::HttpMessage as _;
 use futures::future::LocalBoxFuture;
 #[cfg(feature = "otel")]
 use opentelemetry::KeyValue;
@@ -148,6 +149,28 @@ fn build_resource(config: &TelemetryConfig) -> opentelemetry_sdk::Resource {
 }
 
 #[cfg(feature = "otel")]
+fn build_trace_batch_config(config: &TelemetryConfig) -> opentelemetry_sdk::trace::BatchConfig {
+    opentelemetry_sdk::trace::BatchConfigBuilder::default()
+        .with_max_queue_size(config.export_batch_size.max(2048))
+        .with_max_export_batch_size(config.export_batch_size)
+        .with_scheduled_delay(std::time::Duration::from_millis(
+            config.export_timeout_millis,
+        ))
+        .build()
+}
+
+#[cfg(feature = "otel")]
+fn build_log_batch_config(config: &TelemetryConfig) -> opentelemetry_sdk::logs::BatchConfig {
+    opentelemetry_sdk::logs::BatchConfigBuilder::default()
+        .with_max_queue_size(config.export_batch_size.max(2048))
+        .with_max_export_batch_size(config.export_batch_size)
+        .with_scheduled_delay(std::time::Duration::from_millis(
+            config.export_timeout_millis,
+        ))
+        .build()
+}
+
+#[cfg(feature = "otel")]
 fn build_tracer_provider(
     config: &TelemetryConfig,
     resource: opentelemetry_sdk::Resource,
@@ -172,8 +195,12 @@ fn build_tracer_provider(
     }
     .map_err(|e| anyhow::anyhow!("OpenTelemetry span exporter build failed: {e}"))?;
 
+    let batch_processor = opentelemetry_sdk::trace::BatchSpanProcessor::builder(exporter)
+        .with_batch_config(build_trace_batch_config(config))
+        .build();
+
     Ok(SdkTracerProvider::builder()
-        .with_batch_exporter(exporter)
+        .with_span_processor(batch_processor)
         .with_resource(resource)
         .with_sampler(opentelemetry_sdk::trace::Sampler::ParentBased(Box::new(
             opentelemetry_sdk::trace::Sampler::TraceIdRatioBased(config.sampling_rate),
@@ -203,8 +230,12 @@ fn build_logger_provider(
     }
     .map_err(|e| anyhow::anyhow!("OpenTelemetry log exporter build failed: {e}"))?;
 
+    let batch_processor = opentelemetry_sdk::logs::BatchLogProcessor::builder(exporter)
+        .with_batch_config(build_log_batch_config(config))
+        .build();
+
     Ok(SdkLoggerProvider::builder()
-        .with_batch_exporter(exporter)
+        .with_log_processor(batch_processor)
         .with_resource(resource)
         .build())
 }
@@ -229,15 +260,25 @@ fn init_global_settings(tracer_provider: SdkTracerProvider) {
     otel_direct::init_direct_tracer(Arc::new(tracer_provider));
 }
 
-fn build_env_filter(config: &TelemetryConfig) -> tracing_subscriber::EnvFilter {
-    tracing_subscriber::EnvFilter::try_from_default_env()
-        .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new(&config.log_level))
+fn resolve_env_filter(config: &TelemetryConfig) -> tracing_subscriber::EnvFilter {
+    match std::env::var("RUST_LOG") {
+        Ok(val) if !val.trim().is_empty() => tracing_subscriber::EnvFilter::try_from_default_env()
+            .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new(&config.log_level)),
+        _ => tracing_subscriber::EnvFilter::new(&config.log_level),
+    }
+}
+
+fn resolve_log_format(config: &TelemetryConfig) -> String {
+    match std::env::var("RUST_LOG_FORMAT") {
+        Ok(val) if !val.trim().is_empty() => val.trim().to_ascii_lowercase(),
+        _ => config.log_format.to_ascii_lowercase(),
+    }
 }
 
 fn init_console_subscriber(config: &TelemetryConfig) {
-    let subscriber = Registry::default().with(build_env_filter(config));
+    let subscriber = Registry::default().with(resolve_env_filter(config));
 
-    if config.log_format.eq_ignore_ascii_case("json") {
+    if resolve_log_format(config) == "json" {
         let _ = subscriber
             .with(tracing_subscriber::fmt::layer().json())
             .try_init();
@@ -254,11 +295,11 @@ fn setup_subscriber(config: &TelemetryConfig, logger_provider: &SdkLoggerProvide
         opentelemetry_appender_tracing::layer::OpenTelemetryTracingBridge::new(logger_provider);
 
     let subscriber = Registry::default()
-        .with(build_env_filter(config))
+        .with(resolve_env_filter(config))
         .with(telemetry_layer)
         .with(otel_log_layer);
 
-    if config.log_format.eq_ignore_ascii_case("json") {
+    if resolve_log_format(config) == "json" {
         let _ = subscriber
             .with(tracing_subscriber::fmt::layer().json())
             .try_init();
@@ -343,18 +384,34 @@ where
         {
             let method = method.to_string();
             let path = path.to_string();
+            let matched_pattern = req.match_pattern();
             Box::pin(async move {
                 let span = tracing::info_span!(
                     "http.request",
                     http.method = %method,
                     http.target = %path,
-                    http.route = %path,
+                    http.route = tracing::field::Empty,
+                    request.id = tracing::field::Empty,
                     molock.fault.type = tracing::field::Empty,
                     molock.sse.event_count = tracing::field::Empty,
                 );
-                let response = service.call(req).instrument(span).await?;
-                log_response_status(response.status().as_u16());
-                Ok(response)
+                match service.call(req).instrument(span.clone()).await {
+                    Ok(response) => {
+                        let route = resolve_http_route(&response);
+                        span.record(attributes::http::ROUTE, route.as_str());
+                        let _guard = span.enter();
+                        log_response_status(response.status().as_u16());
+                        Ok(response)
+                    }
+                    Err(err) => {
+                        let route = matched_pattern.unwrap_or_else(|| "unmatched".to_string());
+                        let status = err.as_response_error().status_code().as_u16();
+                        span.record(attributes::http::ROUTE, route.as_str());
+                        let _guard = span.enter();
+                        log_response_status(status);
+                        Err(err)
+                    }
+                }
             })
         }
 
@@ -374,7 +431,7 @@ where
                     "http.request",
                     &method,
                     &path,
-                    &path,
+                    "",
                     &parent_cx,
                 );
 
@@ -387,6 +444,16 @@ where
             })
         }
     }
+}
+
+fn resolve_http_route<B>(response: &ServiceResponse<B>) -> String {
+    if let Some(matched) = response.request().extensions().get::<MatchedRoute>() {
+        return matched.0.clone();
+    }
+    if let Some(pattern) = response.request().match_pattern() {
+        return pattern;
+    }
+    "unmatched".to_string()
 }
 
 #[cfg(feature = "otel")]
@@ -414,26 +481,48 @@ where
         "http.request",
         http.method = %method,
         http.target = %path,
-        http.route = %path,
+        http.route = tracing::field::Empty,
+        request.id = tracing::field::Empty,
         molock.fault.type = tracing::field::Empty,
         molock.sse.event_count = tracing::field::Empty,
     );
     let _ = tracing_span.set_parent(cx.clone());
 
-    let response = service
+    let matched_pattern = req.match_pattern();
+
+    match service
         .call(req)
         .with_context(cx)
         .instrument(tracing_span.clone())
-        .await?;
+        .await
+    {
+        Ok(response) => {
+            let route = resolve_http_route(&response);
+            let status = response.status().as_u16();
+            tracing_span.record(attributes::http::ROUTE, route.as_str());
+            otel_direct::set_http_route(&mut direct_span, &route);
+            otel_direct::set_http_response_status_code(&mut direct_span, status);
+            otel_direct::end_span(direct_span);
 
-    let status = response.status().as_u16();
-    otel_direct::set_http_response_status_code(&mut direct_span, status);
-    otel_direct::end_span(direct_span);
+            let _guard = tracing_span.enter();
+            log_response_status(status);
 
-    let _guard = tracing_span.enter();
-    log_response_status(status);
+            Ok(response)
+        }
+        Err(err) => {
+            let route = matched_pattern.unwrap_or_else(|| "unmatched".to_string());
+            let status = err.as_response_error().status_code().as_u16();
+            tracing_span.record(attributes::http::ROUTE, route.as_str());
+            otel_direct::set_http_route(&mut direct_span, &route);
+            otel_direct::set_http_response_status_code(&mut direct_span, status);
+            otel_direct::end_span(direct_span);
 
-    Ok(response)
+            let _guard = tracing_span.enter();
+            log_response_status(status);
+
+            Err(err)
+        }
+    }
 }
 
 #[cfg(feature = "otel")]
@@ -457,24 +546,46 @@ where
         "http.request",
         http.method = %method,
         http.target = %path,
-        http.route = %path,
+        http.route = tracing::field::Empty,
+        http.response.status_code = tracing::field::Empty,
+        request.id = tracing::field::Empty,
         span.kind = "server",
         molock.fault.type = tracing::field::Empty,
         molock.sse.event_count = tracing::field::Empty,
     );
     let _ = span.set_parent(parent_cx.clone());
 
-    let response = service
+    let matched_pattern = req.match_pattern();
+
+    match service
         .call(req)
         .with_context(parent_cx)
         .instrument(span.clone())
-        .await?;
-    let status = response.status().as_u16();
+        .await
+    {
+        Ok(response) => {
+            let route = resolve_http_route(&response);
+            let status = response.status().as_u16();
 
-    span.record(attributes::http::RESPONSE_STATUS_CODE, status);
-    log_response_status(status);
+            span.record(attributes::http::ROUTE, route.as_str());
+            span.record(attributes::http::RESPONSE_STATUS_CODE, i64::from(status));
+            let _guard = span.enter();
+            log_response_status(status);
 
-    Ok(response)
+            Ok(response)
+        }
+        Err(err) => {
+            let route = matched_pattern.unwrap_or_else(|| "unmatched".to_string());
+            let status = err.as_response_error().status_code().as_u16();
+
+            span.record(attributes::http::ROUTE, route.as_str());
+            span.record(attributes::http::RESPONSE_STATUS_CODE, i64::from(status));
+            let _guard = span.enter();
+            log_response_status(status);
+
+            Err(err)
+        }
+    }
 }
 
 fn log_response_status(status: u16) {
@@ -492,27 +603,27 @@ fn log_response_status(status: u16) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use actix_web::test;
+    use actix_web::test as actix_test;
     use actix_web::web;
     use actix_web::App;
     use actix_web::HttpResponse;
 
     #[actix_web::test]
     async fn test_tracing_middleware() {
-        let app = test::init_service(App::new().wrap(tracing_middleware()).route(
+        let app = actix_test::init_service(App::new().wrap(tracing_middleware()).route(
             "/test",
             web::get().to(|| async { HttpResponse::Ok().finish() }),
         ))
         .await;
 
-        let req = test::TestRequest::get().uri("/test").to_request();
-        let resp = test::call_service(&app, req).await;
+        let req = actix_test::TestRequest::get().uri("/test").to_request();
+        let resp = actix_test::call_service(&app, req).await;
         assert_eq!(resp.status(), 200);
     }
 
     #[actix_web::test]
     async fn test_tracing_middleware_with_different_methods() {
-        let app = test::init_service(
+        let app = actix_test::init_service(
             App::new()
                 .wrap(tracing_middleware())
                 .route(
@@ -534,26 +645,26 @@ mod tests {
         )
         .await;
 
-        let get_req = test::TestRequest::get().uri("/test").to_request();
-        let get_resp = test::call_service(&app, get_req).await;
+        let get_req = actix_test::TestRequest::get().uri("/test").to_request();
+        let get_resp = actix_test::call_service(&app, get_req).await;
         assert_eq!(get_resp.status(), 200);
 
-        let post_req = test::TestRequest::post().uri("/test").to_request();
-        let post_resp = test::call_service(&app, post_req).await;
+        let post_req = actix_test::TestRequest::post().uri("/test").to_request();
+        let post_resp = actix_test::call_service(&app, post_req).await;
         assert_eq!(post_resp.status(), 201);
 
-        let put_req = test::TestRequest::put().uri("/test").to_request();
-        let put_resp = test::call_service(&app, put_req).await;
+        let put_req = actix_test::TestRequest::put().uri("/test").to_request();
+        let put_resp = actix_test::call_service(&app, put_req).await;
         assert_eq!(put_resp.status(), 200);
 
-        let delete_req = test::TestRequest::delete().uri("/test").to_request();
-        let delete_resp = test::call_service(&app, delete_req).await;
+        let delete_req = actix_test::TestRequest::delete().uri("/test").to_request();
+        let delete_resp = actix_test::call_service(&app, delete_req).await;
         assert_eq!(delete_resp.status(), 204);
     }
 
     #[actix_web::test]
     async fn test_tracing_middleware_with_different_paths() {
-        let app = test::init_service(
+        let app = actix_test::init_service(
             App::new()
                 .wrap(tracing_middleware())
                 .route(
@@ -571,69 +682,77 @@ mod tests {
         )
         .await;
 
-        let req1 = test::TestRequest::get().uri("/api/users").to_request();
-        let resp1 = test::call_service(&app, req1).await;
+        let req1 = actix_test::TestRequest::get()
+            .uri("/api/users")
+            .to_request();
+        let resp1 = actix_test::call_service(&app, req1).await;
         assert_eq!(resp1.status(), 200);
 
-        let req2 = test::TestRequest::get().uri("/api/users/123").to_request();
-        let resp2 = test::call_service(&app, req2).await;
+        let req2 = actix_test::TestRequest::get()
+            .uri("/api/users/123")
+            .to_request();
+        let resp2 = actix_test::call_service(&app, req2).await;
         assert_eq!(resp2.status(), 200);
 
-        let req3 = test::TestRequest::get().uri("/api/orders").to_request();
-        let resp3 = test::call_service(&app, req3).await;
+        let req3 = actix_test::TestRequest::get()
+            .uri("/api/orders")
+            .to_request();
+        let resp3 = actix_test::call_service(&app, req3).await;
         assert_eq!(resp3.status(), 200);
     }
 
     #[actix_web::test]
     async fn test_tracing_middleware_with_error_status() {
-        let app = test::init_service(App::new().wrap(tracing_middleware()).route(
+        let app = actix_test::init_service(App::new().wrap(tracing_middleware()).route(
             "/error",
             web::get().to(|| async { HttpResponse::InternalServerError().finish() }),
         ))
         .await;
 
-        let req = test::TestRequest::get().uri("/error").to_request();
-        let resp = test::call_service(&app, req).await;
+        let req = actix_test::TestRequest::get().uri("/error").to_request();
+        let resp = actix_test::call_service(&app, req).await;
         assert_eq!(resp.status(), 500);
     }
 
     #[actix_web::test]
     async fn test_tracing_middleware_single_span_per_request() {
-        let app = test::init_service(App::new().wrap(tracing_middleware()).route(
+        let app = actix_test::init_service(App::new().wrap(tracing_middleware()).route(
             "/test",
             web::get().to(|| async { HttpResponse::Ok().finish() }),
         ))
         .await;
 
-        let req = test::TestRequest::get().uri("/test").to_request();
-        let resp = test::call_service(&app, req).await;
+        let req = actix_test::TestRequest::get().uri("/test").to_request();
+        let resp = actix_test::call_service(&app, req).await;
         assert_eq!(resp.status(), 200);
     }
 
     #[actix_web::test]
     async fn test_tracing_middleware_with_query_params() {
-        let app = test::init_service(App::new().wrap(tracing_middleware()).route(
+        let app = actix_test::init_service(App::new().wrap(tracing_middleware()).route(
             "/test",
             web::get().to(|| async { HttpResponse::Ok().finish() }),
         ))
         .await;
 
-        let req = test::TestRequest::get().uri("/test?foo=bar").to_request();
-        let resp = test::call_service(&app, req).await;
+        let req = actix_test::TestRequest::get()
+            .uri("/test?foo=bar")
+            .to_request();
+        let resp = actix_test::call_service(&app, req).await;
         assert_eq!(resp.status(), 200);
     }
 
     #[actix_web::test]
     async fn test_tracing_middleware_without_otel() {
         // Ensure telemetry is not initialized or use a way to mock it
-        let app = test::init_service(App::new().wrap(tracing_middleware()).route(
+        let app = actix_test::init_service(App::new().wrap(tracing_middleware()).route(
             "/test",
             web::get().to(|| async { HttpResponse::Ok().finish() }),
         ))
         .await;
 
-        let req = test::TestRequest::get().uri("/test").to_request();
-        let resp = test::call_service(&app, req).await;
+        let req = actix_test::TestRequest::get().uri("/test").to_request();
+        let resp = actix_test::call_service(&app, req).await;
         assert_eq!(resp.status(), 200);
     }
 
@@ -694,5 +813,182 @@ mod tests {
             ..TelemetryConfig::default()
         };
         let _ = init_tracing(&config);
+    }
+
+    #[test]
+    fn test_resolve_env_filter_and_log_format() {
+        static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _guard = ENV_LOCK.lock().unwrap();
+
+        let prev_log = std::env::var("RUST_LOG").ok();
+        let prev_fmt = std::env::var("RUST_LOG_FORMAT").ok();
+
+        std::env::remove_var("RUST_LOG");
+        std::env::remove_var("RUST_LOG_FORMAT");
+
+        let cfg = TelemetryConfig {
+            log_level: "warn".to_string(),
+            log_format: "json".to_string(),
+            ..TelemetryConfig::default()
+        };
+        assert_eq!(resolve_env_filter(&cfg).to_string(), "warn");
+        assert_eq!(resolve_log_format(&cfg), "json");
+
+        std::env::set_var("RUST_LOG", "info,molock=debug");
+        std::env::set_var("RUST_LOG_FORMAT", "PRETTY");
+        assert_eq!(
+            resolve_env_filter(&cfg).to_string(),
+            tracing_subscriber::EnvFilter::new("info,molock=debug").to_string()
+        );
+        assert_eq!(resolve_log_format(&cfg), "pretty");
+
+        std::env::set_var("RUST_LOG", "   ");
+        std::env::set_var("RUST_LOG_FORMAT", "");
+        assert_eq!(resolve_env_filter(&cfg).to_string(), "warn");
+        assert_eq!(resolve_log_format(&cfg), "json");
+
+        match prev_log {
+            Some(v) => std::env::set_var("RUST_LOG", v),
+            None => std::env::remove_var("RUST_LOG"),
+        }
+        match prev_fmt {
+            Some(v) => std::env::set_var("RUST_LOG_FORMAT", v),
+            None => std::env::remove_var("RUST_LOG_FORMAT"),
+        }
+    }
+
+    #[cfg(feature = "otel")]
+    #[test]
+    fn test_batch_config_uses_telemetry_settings() {
+        let cfg = TelemetryConfig {
+            export_batch_size: 128,
+            export_timeout_millis: 2500,
+            ..TelemetryConfig::default()
+        };
+        let trace_batch = format!("{:?}", build_trace_batch_config(&cfg));
+        assert!(trace_batch.contains("max_export_batch_size: 128"));
+        assert!(trace_batch.contains("scheduled_delay: 2.5s"));
+
+        let log_batch = format!("{:?}", build_log_batch_config(&cfg));
+        assert!(log_batch.contains("max_export_batch_size: 128"));
+        assert!(log_batch.contains("scheduled_delay: 2.5s"));
+
+        // Batch sizes larger than default queue size (2048) are not clamped down.
+        let large_cfg = TelemetryConfig {
+            export_batch_size: 4096,
+            export_timeout_millis: 500,
+            ..TelemetryConfig::default()
+        };
+        let large_trace = format!("{:?}", build_trace_batch_config(&large_cfg));
+        assert!(large_trace.contains("max_export_batch_size: 4096"));
+        let large_log = format!("{:?}", build_log_batch_config(&large_cfg));
+        assert!(large_log.contains("max_export_batch_size: 4096"));
+    }
+
+    #[actix_web::test]
+    async fn test_tracing_middleware_records_unmatched_route_on_service_error() {
+        use std::collections::HashMap;
+        use std::sync::{Arc, Mutex};
+        use tracing::instrument::WithSubscriber as _;
+        use tracing::span::{Attributes, Id, Record};
+        use tracing_subscriber::layer::{Context as LayerContext, Layer};
+
+        #[derive(Clone, Default)]
+        struct FieldVisitor {
+            fields: Arc<Mutex<HashMap<String, String>>>,
+        }
+
+        impl tracing::field::Visit for FieldVisitor {
+            fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
+                self.fields
+                    .lock()
+                    .unwrap()
+                    .insert(field.name().to_string(), format!("{value:?}"));
+            }
+
+            fn record_str(&mut self, field: &tracing::field::Field, value: &str) {
+                self.fields
+                    .lock()
+                    .unwrap()
+                    .insert(field.name().to_string(), value.to_string());
+            }
+
+            fn record_i64(&mut self, field: &tracing::field::Field, value: i64) {
+                self.fields
+                    .lock()
+                    .unwrap()
+                    .insert(field.name().to_string(), value.to_string());
+            }
+        }
+
+        struct CaptureLayer {
+            fields: Arc<Mutex<HashMap<String, String>>>,
+        }
+
+        impl<S: tracing::Subscriber> Layer<S> for CaptureLayer {
+            fn on_new_span(&self, attrs: &Attributes<'_>, _id: &Id, _ctx: LayerContext<'_, S>) {
+                let mut visitor = FieldVisitor {
+                    fields: self.fields.clone(),
+                };
+                attrs.record(&mut visitor);
+            }
+
+            fn on_record(&self, _id: &Id, values: &Record<'_>, _ctx: LayerContext<'_, S>) {
+                let mut visitor = FieldVisitor {
+                    fields: self.fields.clone(),
+                };
+                values.record(&mut visitor);
+            }
+        }
+
+        let failing_service = Rc::new(actix_web::dev::fn_service(|_req: ServiceRequest| async {
+            Err::<ServiceResponse<actix_web::body::BoxBody>, _>(
+                actix_web::error::ErrorPayloadTooLarge("too large"),
+            )
+        }));
+
+        // Exercise fallback/non-otel path directly
+        let captured = Arc::new(Mutex::new(HashMap::new()));
+        let subscriber = Registry::default().with(CaptureLayer {
+            fields: captured.clone(),
+        });
+
+        let srv_req = actix_test::TestRequest::post()
+            .uri("/boom/123")
+            .to_srv_request();
+
+        #[cfg(feature = "otel")]
+        let res = process_fallback_request(
+            failing_service,
+            srv_req,
+            opentelemetry::Context::new(),
+            "POST",
+            "/boom/123",
+        )
+        .with_subscriber(subscriber)
+        .await;
+
+        #[cfg(not(feature = "otel"))]
+        let res = {
+            let transform = tracing_middleware()
+                .new_transform(failing_service)
+                .await
+                .unwrap();
+            transform.call(srv_req).with_subscriber(subscriber).await
+        };
+
+        assert!(res.is_err());
+        let recorded = captured.lock().unwrap();
+        assert_eq!(
+            recorded.get("http.route").map(String::as_str),
+            Some("unmatched")
+        );
+        #[cfg(feature = "otel")]
+        assert_eq!(
+            recorded
+                .get("http.response.status_code")
+                .map(String::as_str),
+            Some("413")
+        );
     }
 }

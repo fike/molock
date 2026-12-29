@@ -14,10 +14,15 @@ use crate::server::openapi::{
 use crate::telemetry::metrics::{
     record_error, record_fault_injection, record_latency, record_request, record_sse_events,
 };
-use actix_web::{http::header, web, HttpRequest, HttpResponse, Responder};
+use actix_web::{http::header, web, HttpMessage as _, HttpRequest, HttpResponse, Responder};
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 use tracing::{info, Instrument, Span};
+
+/// Bounded route label stored in request extensions by [`request_handler`] so
+/// tracing middleware can record a low-cardinality `http.route` attribute.
+#[derive(Debug, Clone)]
+pub struct MatchedRoute(pub String);
 
 /// Health check handler.
 #[utoipa::path(
@@ -34,17 +39,20 @@ pub async fn health_handler() -> impl Responder {
 }
 
 /// Metrics handler.
+///
+/// Molock exports metrics via OTLP to the OpenTelemetry Collector, which exposes
+/// the Prometheus scrape endpoint on `:8889/metrics`.
 #[utoipa::path(
     get,
     path = "/__molock/metrics",
     responses(
-        (status = 200, description = "Prometheus metrics", body = String, content_type = "text/plain")
+        (status = 200, description = "Prometheus metrics notice (metrics are exported via OTLP to OTel Collector :8889)", body = String, content_type = "text/plain")
     )
 )]
 pub async fn metrics_handler() -> impl Responder {
     HttpResponse::Ok()
         .insert_header((header::CONTENT_TYPE, "text/plain"))
-        .body("# Metrics endpoint - use OpenTelemetry metrics instead")
+        .body("# Metrics are exported via OpenTelemetry (OTLP) and exposed for Prometheus scraping on the OTel Collector (:8889/metrics)")
 }
 
 /// Queries recorded HTTP requests from the bounded in-memory request journal.
@@ -182,6 +190,7 @@ pub async fn request_handler(
     );
 
     let method = req.method().to_string();
+    let req_for_ext = req.clone();
     let result = process_request(req, body, data.clone(), &request_id)
         .instrument(span.clone())
         .await;
@@ -192,6 +201,9 @@ pub async fn request_handler(
             let latency = start_time.elapsed().as_secs_f64() * 1000.0;
             let status = response.status().as_u16();
 
+            req_for_ext
+                .extensions_mut()
+                .insert(MatchedRoute(route_label.clone()));
             span.record("http.route", route_label.as_str());
             record_request(&method, &route_label, status);
             record_latency(&method, &route_label, latency);
@@ -227,6 +239,9 @@ pub async fn request_handler(
         Err((e, route_label, journal_meta)) => {
             let latency = start_time.elapsed().as_secs_f64() * 1000.0;
 
+            req_for_ext
+                .extensions_mut()
+                .insert(MatchedRoute(route_label.clone()));
             span.record("http.route", route_label.as_str());
             record_request(&method, &route_label, 500);
             record_latency(&method, &route_label, latency);
@@ -529,7 +544,8 @@ async fn process_request(
         }
     }
 
-    if let Some(ref global_proxy) = data.config.proxy {
+    let global_proxy_guard = data.proxy_swap.load();
+    if let Some(ref global_proxy) = **global_proxy_guard {
         if global_proxy.mode == ProxyMode::All {
             return forward_via_proxy(ProxyCall {
                 data: &data,
@@ -563,7 +579,7 @@ async fn process_request(
     {
         Ok(resp) => resp,
         Err(RuleError::RouteNotFound { method: m, path: p }) => {
-            if let Some(ref global_proxy) = data.config.proxy {
+            if let Some(ref global_proxy) = **global_proxy_guard {
                 return forward_via_proxy(ProxyCall {
                     data: &data,
                     proxy_cfg: global_proxy,
