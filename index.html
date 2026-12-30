@@ -94,11 +94,11 @@
             </div>
           </div>
 
-          <div class="tabs" aria-label="Install Molock">
-            <div class="tablist" focusgroup="tablist nomemory" aria-label="Installation method">
-              <button type="button" id="tab-install-sh" aria-selected="true" focusgroupstart>install.sh</button>
-              <button type="button" id="tab-install-docker">Docker</button>
-              <button type="button" id="tab-install-cargo">Cargo</button>
+          <div class="tabs">
+            <div class="tablist" role="tablist" focusgroup="tablist nomemory" aria-label="Installation method">
+              <button type="button" role="tab" id="tab-install-sh" aria-controls="panel-install-sh" aria-selected="true" focusgroupstart tabindex="0">install.sh</button>
+              <button type="button" role="tab" id="tab-install-docker" aria-controls="panel-install-docker" aria-selected="false" tabindex="-1">Docker</button>
+              <button type="button" role="tab" id="tab-install-cargo" aria-controls="panel-install-cargo" aria-selected="false" tabindex="-1">Cargo</button>
             </div>
             <div role="tabpanel" id="panel-install-sh" aria-labelledby="tab-install-sh" tabindex="0">
               <div class="panel-inner">
@@ -106,7 +106,7 @@
                   <span>Linux x86_64 &amp; aarch64 (SHA-256 verified)</span>
                   <button type="button" class="copy-btn" data-copy-target="cmd-install-sh"><span class="copy-label">Copy</span></button>
                 </div>
-                <pre><code id="cmd-install-sh">curl -fsSL https://raw.githubusercontent.com/fike/molock/main/install.sh | sh</code></pre>
+                <pre tabindex="0"><code id="cmd-install-sh">curl -fsSL https://raw.githubusercontent.com/fike/molock/main/install.sh | sh</code></pre>
               </div>
             </div>
             <div role="tabpanel" id="panel-install-docker" aria-labelledby="tab-install-docker" hidden="until-found">
@@ -115,7 +115,7 @@
                   <span>Multi-arch distroless (non-root 65532)</span>
                   <button type="button" class="copy-btn" data-copy-target="cmd-install-docker"><span class="copy-label">Copy</span></button>
                 </div>
-                <pre><code id="cmd-install-docker">docker run --rm -p 8080:8080 ghcr.io/fike/molock:0.4.0</code></pre>
+                <pre tabindex="0"><code id="cmd-install-docker">docker run --rm -p 8080:8080 ghcr.io/fike/molock:0.4.0</code></pre>
               </div>
             </div>
             <div role="tabpanel" id="panel-install-cargo" aria-labelledby="tab-install-cargo" hidden="until-found">
@@ -124,7 +124,7 @@
                   <span>crates.io</span>
                   <button type="button" class="copy-btn" data-copy-target="cmd-install-cargo"><span class="copy-label">Copy</span></button>
                 </div>
-                <pre><code id="cmd-install-cargo">cargo install molock --version 0.4.0</code></pre>
+                <pre tabindex="0"><code id="cmd-install-cargo">cargo install molock --version 0.4.0</code></pre>
               </div>
             </div>
           </div>
@@ -164,11 +164,11 @@
         </div>
 
         <div class="tabs">
-          <div class="tablist" focusgroup="tablist nomemory" aria-label="Molock workflows">
-            <button type="button" id="tab-wf-openapi" aria-selected="true" focusgroupstart>YAML &amp; OpenAPI</button>
-            <button type="button" id="tab-wf-stubs">Dynamic Stubs &amp; Sessions</button>
-            <button type="button" id="tab-wf-chaos">Chaos Faults &amp; SSE</button>
-            <button type="button" id="tab-wf-mcp">Native MCP &amp; AI Agents</button>
+          <div class="tablist" role="tablist" focusgroup="tablist nomemory" aria-label="Molock workflows">
+            <button type="button" role="tab" id="tab-wf-openapi" aria-controls="panel-wf-openapi" aria-selected="true" focusgroupstart tabindex="0">YAML &amp; OpenAPI</button>
+            <button type="button" role="tab" id="tab-wf-stubs" aria-controls="panel-wf-stubs" aria-selected="false" tabindex="-1">Dynamic Stubs &amp; Sessions</button>
+            <button type="button" role="tab" id="tab-wf-chaos" aria-controls="panel-wf-chaos" aria-selected="false" tabindex="-1">Chaos Faults &amp; SSE</button>
+            <button type="button" role="tab" id="tab-wf-mcp" aria-controls="panel-wf-mcp" aria-selected="false" tabindex="-1">Native MCP &amp; AI Agents</button>
           </div>
 
           <div role="tabpanel" id="panel-wf-openapi" aria-labelledby="tab-wf-openapi" tabindex="0">
@@ -177,7 +177,7 @@
                 <span>Import, validate, inspect precedence, and run</span>
                 <button type="button" class="copy-btn" data-copy-target="code-wf-openapi"><span class="copy-label">Copy</span></button>
               </div>
-              <pre><code id="code-wf-openapi"><span class="code-comment"># Generate mocks from OpenAPI 3.0/3.1 and validate offline in CI</span>
+              <pre tabindex="0"><code id="code-wf-openapi"><span class="code-comment"># Generate mocks from OpenAPI 3.0/3.1 and validate offline in CI</span>
 molock import --openapi ./openapi.yaml --output ./molock.yaml
 molock validate --config ./molock.yaml --format json
 molock routes --config ./molock.yaml
@@ -191,7 +191,7 @@ molock --config ./molock.yaml --hot-reload --seed 42</code></pre>
                 <span>Lock-free ArcSwap runtime overrides &amp; parallel session isolation</span>
                 <button type="button" class="copy-btn" data-copy-target="code-wf-stubs"><span class="copy-label">Copy</span></button>
               </div>
-              <pre><code id="code-wf-stubs"><span class="code-comment"># Push a live stub that survives --hot-reload</span>
+              <pre tabindex="0"><code id="code-wf-stubs"><span class="code-comment"># Push a live stub that survives --hot-reload</span>
 curl -X PUT http://127.0.0.1:8080/__molock/endpoints/Health \
   -H 'Content-Type: application/json' \
   -d '{"name":"Health","method":"GET","path":"/health","responses":[{"status":200,"body":"{\"ok\":true}","default":true}]}'
@@ -209,7 +209,7 @@ curl -X POST http://127.0.0.1:8080/__molock/state/reset \
                 <span>Low-level TCP faults &amp; incremental Server-Sent Events</span>
                 <button type="button" class="copy-btn" data-copy-target="code-wf-chaos"><span class="copy-label">Copy</span></button>
               </div>
-              <pre><code id="code-wf-chaos">endpoints:
+              <pre tabindex="0"><code id="code-wf-chaos">endpoints:
   - name: "Truncated Upstream"
     method: GET
     path: "/unstable"
@@ -237,7 +237,7 @@ curl -X POST http://127.0.0.1:8080/__molock/state/reset \
                 <span>Install Apache-2.0 Agent Pack &amp; run stdio or HTTP/SSE MCP</span>
                 <button type="button" class="copy-btn" data-copy-target="code-wf-mcp"><span class="copy-label">Copy</span></button>
               </div>
-              <pre><code id="code-wf-mcp"><span class="code-comment"># Install 4 Molock skills, specialist subagent, and idempotent .mcp.json</span>
+              <pre tabindex="0"><code id="code-wf-mcp"><span class="code-comment"># Install 4 Molock skills, specialist subagent, and idempotent .mcp.json</span>
 molock init --agents --admin-url http://127.0.0.1:8080/__molock
 
 <span class="code-comment"># Zero-dep stdio JSON-RPC 2.0 server (or use POST /__molock/mcp)</span>
@@ -257,9 +257,9 @@ molock mcp --admin-url http://127.0.0.1:8080/__molock</code></pre>
         </div>
 
         <div class="chart-grid">
-          <figure id="chart-rps-c100" class="calibration-plate chart-plate">
+          <figure id="chart-rps-c100" class="calibration-plate chart-plate" aria-labelledby="chart-rps-c100-title">
             <div class="plate-header">
-              <span class="plate-title">THROUGHPUT · c=100 · GET /users/123</span>
+              <span id="chart-rps-c100-title" class="plate-title">THROUGHPUT · c=100 · GET /users/123</span>
               <div class="plate-header-actions">
                 <span class="plate-status">516,497 req/s</span>
                 <button type="button" class="chart-zoom-btn" data-zoom-target="chart-rps-c100" aria-label="Zoom chart: Throughput at c=100">Zoom</button>
@@ -277,9 +277,9 @@ molock mcp --admin-url http://127.0.0.1:8080/__molock</code></pre>
             <p class="plate-note">Higher is better (req/s). Molock distroless delivers 1.6x–188x throughput vs. competitors.</p>
           </figure>
 
-          <figure id="chart-ram" class="calibration-plate chart-plate">
+          <figure id="chart-ram" class="calibration-plate chart-plate" aria-labelledby="chart-ram-title">
             <div class="plate-header">
-              <span class="plate-title">POST-LOAD RAM FOOTPRINT (MiB)</span>
+              <span id="chart-ram-title" class="plate-title">POST-LOAD RAM FOOTPRINT (MiB)</span>
               <div class="plate-header-actions">
                 <span class="plate-status">8.0 MiB</span>
                 <button type="button" class="chart-zoom-btn" data-zoom-target="chart-ram" aria-label="Zoom chart: Post-load RAM footprint">Zoom</button>
@@ -297,9 +297,9 @@ molock mcp --admin-url http://127.0.0.1:8080/__molock</code></pre>
             <p class="plate-note">Lower is better. MockServer uses 127.3x more RAM than Molock (journal=0).</p>
           </figure>
 
-          <figure id="chart-p99" class="calibration-plate chart-plate">
+          <figure id="chart-p99" class="calibration-plate chart-plate" aria-labelledby="chart-p99-title">
             <div class="plate-header">
-              <span class="plate-title">TAIL LATENCY p99 · c=100 · GET /users/123</span>
+              <span id="chart-p99-title" class="plate-title">TAIL LATENCY p99 · c=100 · GET /users/123</span>
               <div class="plate-header-actions">
                 <span class="plate-status">0.279 ms</span>
                 <button type="button" class="chart-zoom-btn" data-zoom-target="chart-p99" aria-label="Zoom chart: Tail latency p99 at c=100">Zoom</button>
@@ -317,9 +317,9 @@ molock mcp --admin-url http://127.0.0.1:8080/__molock</code></pre>
             <p class="plate-note">Lower is better (ms). MockServer p999 spikes to ~10.9 ms vs. 0.349 ms on Molock (j=0).</p>
           </figure>
 
-          <figure id="chart-image" class="calibration-plate chart-plate">
+          <figure id="chart-image" class="calibration-plate chart-plate" aria-labelledby="chart-image-title">
             <div class="plate-header">
-              <span class="plate-title">DOCKER IMAGE SIZE (MiB)</span>
+              <span id="chart-image-title" class="plate-title">DOCKER IMAGE SIZE (MiB)</span>
               <div class="plate-header-actions">
                 <span class="plate-status plate-status-signal">−57.2% SLIM → DISTROLESS</span>
                 <button type="button" class="chart-zoom-btn" data-zoom-target="chart-image" aria-label="Zoom chart: Docker image size">Zoom</button>

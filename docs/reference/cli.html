@@ -43,7 +43,7 @@
         <link rel="stylesheet" id="mdbook-ayu-highlight-css" href="../ayu-highlight-3fdfc3ac.css">
 
         <!-- Custom theme stylesheets -->
-        <link rel="stylesheet" href="../theme/molock-book-6896dddb.css">
+        <link rel="stylesheet" href="../theme/molock-book-e0e3b601.css">
 
 
         <!-- Provide site root and default themes to javascript -->
@@ -132,7 +132,7 @@
 
             <div class="page">
                 <div id="mdbook-menu-bar-hover-placeholder"></div>
-                <div id="mdbook-menu-bar" class="menu-bar sticky">
+                <div id="mdbook-menu-bar" role="banner" class="menu-bar sticky">
                     <div class="left-buttons">
                         <button id="mdbook-sidebar-toggle" class="icon-button" type="button" title="Toggle Table of Contents" aria-label="Toggle Table of Contents" aria-controls="mdbook-sidebar">
                             <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M0 96C0 78.3 14.3 64 32 64H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32C14.3 128 0 113.7 0 96zM0 256c0-17.7 14.3-32 32-32H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32c-17.7 0-32-14.3-32-32zM448 416c0 17.7-14.3 32-32 32H32c-17.7 0-32-14.3-32-32s14.3-32 32-32H416c17.7 0 32 14.3 32 32z"/></svg></span>
@@ -200,7 +200,7 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <p>Complete reference for the <code>molock</code> binary CLI, subcommands, and runtime environment variables.</p>
 <h2 id="top-level-flags"><a class="header" href="#top-level-flags">Top-Level Flags</a></h2>
-<div class="table-wrapper" tabindex="0" role="region" aria-label="Scrollable table">
+<div class="table-wrapper" tabindex="0" role="region" aria-label="Scrollable table 1">
 <table>
 <thead>
 <tr><th style="text-align: left">Flag</th><th style="text-align: left">Default</th><th style="text-align: left">Description</th></tr>
@@ -218,36 +218,36 @@
 <h2 id="subcommands"><a class="header" href="#subcommands">Subcommands</a></h2>
 <h3 id="molock-import"><a class="header" href="#molock-import"><code>molock import</code></a></h3>
 <p>Import an OpenAPI 3.0/3.1 YAML or JSON specification into a Molock YAML config file:</p>
-<pre><code class="language-bash">molock import --openapi ./openapi.yaml --output ./molock.yaml
+<pre><code tabindex="0" class="language-bash">molock import --openapi ./openapi.yaml --output ./molock.yaml
 </code></pre>
 <h3 id="molock-validate"><a class="header" href="#molock-validate"><code>molock validate</code></a></h3>
 <p>Validate configuration syntax, regexes, templates, JSON Schemas, and OpenAPI includes offline without binding sockets:</p>
-<pre><code class="language-bash">molock validate --config ./molock.yaml [--format text|json]
+<pre><code tabindex="0" class="language-bash">molock validate --config ./molock.yaml [--format text|json]
 </code></pre>
 <h3 id="molock-routes"><a class="header" href="#molock-routes"><code>molock routes</code></a></h3>
 <p>Inspect compiled routes in effective <code>RuleMatcher</code> precedence order:</p>
-<pre><code class="language-bash">molock routes --config ./molock.yaml [--format table|json]
+<pre><code tabindex="0" class="language-bash">molock routes --config ./molock.yaml [--format table|json]
 </code></pre>
 <h3 id="molock-schema"><a class="header" href="#molock-schema"><code>molock schema</code></a></h3>
 <p>Export the Draft 2020-12 JSON Schema for Molock YAML configuration files (for IDE autocomplete and CI validation):</p>
-<pre><code class="language-bash">molock schema [--output ./molock-config.schema.json]
+<pre><code tabindex="0" class="language-bash">molock schema [--output ./molock-config.schema.json]
 </code></pre>
 <h3 id="molock-healthcheck"><a class="header" href="#molock-healthcheck"><code>molock healthcheck</code></a></h3>
 <p>Probe a running Molock server health endpoint without requiring <code>curl</code> or a shell (used as the distroless Docker <code>HEALTHCHECK</code>):</p>
-<pre><code class="language-bash">molock healthcheck [--url http://127.0.0.1:8080/__molock/health] [--timeout-ms 2000]
+<pre><code tabindex="0" class="language-bash">molock healthcheck [--url http://127.0.0.1:8080/__molock/health] [--timeout-ms 2000]
 </code></pre>
 <p>Exits <code>0</code> on <code>2xx</code> responses and non-zero on non-<code>2xx</code>, timeout, connection error, invalid URL, non-<code>http</code>/<code>https</code> scheme, or <code>timeout_ms == 0</code>. Redirects are disabled.</p>
 <h3 id="molock-mcp"><a class="header" href="#molock-mcp"><code>molock mcp</code></a></h3>
 <p>Run the native Model Context Protocol (MCP) JSON-RPC 2.0 server over stdio NDJSON:</p>
-<pre><code class="language-bash">molock mcp [--admin-url http://127.0.0.1:8080/__molock]
+<pre><code tabindex="0" class="language-bash">molock mcp [--admin-url http://127.0.0.1:8080/__molock]
 </code></pre>
 <p>See <a href="../how-to/mcp-and-agents.html">MCP Server &amp; AI Agents</a> for the 8 exposed tools and Streamable HTTP/SSE endpoint (<code>/__molock/mcp</code>).</p>
 <h3 id="molock-init---agents"><a class="header" href="#molock-init---agents"><code>molock init --agents</code></a></h3>
 <p>Install the embedded Apache-2.0 Molock Agent Pack (4 skills, <code>molock-mock-architect</code> subagent, and idempotent <code>.mcp.json</code> / <code>.agents/mcp_config.json</code> merge):</p>
-<pre><code class="language-bash">molock init --agents [--force] [--admin-url &lt;URL&gt;] [--dir &lt;PATH&gt;]
+<pre><code tabindex="0" class="language-bash">molock init --agents [--force] [--admin-url &lt;URL&gt;] [--dir &lt;PATH&gt;]
 </code></pre>
 <h2 id="environment-variables"><a class="header" href="#environment-variables">Environment Variables</a></h2>
-<div class="table-wrapper" tabindex="0" role="region" aria-label="Scrollable table">
+<div class="table-wrapper" tabindex="0" role="region" aria-label="Scrollable table 2">
 <table>
 <thead>
 <tr><th style="text-align: left">Variable</th><th style="text-align: left">Effect</th></tr>
@@ -313,7 +313,7 @@
         <script src="../book-609e4cb8.js"></script>
 
         <!-- Custom JS scripts -->
-        <script src="../theme/molock-book-f06f3f71.js"></script>
+        <script src="../theme/molock-book-88b78bd0.js"></script>
 
 
 

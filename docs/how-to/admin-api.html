@@ -43,7 +43,7 @@
         <link rel="stylesheet" id="mdbook-ayu-highlight-css" href="../ayu-highlight-3fdfc3ac.css">
 
         <!-- Custom theme stylesheets -->
-        <link rel="stylesheet" href="../theme/molock-book-6896dddb.css">
+        <link rel="stylesheet" href="../theme/molock-book-e0e3b601.css">
 
 
         <!-- Provide site root and default themes to javascript -->
@@ -132,7 +132,7 @@
 
             <div class="page">
                 <div id="mdbook-menu-bar-hover-placeholder"></div>
-                <div id="mdbook-menu-bar" class="menu-bar sticky">
+                <div id="mdbook-menu-bar" role="banner" class="menu-bar sticky">
                     <div class="left-buttons">
                         <button id="mdbook-sidebar-toggle" class="icon-button" type="button" title="Toggle Table of Contents" aria-label="Toggle Table of Contents" aria-controls="mdbook-sidebar">
                             <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M0 96C0 78.3 14.3 64 32 64H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32C14.3 128 0 113.7 0 96zM0 256c0-17.7 14.3-32 32-32H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32c-17.7 0-32-14.3-32-32zM448 416c0 17.7-14.3 32-32 32H32c-17.7 0-32-14.3-32-32s14.3-32 32-32H416c17.7 0 32 14.3 32 32z"/></svg></span>
@@ -224,7 +224,7 @@
 </div>
 <h2 id="request-journal--verification-ci-assertions"><a class="header" href="#request-journal--verification-ci-assertions">Request Journal &amp; Verification (<code>CI Assertions</code>)</a></h2>
 <p>Configure <code>server.max_journal_entries</code> (default <code>1000</code>; set <code>0</code> to disable recording). Test suites can inspect recorded requests or execute strict call-count assertions after exercising the system under test:</p>
-<pre><code class="language-bash"># Query recent matched requests to /retry
+<pre><code tabindex="0" class="language-bash"># Query recent matched requests to /retry
 curl "http://localhost:8080/__molock/requests?path=/retry&amp;matched=true"
 
 # Verify exact call count, headers, and body substring
@@ -240,11 +240,11 @@ curl -X POST http://localhost:8080/__molock/requests/verify \
 </code></pre>
 <p><code>POST /__molock/requests/verify</code> accepts <code>exact</code>, <code>at_least</code>, and <code>at_most</code> bounds alongside filters (<code>method</code>, <code>path</code>, <code>path_regex</code>, <code>endpoint</code>, <code>matched</code>, <code>headers</code>, <code>body_contains</code>). It returns <code>200 OK</code> with <code>"verified": true</code> when satisfied, or <code>409 Conflict</code> with matched count details when the assertion fails.</p>
 <p>Clear the journal between test cases:</p>
-<pre><code class="language-bash">curl -X DELETE http://localhost:8080/__molock/requests
+<pre><code tabindex="0" class="language-bash">curl -X DELETE http://localhost:8080/__molock/requests
 </code></pre>
 <h2 id="reset-stateful-mock-counters"><a class="header" href="#reset-stateful-mock-counters">Reset Stateful Mock Counters</a></h2>
 <p>Reset all <code>stateful: true</code> counters globally or reset a single resolved <code>state_key</code> value (the bare client IP when <code>state_key: "client_ip"</code>, or the configured header’s value) without restarting Molock:</p>
-<pre><code class="language-bash"># Reset all stateful counters
+<pre><code tabindex="0" class="language-bash"># Reset all stateful counters
 curl -X POST http://localhost:8080/__molock/state/reset \
   -H "Content-Type: application/json" \
   -d '{}'
@@ -265,7 +265,7 @@ curl -X POST http://localhost:8080/__molock/state/reset \
 </ul>
 <h2 id="dynamic-runtime-stubs-__molockendpoints"><a class="header" href="#dynamic-runtime-stubs-__molockendpoints">Dynamic Runtime Stubs (<code>/__molock/endpoints</code>)</a></h2>
 <p>Register, replace, or delete ephemeral route overrides over HTTP without editing YAML on disk or waiting for hot-reload debouncing (capped at <code>1000</code> concurrent dynamic stubs; payloads bounded by <code>server.max_request_size</code>):</p>
-<pre><code class="language-bash"># List effective base + dynamic routes in precedence order
+<pre><code tabindex="0" class="language-bash"># List effective base + dynamic routes in precedence order
 curl http://localhost:8080/__molock/endpoints
 
 # Register a dynamic stub (201 Created; 409 Conflict if name already exists dynamically)
@@ -347,7 +347,7 @@ curl -X DELETE http://localhost:8080/__molock/endpoints/TempOverride
         <script src="../book-609e4cb8.js"></script>
 
         <!-- Custom JS scripts -->
-        <script src="../theme/molock-book-f06f3f71.js"></script>
+        <script src="../theme/molock-book-88b78bd0.js"></script>
 
 
 

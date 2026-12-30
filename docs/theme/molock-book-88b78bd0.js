@@ -94,6 +94,15 @@
       const btn = event.target instanceof Element ? event.target.closest("button.theme") : null;
       if (!btn || !btn.id) return;
       const raw = btn.id.replace(/^mdbook-theme-/, "");
+      if (raw === "default_theme") {
+        try {
+          localStorage.removeItem("color-scheme");
+        } catch {}
+        syncHighlightAndClasses(
+          window.matchMedia("(prefers-color-scheme: dark)").matches ? "coal" : "light"
+        );
+        return;
+      }
       const scheme = darkThemes.has(raw) ? "dark" : "light";
       try {
         localStorage.setItem("color-scheme", scheme);

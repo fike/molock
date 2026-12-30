@@ -44,7 +44,7 @@
         <link rel="stylesheet" id="mdbook-ayu-highlight-css" href="ayu-highlight-3fdfc3ac.css">
 
         <!-- Custom theme stylesheets -->
-        <link rel="stylesheet" href="theme/molock-book-6896dddb.css">
+        <link rel="stylesheet" href="theme/molock-book-e0e3b601.css">
 
 
         <!-- Provide site root and default themes to javascript -->
@@ -133,7 +133,7 @@
 
             <div class="page">
                 <div id="mdbook-menu-bar-hover-placeholder"></div>
-                <div id="mdbook-menu-bar" class="menu-bar sticky">
+                <div id="mdbook-menu-bar" role="banner" class="menu-bar sticky">
                     <div class="left-buttons">
                         <button id="mdbook-sidebar-toggle" class="icon-button" type="button" title="Toggle Table of Contents" aria-label="Toggle Table of Contents" aria-controls="mdbook-sidebar">
                             <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M0 96C0 78.3 14.3 64 32 64H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32C14.3 128 0 113.7 0 96zM0 256c0-17.7 14.3-32 32-32H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32c-17.7 0-32-14.3-32-32zM448 416c0 17.7-14.3 32-32 32H32c-17.7 0-32-14.3-32-32s14.3-32 32-32H416c17.7 0 32 14.3 32 32z"/></svg></span>
@@ -201,7 +201,7 @@
 <p>Looking for the visual overview and comparative benchmarks? Visit the <a href="..">Molock Landing Page</a>.</p>
 </blockquote>
 <h2 id="choose-your-path-diátaxis"><a class="header" href="#choose-your-path-diátaxis">Choose Your Path (Diátaxis)</a></h2>
-<div class="table-wrapper" tabindex="0" role="region" aria-label="Scrollable table">
+<div class="table-wrapper" tabindex="0" role="region" aria-label="Scrollable table 1">
 <table>
 <thead>
 <tr><th style="text-align: left">Quadrant</th><th style="text-align: left">Start Here</th><th style="text-align: left">Purpose</th></tr>
@@ -225,29 +225,29 @@
 <p>Run Molock in under a minute with Docker, Cargo, or pre-built SLSA-verified binaries, or compile from source for local development.</p>
 <h2 id="run-with-docker-zero-config"><a class="header" href="#run-with-docker-zero-config">Run with Docker (Zero Config)</a></h2>
 <p>The official multi-arch <strong>distroless</strong> image (<code>linux/amd64</code>, <code>linux/arm64</code>, <code>~73 MiB</code>, non-root <code>65532:65532</code>, no shell or <code>curl</code>) bundles default mock routes so you can test immediately:</p>
-<pre><code class="language-bash">docker run --rm -p 8080:8080 ghcr.io/fike/molock:0.4.0
+<pre><code tabindex="0" class="language-bash">docker run --rm -p 8080:8080 ghcr.io/fike/molock:0.4.0
 </code></pre>
 <p>To use your own configuration file without shadowing the rest of <code>/etc/molock/config</code>, mount a single file and pass <code>--config</code>:</p>
-<pre><code class="language-bash">docker run --rm -p 8080:8080 \
+<pre><code tabindex="0" class="language-bash">docker run --rm -p 8080:8080 \
   -v "$(pwd)/molock.yaml:/etc/molock/molock.yaml:ro" \
   ghcr.io/fike/molock:0.4.0 --config /etc/molock/molock.yaml
 </code></pre>
 <h2 id="install-with-cargo-or-binary-release"><a class="header" href="#install-with-cargo-or-binary-release">Install with Cargo or Binary Release</a></h2>
 <p>Install the latest release from <a href="https://crates.io/crates/molock">crates.io</a>:</p>
-<pre><code class="language-bash">cargo install molock --version 0.4.0
+<pre><code tabindex="0" class="language-bash">cargo install molock --version 0.4.0
 </code></pre>
 <p>Pre-built Linux <code>x86_64</code> and <code>aarch64</code> (<code>arm64</code>) binaries with SLSA Level 3 provenance are available via <code>install.sh</code> and attached on <a href="#release-notes--versions">Release Notes</a>.</p>
 <h2 id="quickstart-with-openapi--hot-reload"><a class="header" href="#quickstart-with-openapi--hot-reload">Quickstart with OpenAPI &amp; Hot Reload</a></h2>
 <p>Generate a runnable Molock configuration directly from an OpenAPI 3.0 or 3.1 specification:</p>
-<pre><code class="language-bash">molock import --openapi ./openapi.yaml --output ./molock.yaml
+<pre><code tabindex="0" class="language-bash">molock import --openapi ./openapi.yaml --output ./molock.yaml
 molock --config ./molock.yaml --hot-reload
 </code></pre>
 <p>You can also record live upstream API responses into a redacted replay configuration:</p>
-<pre><code class="language-bash">molock --config ./molock.yaml --record ./recorded.yaml
+<pre><code tabindex="0" class="language-bash">molock --config ./molock.yaml --record ./recorded.yaml
 </code></pre>
 <h2 id="verify-the-server-is-running"><a class="header" href="#verify-the-server-is-running">Verify the Server Is Running</a></h2>
 <p>Always distinguish between Molock’s built-in admin routes (<code>/__molock/*</code>) and your configured mock routes:</p>
-<pre><code class="language-bash"># Built-in unshadowed health check (Admin API)
+<pre><code tabindex="0" class="language-bash"># Built-in unshadowed health check (Admin API)
 curl http://localhost:8080/__molock/health
 
 # Native container-friendly probe (no curl or shell needed inside distroless)
@@ -261,12 +261,12 @@ curl -i http://localhost:8080/users/unknown
 <p>See <a href="#admin-api--test-assertions">Admin API &amp; Test Assertions</a> for <code>/__molock/requests/verify</code>, <code>/__molock/state/reset</code>, and Swagger UI.</p>
 <h2 id="kubernetes-deployment-helm"><a class="header" href="#kubernetes-deployment-helm">Kubernetes Deployment (Helm)</a></h2>
 <p>Deploy Molock with the Helm chart located in <code>deployment/molock</code>:</p>
-<pre><code class="language-bash">helm install my-molock ./deployment/molock
+<pre><code tabindex="0" class="language-bash">helm install my-molock ./deployment/molock
 </code></pre>
 <p>Read the <a href="https://github.com/fike/molock/blob/main/deployment/molock/README.md">Helm Chart README</a> on GitHub for chart values and Kubernetes observability wiring.</p>
 <h2 id="build-from-source-contributors"><a class="header" href="#build-from-source-contributors">Build from Source (Contributors)</a></h2>
 <p>Requires the latest <strong>stable Rust toolchain</strong>, plus <strong>Docker &amp; Docker Compose v2</strong> if you plan to run the observability stack:</p>
-<pre><code class="language-bash">git clone https://github.com/fike/molock.git
+<pre><code tabindex="0" class="language-bash">git clone https://github.com/fike/molock.git
 cd molock
 
 cargo build --release
@@ -279,20 +279,20 @@ cargo run --features otel -- --config config/molock-config.yaml
 <p>This tutorial shows how to bootstrap deterministic mocks from an existing OpenAPI 3.0/3.1 contract or by recording live upstream traffic with automatic secret redaction.</p>
 <h2 id="1-import-an-openapi-3x-spec"><a class="header" href="#1-import-an-openapi-3x-spec">1. Import an OpenAPI 3.x Spec</a></h2>
 <p>Generate a standalone Molock YAML configuration from any OpenAPI 3.0 or 3.1 YAML/JSON file:</p>
-<pre><code class="language-bash">molock import --openapi ./openapi.yaml --output ./molock.yaml
+<pre><code tabindex="0" class="language-bash">molock import --openapi ./openapi.yaml --output ./molock.yaml
 </code></pre>
 <p>Validate the generated file offline and inspect the compiled radix-tree route precedence before starting the server:</p>
-<pre><code class="language-bash">molock validate --config ./molock.yaml --format json
+<pre><code tabindex="0" class="language-bash">molock validate --config ./molock.yaml --format json
 molock routes --config ./molock.yaml
 </code></pre>
 <h2 id="2-run-with-hot-reload-and-deterministic-seed"><a class="header" href="#2-run-with-hot-reload-and-deterministic-seed">2. Run with Hot Reload and Deterministic Seed</a></h2>
 <p>Start Molock with live configuration reloads and a reproducible PRNG seed for probabilistic responses and delay ranges:</p>
-<pre><code class="language-bash">molock --config ./molock.yaml --hot-reload --seed 42
+<pre><code tabindex="0" class="language-bash">molock --config ./molock.yaml --hot-reload --seed 42
 </code></pre>
 <p>You can also mount OpenAPI documents directly via <code>openapi_specs</code> in your YAML configuration so spec edits reload automatically without regenerating files. See <a href="#configuration--routing">Configuration &amp; Routing</a> for schema details.</p>
 <h2 id="3-record-live-upstream-traffic"><a class="header" href="#3-record-live-upstream-traffic">3. Record Live Upstream Traffic</a></h2>
 <p>Proxy unmatched traffic to a staging upstream and capture redacted replayable YAML rules:</p>
-<pre><code class="language-bash">molock --config ./molock.yaml --record ./recorded.yaml
+<pre><code tabindex="0" class="language-bash">molock --config ./molock.yaml --record ./recorded.yaml
 </code></pre>
 <p>Sensitive headers (<code>authorization</code>, <code>cookie</code>, <code>set-cookie</code>, <code>x-api-key</code>, and related credentials) are automatically replaced with <code>&lt;REDACTED&gt;</code> before writing to disk.</p>
 <h2 id="next-steps"><a class="header" href="#next-steps">Next Steps</a></h2>
@@ -307,7 +307,7 @@ molock routes --config ./molock.yaml
 <h2 id="transports"><a class="header" href="#transports">Transports</a></h2>
 <h3 id="1-stdio-molock-mcp"><a class="header" href="#1-stdio-molock-mcp">1. Stdio (<code>molock mcp</code>)</a></h3>
 <p>Use stdio mode for local AI coding agents (Claude Code, Cursor, VS Code, etc.):</p>
-<pre><code class="language-bash"># Offline tools only (validate YAML, import OpenAPI, list endpoints from file/inline YAML)
+<pre><code tabindex="0" class="language-bash"># Offline tools only (validate YAML, import OpenAPI, list endpoints from file/inline YAML)
 molock mcp
 
 # Offline + live runtime tools proxied to a running Molock Admin API
@@ -315,7 +315,7 @@ molock mcp --admin-url http://127.0.0.1:8080/__molock
 </code></pre>
 <p>You can also pass the URL via the <code>MOLOCK_ADMIN_URL</code> environment variable. Telemetry initialization is skipped in <code>mcp</code> mode so <code>stdout</code> carries exclusively newline-delimited JSON-RPC 2.0 frames.</p>
 <p>Example <code>.mcp.json</code> entry:</p>
-<pre><code class="language-json">{
+<pre><code tabindex="0" class="language-json">{
   "mcpServers": {
     "molock": {
       "command": "molock",
@@ -332,7 +332,7 @@ molock mcp --admin-url http://127.0.0.1:8080/__molock
 <li><code>DELETE /__molock/mcp</code>: closes a stateless session (<code>204 No Content</code>).</li>
 </ul>
 <h2 id="available-tools"><a class="header" href="#available-tools">Available Tools</a></h2>
-<div class="table-wrapper" tabindex="0" role="region" aria-label="Scrollable table">
+<div class="table-wrapper" tabindex="0" role="region" aria-label="Scrollable table 2">
 <table>
 <thead>
 <tr><th style="text-align: left">Tool</th><th style="text-align: left">Mode</th><th style="text-align: left">Purpose</th></tr>
@@ -350,7 +350,7 @@ molock mcp --admin-url http://127.0.0.1:8080/__molock
 </table>
 </div>
 <h3 id="example-toolscall-requests"><a class="header" href="#example-toolscall-requests">Example <code>tools/call</code> Requests</a></h3>
-<pre><code class="language-json">{
+<pre><code tabindex="0" class="language-json">{
   "jsonrpc": "2.0",
   "id": 1,
   "method": "tools/call",
@@ -369,7 +369,7 @@ molock mcp --admin-url http://127.0.0.1:8080/__molock
   }
 }
 </code></pre>
-<pre><code class="language-json">{
+<pre><code tabindex="0" class="language-json">{
   "jsonrpc": "2.0",
   "id": 2,
   "method": "tools/call",
@@ -386,7 +386,7 @@ molock mcp --admin-url http://127.0.0.1:8080/__molock
 </code></pre>
 <h2 id="agent-pack-molock-init---agents"><a class="header" href="#agent-pack-molock-init---agents">Agent Pack (<code>molock init --agents</code>)</a></h2>
 <p>Molock embeds a distributable Apache-2.0 Agent Pack (<code>integrations/agent-pack/</code>) containing four workflow skills (<code>molock-openapi-mock</code>, <code>molock-chaos-and-sse</code>, <code>molock-verify-traffic</code>, <code>molock-record-replay</code>), the <code>molock-mock-architect</code> specialist subagent, and a least-privilege stdio <code>mcp.json</code> snippet:</p>
-<pre><code class="language-bash"># Install idempotently into the current workspace
+<pre><code tabindex="0" class="language-bash"># Install idempotently into the current workspace
 molock init --agents
 
 # Embed a live Admin API URL into the 'molock' MCP server args
@@ -408,7 +408,7 @@ molock init --agents --dir /path/to/repo --force
 <p>Molock supports stateful counters, transport chaos faults, Server-Sent Events (SSE), OpenAPI 3.x import/validation, upstream reverse proxying with traffic recording, and asynchronous webhook callbacks.</p>
 <h2 id="probabilistic--stateful-resilience"><a class="header" href="#probabilistic--stateful-resilience">Probabilistic &amp; Stateful Resilience</a></h2>
 <p>Test circuit breakers, retries, and rate limits using <code>probability</code> or <code>stateful: true</code> (optionally scoped by <code>state_key</code> such as <code>"client_ip"</code>):</p>
-<pre><code class="language-yaml">endpoints:
+<pre><code tabindex="0" class="language-yaml">endpoints:
   - name: "Probabilistic Error"
     method: GET
     path: "/api/unstable"
@@ -436,7 +436,7 @@ molock init --agents --dir /path/to/repo --force
 <p>Reset stateful counters anytime during tests via <code>POST /__molock/state/reset</code>.</p>
 <h3 id="deterministic-chaos-seed---seed"><a class="header" href="#deterministic-chaos-seed---seed">Deterministic Chaos Seed (<code>--seed</code>)</a></h3>
 <p>Pass <code>--seed &lt;u64&gt;</code> when starting Molock to drive probabilistic response selection, randomized delay ranges (response, SSE event, and callback delays), and <code>random_int</code> / <code>random_string</code> template helpers from a seeded PRNG (<code>StdRng</code>):</p>
-<pre><code class="language-bash">molock --config config/molock-config.yaml --seed 42
+<pre><code tabindex="0" class="language-bash">molock --config config/molock-config.yaml --seed 42
 </code></pre>
 <ul>
 <li>When <code>--hot-reload</code> reloads rules from disk, the active seed and <code>StateManager</code> counters are preserved.</li>
@@ -445,7 +445,7 @@ molock init --agents --dir /path/to/repo --force
 </ul>
 <h2 id="tcp--http-chaos-fault-injection"><a class="header" href="#tcp--http-chaos-fault-injection">TCP &amp; HTTP Chaos Fault Injection</a></h2>
 <p>Simulate low-level transport and read failures on any <code>Response</code> using <code>fault</code>:</p>
-<div class="table-wrapper" tabindex="0" role="region" aria-label="Scrollable table">
+<div class="table-wrapper" tabindex="0" role="region" aria-label="Scrollable table 3">
 <table>
 <thead>
 <tr><th style="text-align: left">Mode (<code>type</code>)</th><th style="text-align: left">Behavior</th></tr>
@@ -458,7 +458,7 @@ molock init --agents --dir /path/to/repo --force
 </tbody>
 </table>
 </div>
-<pre><code class="language-yaml">  - name: "Truncated Body Fault"
+<pre><code tabindex="0" class="language-yaml">  - name: "Truncated Body Fault"
     method: GET
     path: "/api/corrupt"
     responses:
@@ -480,7 +480,7 @@ molock init --agents --dir /path/to/repo --force
 </code></pre>
 <h2 id="server-sent-events-sse-streaming"><a class="header" href="#server-sent-events-sse-streaming">Server-Sent Events (SSE) Streaming</a></h2>
 <p>Stream incremental <code>text/event-stream</code> responses using <code>sse</code> (or <code>stream</code>) with per-event <code>delay</code> and MiniJinja templates on <code>event</code>, <code>id</code>, and <code>data</code>:</p>
-<pre><code class="language-yaml">  - name: "LLM Token Stream"
+<pre><code tabindex="0" class="language-yaml">  - name: "LLM Token Stream"
     method: POST
     path: "/events/:topic"
     responses:
@@ -498,16 +498,16 @@ molock init --agents --dir /path/to/repo --force
 </code></pre>
 <h2 id="openapi-3x-import--spec-driven-mocking"><a class="header" href="#openapi-3x-import--spec-driven-mocking">OpenAPI 3.x Import &amp; Spec-Driven Mocking</a></h2>
 <p>Convert an OpenAPI 3.0 or 3.1 YAML/JSON spec (with <code>servers</code> base paths, path parameter <code>path_regex</code>, request body JSON Schemas, and documented response codes) into a standalone Molock config:</p>
-<pre><code class="language-bash">molock import --openapi ./openapi.yaml --output ./molock-config.yaml
+<pre><code tabindex="0" class="language-bash">molock import --openapi ./openapi.yaml --output ./molock-config.yaml
 </code></pre>
 <p>Or include OpenAPI specs directly alongside custom route overrides in <code>endpoints:</code>:</p>
-<pre><code class="language-yaml">openapi_specs:
+<pre><code tabindex="0" class="language-yaml">openapi_specs:
   - "./openapi.yaml"
 </code></pre>
 <p>Clients can request alternate documented status codes per call using the <code>Prefer: code=404</code> HTTP header.</p>
 <h2 id="upstream-reverse-proxy--traffic-recording"><a class="header" href="#upstream-reverse-proxy--traffic-recording">Upstream Reverse Proxy &amp; Traffic Recording</a></h2>
 <p>Forward unmatched traffic (<code>mode: missing</code>) or all traffic in scope (<code>mode: all</code>) to an upstream server while propagating W3C <code>traceparent</code> and <code>tracestate</code> headers:</p>
-<pre><code class="language-yaml">proxy:
+<pre><code tabindex="0" class="language-yaml">proxy:
   target_url: "https://api.example.com"
   mode: missing            # missing | all
   timeout: "10s"
@@ -523,7 +523,7 @@ molock init --agents --dir /path/to/repo --force
 <p>Pass <code>--record &lt;yaml-file-or-dir&gt;</code> on startup to save proxied exchanges into a replayable YAML configuration with sensitive header values automatically replaced by <code>&lt;REDACTED&gt;</code> and binary payloads externalized to fixtures.</p>
 <h2 id="asynchronous-outbound-webhook-callbacks"><a class="header" href="#asynchronous-outbound-webhook-callbacks">Asynchronous Outbound Webhook Callbacks</a></h2>
 <p>Attach one or more <code>callbacks</code> to any <code>Response</code> to return immediately (<code>202 Accepted</code>) while dispatching templated outbound HTTP requests asynchronously with delay scheduling and OpenTelemetry trace context propagation:</p>
-<pre><code class="language-yaml">  - name: "Async Payment"
+<pre><code tabindex="0" class="language-yaml">  - name: "Async Payment"
     method: POST
     path: "/payments"
     responses:
@@ -547,7 +547,7 @@ molock init --agents --dir /path/to/repo --force
 <p>Molock exposes internal management, request journal, test verification, state reset, and OpenAPI endpoints under <code>server.admin_prefix</code> (default: <code>/__molock</code>). These routes are never shadowed by user mock rules.</p>
 <p>If <code>server.admin_port</code> is configured (for example <code>9091</code>), Molock also starts an isolated admin HTTP server where the same endpoints are available both under <code>admin_prefix</code> and at root (<code>/</code>).</p>
 <h2 id="endpoints-overview"><a class="header" href="#endpoints-overview">Endpoints Overview</a></h2>
-<div class="table-wrapper" tabindex="0" role="region" aria-label="Scrollable table">
+<div class="table-wrapper" tabindex="0" role="region" aria-label="Scrollable table 4">
 <table>
 <thead>
 <tr><th style="text-align: left">Method &amp; Path</th><th style="text-align: left">Purpose</th></tr>
@@ -571,7 +571,7 @@ molock init --agents --dir /path/to/repo --force
 </div>
 <h2 id="request-journal--verification-ci-assertions"><a class="header" href="#request-journal--verification-ci-assertions">Request Journal &amp; Verification (<code>CI Assertions</code>)</a></h2>
 <p>Configure <code>server.max_journal_entries</code> (default <code>1000</code>; set <code>0</code> to disable recording). Test suites can inspect recorded requests or execute strict call-count assertions after exercising the system under test:</p>
-<pre><code class="language-bash"># Query recent matched requests to /retry
+<pre><code tabindex="0" class="language-bash"># Query recent matched requests to /retry
 curl "http://localhost:8080/__molock/requests?path=/retry&amp;matched=true"
 
 # Verify exact call count, headers, and body substring
@@ -587,11 +587,11 @@ curl -X POST http://localhost:8080/__molock/requests/verify \
 </code></pre>
 <p><code>POST /__molock/requests/verify</code> accepts <code>exact</code>, <code>at_least</code>, and <code>at_most</code> bounds alongside filters (<code>method</code>, <code>path</code>, <code>path_regex</code>, <code>endpoint</code>, <code>matched</code>, <code>headers</code>, <code>body_contains</code>). It returns <code>200 OK</code> with <code>"verified": true</code> when satisfied, or <code>409 Conflict</code> with matched count details when the assertion fails.</p>
 <p>Clear the journal between test cases:</p>
-<pre><code class="language-bash">curl -X DELETE http://localhost:8080/__molock/requests
+<pre><code tabindex="0" class="language-bash">curl -X DELETE http://localhost:8080/__molock/requests
 </code></pre>
 <h2 id="reset-stateful-mock-counters"><a class="header" href="#reset-stateful-mock-counters">Reset Stateful Mock Counters</a></h2>
 <p>Reset all <code>stateful: true</code> counters globally or reset a single resolved <code>state_key</code> value (the bare client IP when <code>state_key: "client_ip"</code>, or the configured header’s value) without restarting Molock:</p>
-<pre><code class="language-bash"># Reset all stateful counters
+<pre><code tabindex="0" class="language-bash"># Reset all stateful counters
 curl -X POST http://localhost:8080/__molock/state/reset \
   -H "Content-Type: application/json" \
   -d '{}'
@@ -612,7 +612,7 @@ curl -X POST http://localhost:8080/__molock/state/reset \
 </ul>
 <h2 id="dynamic-runtime-stubs-__molockendpoints"><a class="header" href="#dynamic-runtime-stubs-__molockendpoints">Dynamic Runtime Stubs (<code>/__molock/endpoints</code>)</a></h2>
 <p>Register, replace, or delete ephemeral route overrides over HTTP without editing YAML on disk or waiting for hot-reload debouncing (capped at <code>1000</code> concurrent dynamic stubs; payloads bounded by <code>server.max_request_size</code>):</p>
-<pre><code class="language-bash"># List effective base + dynamic routes in precedence order
+<pre><code tabindex="0" class="language-bash"># List effective base + dynamic routes in precedence order
 curl http://localhost:8080/__molock/endpoints
 
 # Register a dynamic stub (201 Created; 409 Conflict if name already exists dynamically)
@@ -652,13 +652,13 @@ curl -X DELETE http://localhost:8080/__molock/endpoints/TempOverride
 <li><strong>Logs</strong>: Structured JSON logs correlated with active span context (<code>RUST_LOG</code>, <code>telemetry.log_level</code>, <code>telemetry.log_format</code>).</li>
 </ul>
 <p>To compile Molock without OpenTelemetry dependencies, disable default features:</p>
-<pre><code class="language-bash">cargo build --no-default-features --features hot-reload
+<pre><code tabindex="0" class="language-bash">cargo build --no-default-features --features hot-reload
 </code></pre>
 <h2 id="local-observability-stack"><a class="header" href="#local-observability-stack">Local Observability Stack</a></h2>
 <p>Start the bundled stack (<code>otel-collector</code>, <code>jaeger</code>, <code>prometheus</code>, and <code>grafana</code>) using Docker Compose v2:</p>
-<pre><code class="language-bash">docker compose -f deployment/docker-compose.yml up -d
+<pre><code tabindex="0" class="language-bash">docker compose -f deployment/docker-compose.yml up -d
 </code></pre>
-<div class="table-wrapper" tabindex="0" role="region" aria-label="Scrollable table">
+<div class="table-wrapper" tabindex="0" role="region" aria-label="Scrollable table 5">
 <table>
 <thead>
 <tr><th style="text-align: left">Service</th><th style="text-align: left">Purpose</th><th style="text-align: left">Address</th><th style="text-align: left">Credentials</th></tr>
@@ -674,7 +674,7 @@ curl -X DELETE http://localhost:8080/__molock/endpoints/TempOverride
 </div>
 <h2 id="validating-end-to-end-telemetry"><a class="header" href="#validating-end-to-end-telemetry">Validating End-to-End Telemetry</a></h2>
 <p>Run the validation script against a running OTel Collector, Jaeger, and Prometheus stack (it sends traffic and asserts both Jaeger service discovery and Prometheus metric ingestion):</p>
-<pre><code class="language-bash">docker compose -f deployment/docker-compose.yml up -d otel-collector jaeger prometheus
+<pre><code tabindex="0" class="language-bash">docker compose -f deployment/docker-compose.yml up -d otel-collector jaeger prometheus
 ./tests/validate_observability.sh
 docker compose -f deployment/docker-compose.yml down
 </code></pre>
@@ -694,7 +694,7 @@ docker compose -f deployment/docker-compose.yml down
 </ul>
 <h2 id="local-verification-commands"><a class="header" href="#local-verification-commands">Local Verification Commands</a></h2>
 <p>Run these checks before opening a Pull Request:</p>
-<pre><code class="language-bash">cargo fmt -- --check
+<pre><code tabindex="0" class="language-bash">cargo fmt -- --check
 cargo clippy --all-targets --all-features -- -D warnings
 cargo clippy --all-targets --no-default-features -- -D warnings
 cargo test --all-features -- --test-threads=1
@@ -707,7 +707,7 @@ make security
 <p>Molock is configured via YAML (default: <code>config/molock-config.yaml</code>). Config files are validated at startup (ports, regex syntax, JSON Schemas, condition expressions, MiniJinja templates, delays, and external file paths).</p>
 <h2 id="server-configuration"><a class="header" href="#server-configuration">Server Configuration</a></h2>
 <p>The <code>server</code> section configures listener binding, admin routing, and bounded request journaling:</p>
-<pre><code class="language-yaml">server:
+<pre><code tabindex="0" class="language-yaml">server:
   port: 8080
   workers: 4
   host: "0.0.0.0"
@@ -726,7 +726,7 @@ make security
 <p>When <code>server.cors</code> is configured, browser preflight <code>OPTIONS</code> requests (containing <code>Access-Control-Request-Method</code>) are answered directly by Molock’s CORS middleware (<code>204 No Content</code> when allowed, <code>403 Forbidden</code> when denied) without creating false <code>404</code>s or polluting <code>RequestJournal</code>. Combining <code>allow_origins: ["*"]</code> (or <code>expose_headers: ["*"]</code>) with <code>allow_credentials: true</code> is rejected during config validation.</p>
 <h2 id="telemetry-configuration"><a class="header" href="#telemetry-configuration">Telemetry Configuration</a></h2>
 <p>Configure OpenTelemetry trace/metric/log export in the <code>telemetry</code> block:</p>
-<pre><code class="language-yaml">telemetry:
+<pre><code tabindex="0" class="language-yaml">telemetry:
   enabled: true
   service_name: "molock"
   service_version: "0.4.0"    # Defaults to crate version if omitted
@@ -754,7 +754,7 @@ make security
 <li><strong>Delays</strong>: Fixed duration (<code>50ms</code>, <code>2s</code>) or randomized range (<code>100ms-500ms</code>).</li>
 <li><strong>Headers</strong>: Custom response headers, supporting MiniJinja interpolation.</li>
 </ul>
-<pre><code class="language-yaml">endpoints:
+<pre><code tabindex="0" class="language-yaml">endpoints:
   - name: "Get User"
     method: GET
     path: "/users/:id"
@@ -775,7 +775,7 @@ make security
 </code></pre>
 <h2 id="condition-operators-reference"><a class="header" href="#condition-operators-reference">Condition Operators Reference</a></h2>
 <p>Condition expressions compile once on load/reload and evaluate with zero YAML re-parsing:</p>
-<div class="table-wrapper" tabindex="0" role="region" aria-label="Scrollable table">
+<div class="table-wrapper" tabindex="0" role="region" aria-label="Scrollable table 6">
 <table>
 <thead>
 <tr><th style="text-align: left">Category</th><th style="text-align: left">Supported Syntax</th><th style="text-align: left">Example</th></tr>
@@ -791,7 +791,7 @@ make security
 </div>
 <h2 id="built-in-template-variables"><a class="header" href="#built-in-template-variables">Built-in Template Variables</a></h2>
 <p>MiniJinja templates work in response <code>body</code>, <code>headers</code>, templated <code>body_file</code>, <code>sse</code> fields, and <code>callbacks</code>:</p>
-<div class="table-wrapper" tabindex="0" role="region" aria-label="Scrollable table">
+<div class="table-wrapper" tabindex="0" role="region" aria-label="Scrollable table 7">
 <table>
 <thead>
 <tr><th style="text-align: left">Variable</th><th style="text-align: left">Description</th></tr>
@@ -812,7 +812,7 @@ make security
 </div>
 <h2 id="cli-diagnostics--editor-json-schema"><a class="header" href="#cli-diagnostics--editor-json-schema">CLI Diagnostics &amp; Editor JSON Schema</a></h2>
 <p>Use Molock’s offline diagnostic subcommands in CI pipelines and local editor loops without binding sockets or initializing telemetry:</p>
-<pre><code class="language-bash"># Dry-run config validation (text or structured JSON; exits non-zero on error)
+<pre><code tabindex="0" class="language-bash"># Dry-run config validation (text or structured JSON; exits non-zero on error)
 molock validate --config config/molock-config.yaml
 molock validate --config config/molock-config.yaml --format json
 
@@ -824,7 +824,7 @@ molock routes --config config/molock-config.yaml --format json
 molock schema --output molock-config.schema.json
 </code></pre>
 <p>To enable autocomplete and validation in VS Code / JetBrains with YAML Language Server, reference the exported schema at the top of your config file:</p>
-<pre><code class="language-yaml"># yaml-language-server: $schema=./molock-config.schema.json
+<pre><code tabindex="0" class="language-yaml"># yaml-language-server: $schema=./molock-config.schema.json
 server:
   port: 8080
 </code></pre>
@@ -834,7 +834,7 @@ server:
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <p>Complete reference for the <code>molock</code> binary CLI, subcommands, and runtime environment variables.</p>
 <h2 id="top-level-flags"><a class="header" href="#top-level-flags">Top-Level Flags</a></h2>
-<div class="table-wrapper" tabindex="0" role="region" aria-label="Scrollable table">
+<div class="table-wrapper" tabindex="0" role="region" aria-label="Scrollable table 8">
 <table>
 <thead>
 <tr><th style="text-align: left">Flag</th><th style="text-align: left">Default</th><th style="text-align: left">Description</th></tr>
@@ -852,36 +852,36 @@ server:
 <h2 id="subcommands"><a class="header" href="#subcommands">Subcommands</a></h2>
 <h3 id="molock-import"><a class="header" href="#molock-import"><code>molock import</code></a></h3>
 <p>Import an OpenAPI 3.0/3.1 YAML or JSON specification into a Molock YAML config file:</p>
-<pre><code class="language-bash">molock import --openapi ./openapi.yaml --output ./molock.yaml
+<pre><code tabindex="0" class="language-bash">molock import --openapi ./openapi.yaml --output ./molock.yaml
 </code></pre>
 <h3 id="molock-validate"><a class="header" href="#molock-validate"><code>molock validate</code></a></h3>
 <p>Validate configuration syntax, regexes, templates, JSON Schemas, and OpenAPI includes offline without binding sockets:</p>
-<pre><code class="language-bash">molock validate --config ./molock.yaml [--format text|json]
+<pre><code tabindex="0" class="language-bash">molock validate --config ./molock.yaml [--format text|json]
 </code></pre>
 <h3 id="molock-routes"><a class="header" href="#molock-routes"><code>molock routes</code></a></h3>
 <p>Inspect compiled routes in effective <code>RuleMatcher</code> precedence order:</p>
-<pre><code class="language-bash">molock routes --config ./molock.yaml [--format table|json]
+<pre><code tabindex="0" class="language-bash">molock routes --config ./molock.yaml [--format table|json]
 </code></pre>
 <h3 id="molock-schema"><a class="header" href="#molock-schema"><code>molock schema</code></a></h3>
 <p>Export the Draft 2020-12 JSON Schema for Molock YAML configuration files (for IDE autocomplete and CI validation):</p>
-<pre><code class="language-bash">molock schema [--output ./molock-config.schema.json]
+<pre><code tabindex="0" class="language-bash">molock schema [--output ./molock-config.schema.json]
 </code></pre>
 <h3 id="molock-healthcheck"><a class="header" href="#molock-healthcheck"><code>molock healthcheck</code></a></h3>
 <p>Probe a running Molock server health endpoint without requiring <code>curl</code> or a shell (used as the distroless Docker <code>HEALTHCHECK</code>):</p>
-<pre><code class="language-bash">molock healthcheck [--url http://127.0.0.1:8080/__molock/health] [--timeout-ms 2000]
+<pre><code tabindex="0" class="language-bash">molock healthcheck [--url http://127.0.0.1:8080/__molock/health] [--timeout-ms 2000]
 </code></pre>
 <p>Exits <code>0</code> on <code>2xx</code> responses and non-zero on non-<code>2xx</code>, timeout, connection error, invalid URL, non-<code>http</code>/<code>https</code> scheme, or <code>timeout_ms == 0</code>. Redirects are disabled.</p>
 <h3 id="molock-mcp"><a class="header" href="#molock-mcp"><code>molock mcp</code></a></h3>
 <p>Run the native Model Context Protocol (MCP) JSON-RPC 2.0 server over stdio NDJSON:</p>
-<pre><code class="language-bash">molock mcp [--admin-url http://127.0.0.1:8080/__molock]
+<pre><code tabindex="0" class="language-bash">molock mcp [--admin-url http://127.0.0.1:8080/__molock]
 </code></pre>
 <p>See <a href="#mcp-server--ai-agents">MCP Server &amp; AI Agents</a> for the 8 exposed tools and Streamable HTTP/SSE endpoint (<code>/__molock/mcp</code>).</p>
 <h3 id="molock-init---agents"><a class="header" href="#molock-init---agents"><code>molock init --agents</code></a></h3>
 <p>Install the embedded Apache-2.0 Molock Agent Pack (4 skills, <code>molock-mock-architect</code> subagent, and idempotent <code>.mcp.json</code> / <code>.agents/mcp_config.json</code> merge):</p>
-<pre><code class="language-bash">molock init --agents [--force] [--admin-url &lt;URL&gt;] [--dir &lt;PATH&gt;]
+<pre><code tabindex="0" class="language-bash">molock init --agents [--force] [--admin-url &lt;URL&gt;] [--dir &lt;PATH&gt;]
 </code></pre>
 <h2 id="environment-variables"><a class="header" href="#environment-variables">Environment Variables</a></h2>
-<div class="table-wrapper" tabindex="0" role="region" aria-label="Scrollable table">
+<div class="table-wrapper" tabindex="0" role="region" aria-label="Scrollable table 9">
 <table>
 <thead>
 <tr><th style="text-align: left">Variable</th><th style="text-align: left">Effect</th></tr>
@@ -923,7 +923,7 @@ server:
 </li>
 </ul>
 <h3 id="image-size-cold-start--memory-footprint"><a class="header" href="#image-size-cold-start--memory-footprint">Image Size, Cold-Start &amp; Memory Footprint</a></h3>
-<div class="table-wrapper" tabindex="0" role="region" aria-label="Scrollable table">
+<div class="table-wrapper" tabindex="0" role="region" aria-label="Scrollable table 10">
 <table>
 <thead>
 <tr><th style="text-align: left">Server (Stack / Version)</th><th style="text-align: right">Image Size</th><th style="text-align: right">Cold-Start</th><th style="text-align: right">Idle RAM</th><th style="text-align: right">Post-Load RAM</th><th style="text-align: right">RAM Ratio vs Molock <code>j=0</code></th></tr>
@@ -942,7 +942,7 @@ server:
 <p><em>*Native <code>molock</code> process startup is ~<code>7.5 ms</code> median (<code>journal=0</code>: <code>7.7 ms</code>, <code>journal=1000</code>: <code>7.5 ms</code>); container cold-start reflects <code>docker run</code> overhead (a subsequent re-run on <code>journal=0</code> right after container teardown observed <code>360.5 ms</code> daemon jitter; <code>journal=1000</code> median was <code>129.2 ms</code>). Switching from <code>debian:trixie-slim</code> + <code>curl</code> to <code>gcr.io/distroless/cc-debian13:nonroot</code> reduced image size from <code>171.4 MiB</code> to <code>73.3 MiB</code> (<code>−57.2%</code>) and stripped binary size from <code>26 MB</code> to <code>23.0 MiB</code>.</em>
 <em>**Prism <code>5.15.10</code> crashes with its default multiprocess mode on Node; benchmarked with <code>--multiprocess=false</code>.</em></p>
 <h3 id="throughput--latency--c32-rps-p50--p99"><a class="header" href="#throughput--latency--c32-rps-p50--p99">Throughput &amp; Latency — <code>c=32</code> (<code>rps</code>, <code>p50</code> / <code>p99</code>)</a></h3>
-<div class="table-wrapper" tabindex="0" role="region" aria-label="Scrollable table">
+<div class="table-wrapper" tabindex="0" role="region" aria-label="Scrollable table 11">
 <table>
 <thead>
 <tr><th style="text-align: left">Server</th><th style="text-align: right"><code>GET /health</code></th><th style="text-align: right"><code>GET /users/123</code></th><th style="text-align: right"><code>POST /orders</code></th><th style="text-align: right">Speedup Molock <code>j=0</code></th></tr>
@@ -959,7 +959,7 @@ server:
 </table>
 </div>
 <h3 id="throughput--latency--c100-rps-p50--p99"><a class="header" href="#throughput--latency--c100-rps-p50--p99">Throughput &amp; Latency — <code>c=100</code> (<code>rps</code>, <code>p50</code> / <code>p99</code>)</a></h3>
-<div class="table-wrapper" tabindex="0" role="region" aria-label="Scrollable table">
+<div class="table-wrapper" tabindex="0" role="region" aria-label="Scrollable table 12">
 <table>
 <thead>
 <tr><th style="text-align: left">Server</th><th style="text-align: right"><code>GET /health</code></th><th style="text-align: right"><code>GET /users/123</code></th><th style="text-align: right"><code>POST /orders</code></th><th style="text-align: right">Speedup Molock <code>j=0</code></th></tr>
@@ -1020,7 +1020,7 @@ server:
 
 <h3 id="molock-internal-4-profile-breakdown--criterion-microbenchmarks-96b9810"><a class="header" href="#molock-internal-4-profile-breakdown--criterion-microbenchmarks-96b9810">Molock Internal 4-Profile Breakdown &amp; Criterion Microbenchmarks (<code>96b9810</code>)</a></h3>
 <p>Native binary (<code>workers=4</code>, <code>32</code> concurrent keep-alive connections, <code>3s</code>/endpoint, <code>&gt;/dev/null 2&gt;&amp;1</code>, <code>0</code> errors across <code>25.3M</code> requests):</p>
-<div class="table-wrapper" tabindex="0" role="region" aria-label="Scrollable table">
+<div class="table-wrapper" tabindex="0" role="region" aria-label="Scrollable table 13">
 <table>
 <thead>
 <tr><th style="text-align: left">Profile</th><th style="text-align: right"><code>GET /static</code></th><th style="text-align: right"><code>GET /health</code></th><th style="text-align: right"><code>GET /users/42</code></th><th style="text-align: right"><code>POST /echo</code></th><th style="text-align: right"><code>GET /counter</code> (64 sess)</th><th style="text-align: right">RSS (<code>start -&gt; end</code>)</th></tr>
@@ -1035,7 +1035,7 @@ server:
 </div>
 <p><em>(Profile C <code>OPTIONS</code> CORS preflight reached <code>723,255 req/s</code>, <code>p99 0.063ms</code>. Reducing per-request <code>INFO</code> JSON logs from 4 events / <code>2,151 B</code> to 1 event / <code>601–612 B</code> in #160 lifted Profile D throughput by <code>+37%</code> to <code>+42%</code>.)</em></p>
 <p>Criterion (<code>benches/matcher_bench.rs</code> median lookup times):</p>
-<div class="table-wrapper" tabindex="0" role="region" aria-label="Scrollable table">
+<div class="table-wrapper" tabindex="0" role="region" aria-label="Scrollable table 14">
 <table>
 <thead>
 <tr><th style="text-align: left">Matcher Benchmark</th><th style="text-align: right">10 routes</th><th style="text-align: right">100 routes</th><th style="text-align: right">1,000 routes</th></tr>
@@ -1053,7 +1053,7 @@ server:
 <ol>
 <li>
 <p><strong>Apache Benchmark (ab)</strong>: Install using your package manager:</p>
-<pre><code class="language-bash"># Ubuntu/Debian
+<pre><code tabindex="0" class="language-bash"># Ubuntu/Debian
 sudo apt-get install apache2-utils
 
 # macOS
@@ -1065,13 +1065,13 @@ sudo yum install httpd-tools
 </li>
 <li>
 <p><strong>Molock Server</strong>: Ensure the server is built and ready:</p>
-<pre><code class="language-bash">make build
+<pre><code tabindex="0" class="language-bash">make build
 </code></pre>
 </li>
 </ol>
 <h2 id="available-benchmark-targets"><a class="header" href="#available-benchmark-targets">Available Benchmark Targets</a></h2>
 <p>The Makefile provides several benchmark targets:</p>
-<div class="table-wrapper" tabindex="0" role="region" aria-label="Scrollable table">
+<div class="table-wrapper" tabindex="0" role="region" aria-label="Scrollable table 15">
 <table>
 <thead>
 <tr><th>Target</th><th>Description</th><th>Command</th></tr>
@@ -1098,14 +1098,14 @@ sudo yum install httpd-tools
 <li>Configurable concurrency and request counts</li>
 </ul>
 <p><strong>Usage:</strong></p>
-<pre><code class="language-bash">./benchmarks/benchmark.sh [concurrency] [requests] [port]
+<pre><code tabindex="0" class="language-bash">./benchmarks/benchmark.sh [concurrency] [requests] [port]
 # Default: concurrency=100, requests=10000, port=18080
 </code></pre>
 <h3 id="2-individual-benchmark-scripts"><a class="header" href="#2-individual-benchmark-scripts">2. Individual Benchmark Scripts</a></h3>
 <h4 id="health-endpoint-benchmark-benchmarkshealth_benchmarksh"><a class="header" href="#health-endpoint-benchmark-benchmarkshealth_benchmarksh">Health Endpoint Benchmark (<code>benchmarks/health_benchmark.sh</code>)</a></h4>
 <p>Tests the <code>/health</code> endpoint which returns a simple JSON response.</p>
 <p><strong>Command:</strong></p>
-<pre><code class="language-bash">./benchmarks/health_benchmark.sh [concurrency] [requests] [port]
+<pre><code tabindex="0" class="language-bash">./benchmarks/health_benchmark.sh [concurrency] [requests] [port]
 </code></pre>
 <p><strong>Expected Performance:</strong></p>
 <ul>
@@ -1121,7 +1121,7 @@ sudo yum install httpd-tools
 <li><code>/users/123</code> - Get user with ID 123</li>
 </ul>
 <p><strong>Command:</strong></p>
-<pre><code class="language-bash">./benchmarks/users_benchmark.sh [concurrency] [requests] [port]
+<pre><code tabindex="0" class="language-bash">./benchmarks/users_benchmark.sh [concurrency] [requests] [port]
 </code></pre>
 <p><strong>Expected Performance:</strong></p>
 <ul>
@@ -1137,7 +1137,7 @@ sudo yum install httpd-tools
 <li><code>/delay/1000</code> - 1 second delay</li>
 </ul>
 <p><strong>Command:</strong></p>
-<pre><code class="language-bash">./benchmarks/delay_benchmark.sh [concurrency] [requests] [port]
+<pre><code tabindex="0" class="language-bash">./benchmarks/delay_benchmark.sh [concurrency] [requests] [port]
 </code></pre>
 <p><strong>Expected Performance:</strong></p>
 <ul>
@@ -1152,7 +1152,7 @@ sudo yum install httpd-tools
 <li>Small (100B), Medium (1KB), and Large (10KB) payloads</li>
 </ul>
 <p><strong>Command:</strong></p>
-<pre><code class="language-bash">./benchmarks/post_benchmark.sh [concurrency] [requests] [port]
+<pre><code tabindex="0" class="language-bash">./benchmarks/post_benchmark.sh [concurrency] [requests] [port]
 </code></pre>
 <p><strong>Expected Performance:</strong></p>
 <ul>
@@ -1179,7 +1179,7 @@ sudo yum install httpd-tools
 <h2 id="performance-expectations"><a class="header" href="#performance-expectations">Performance Expectations</a></h2>
 <p>Based on Molock’s architecture (Rust + Actix-web), here are expected performance metrics:</p>
 <h3 id="observed-reference-baseline-4-workers-journal1000-log_levelerror-http11-keep-alive"><a class="header" href="#observed-reference-baseline-4-workers-journal1000-log_levelerror-http11-keep-alive">Observed Reference Baseline (4 workers, <code>journal=1000</code>, <code>log_level=error</code>, HTTP/1.1 keep-alive)</a></h3>
-<div class="table-wrapper" tabindex="0" role="region" aria-label="Scrollable table">
+<div class="table-wrapper" tabindex="0" role="region" aria-label="Scrollable table 16">
 <table>
 <thead>
 <tr><th>Endpoint Type</th><th>Requests/sec</th><th>p50 Latency</th><th>p99 Latency</th><th>Memory Usage</th></tr>
@@ -1201,7 +1201,7 @@ sudo yum install httpd-tools
 </ol>
 <h2 id="running-benchmarks"><a class="header" href="#running-benchmarks">Running Benchmarks</a></h2>
 <h3 id="quick-start"><a class="header" href="#quick-start">Quick Start</a></h3>
-<pre><code class="language-bash"># Build the server
+<pre><code tabindex="0" class="language-bash"># Build the server
 make build
 
 # Run comprehensive benchmarks
@@ -1214,7 +1214,7 @@ make benchmark-delay
 make benchmark-post
 </code></pre>
 <h3 id="custom-benchmark-run"><a class="header" href="#custom-benchmark-run">Custom Benchmark Run</a></h3>
-<pre><code class="language-bash"># Run with custom parameters
+<pre><code tabindex="0" class="language-bash"># Run with custom parameters
 ./benchmarks/benchmark.sh 50 5000 18080
 # 50 concurrent users, 5000 total requests, port 18080
 </code></pre>
@@ -1228,7 +1228,7 @@ make benchmark-post
 <li><strong>Connection times</strong>: Connect, processing, waiting, total</li>
 </ol>
 <h3 id="example-output-analysis"><a class="header" href="#example-output-analysis">Example Output Analysis</a></h3>
-<pre><code>Concurrency Level:      100
+<pre><code tabindex="0">Concurrency Level:      100
 Time taken for tests:   1.234 seconds
 Complete requests:      10000
 Failed requests:        0
@@ -1246,11 +1246,11 @@ Transfer rate:          645.45 [Kbytes/sec] received
 </ol>
 <h2 id="advanced-benchmarking"><a class="header" href="#advanced-benchmarking">Advanced Benchmarking</a></h2>
 <h3 id="stress-testing"><a class="header" href="#stress-testing">Stress Testing</a></h3>
-<pre><code class="language-bash"># Extreme load test
+<pre><code tabindex="0" class="language-bash"># Extreme load test
 ./benchmarks/benchmark.sh 1000 100000 18080
 </code></pre>
 <h3 id="long-running-tests"><a class="header" href="#long-running-tests">Long-running Tests</a></h3>
-<pre><code class="language-bash"># 30-second test with 50 concurrent users
+<pre><code tabindex="0" class="language-bash"># 30-second test with 50 concurrent users
 ab -n 1000000 -c 50 -t 30 http://localhost:18080/health
 </code></pre>
 <h3 id="comparing-configurations"><a class="header" href="#comparing-configurations">Comparing Configurations</a></h3>
@@ -1268,7 +1268,7 @@ ab -n 1000000 -c 50 -t 30 http://localhost:18080/health
 <li><strong>High error rate</strong>: Reduce concurrency or check server resources</li>
 </ol>
 <h3 id="debug-mode"><a class="header" href="#debug-mode">Debug Mode</a></h3>
-<pre><code class="language-bash"># Run with verbose output
+<pre><code tabindex="0" class="language-bash"># Run with verbose output
 DEBUG=1 ./benchmarks/benchmark.sh
 </code></pre>
 <h2 id="best-practices"><a class="header" href="#best-practices">Best Practices</a></h2>
@@ -1281,7 +1281,7 @@ DEBUG=1 ./benchmarks/benchmark.sh
 </ol>
 <h2 id="integration-with-cicd"><a class="header" href="#integration-with-cicd">Integration with CI/CD</a></h2>
 <p>Add benchmark tests to your CI pipeline:</p>
-<pre><code class="language-yaml"># Example GitHub Actions workflow
+<pre><code tabindex="0" class="language-yaml"># Example GitHub Actions workflow
 jobs:
   benchmark:
     runs-on: ubuntu-latest
@@ -1304,7 +1304,7 @@ jobs:
 <h1 id="release-notes--versions"><a class="header" href="#release-notes--versions">Release Notes &amp; Versions</a></h1>
 <p>All official Molock releases ship with GitHub Release tarballs, SLSA Level 3 build provenance, signed multi-arch Docker images (<code>linux/amd64</code>, <code>linux/arm64</code>), and Rust crates on <code>crates.io</code>.</p>
 <h2 id="released-versions"><a class="header" href="#released-versions">Released Versions</a></h2>
-<div class="table-wrapper" tabindex="0" role="region" aria-label="Scrollable table">
+<div class="table-wrapper" tabindex="0" role="region" aria-label="Scrollable table 17">
 <table>
 <thead>
 <tr><th style="text-align: left">Version</th><th style="text-align: center">Release Date</th><th style="text-align: left">Artifacts</th></tr>
@@ -1321,7 +1321,7 @@ jobs:
 </div>
 <h2 id="verify-slsa-level-3-release-binaries"><a class="header" href="#verify-slsa-level-3-release-binaries">Verify SLSA Level 3 Release Binaries</a></h2>
 <p><code>v0.4.0+</code> releases publish both <code>x86_64-unknown-linux-gnu</code> and <code>aarch64-unknown-linux-gnu</code> tarballs verified against a multi-subject <code>multiple.intoto.jsonl</code> provenance file:</p>
-<pre><code class="language-bash">ARCH=x86_64  # or aarch64
+<pre><code tabindex="0" class="language-bash">ARCH=x86_64  # or aarch64
 curl -LO "https://github.com/fike/molock/releases/download/v0.4.0/molock-v0.4.0-${ARCH}-unknown-linux-gnu.tar.gz"
 curl -LO "https://github.com/fike/molock/releases/download/v0.4.0/multiple.intoto.jsonl"
 slsa-verifier verify-artifact "molock-v0.4.0-${ARCH}-unknown-linux-gnu.tar.gz" \
@@ -1561,7 +1561,7 @@ slsa-verifier verify-artifact "molock-v0.4.0-${ARCH}-unknown-linux-gnu.tar.gz" \
 <h1 id="molock-threat-model-stride"><a class="header" href="#molock-threat-model-stride">Molock Threat Model (STRIDE)</a></h1>
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <p>Molock parses <strong>untrusted YAML/JSON mock configurations, OpenAPI 3.x specifications, JSON Schemas, MiniJinja response/matching templates, inbound HTTP request payloads, proxy upstream traffic, and hot-reload filesystem events</strong>, while exposing mock traffic listeners, optional upstream proxies/callbacks, Prometheus metrics, OpenTelemetry spans, and <code>/__molock/*</code> Admin API endpoints. Untrusted configuration inputs and inbound HTTP traffic are treated as potentially adversarial. See also the companion <a href="#security-assurance-case--requirements">Security Assurance Case &amp; Requirements</a>.</p>
-<div class="table-wrapper" tabindex="0" role="region" aria-label="Scrollable table">
+<div class="table-wrapper" tabindex="0" role="region" aria-label="Scrollable table 18">
 <table>
 <thead>
 <tr><th style="text-align: left">STRIDE Category</th><th style="text-align: left">Attack Vector Against Molock</th><th style="text-align: left">Required Mitigation / Invariant</th></tr>
@@ -1602,7 +1602,7 @@ slsa-verifier verify-artifact "molock-v0.4.0-${ARCH}-unknown-linux-gnu.tar.gz" \
   Ctrl["CI Assertions (/__molock/*)"] --&gt;|"Boundary 4: Isolated admin_port &amp; Journal Caps"| Admin["Admin Plane &amp; Telemetry (OTel / Prometheus)"]
 </pre>
 
-<div class="table-wrapper" tabindex="0" role="region" aria-label="Scrollable table">
+<div class="table-wrapper" tabindex="0" role="region" aria-label="Scrollable table 19">
 <table>
 <thead>
 <tr><th style="text-align: left">Boundary</th><th style="text-align: left">Untrusted Crossing</th><th style="text-align: left">Enforced Controls</th></tr>
@@ -1616,7 +1616,7 @@ slsa-verifier verify-artifact "molock-v0.4.0-${ARCH}-unknown-linux-gnu.tar.gz" \
 </table>
 </div>
 <h2 id="3-application-of-secure-design-principles"><a class="header" href="#3-application-of-secure-design-principles">3. Application of Secure Design Principles</a></h2>
-<div class="table-wrapper" tabindex="0" role="region" aria-label="Scrollable table">
+<div class="table-wrapper" tabindex="0" role="region" aria-label="Scrollable table 20">
 <table>
 <thead>
 <tr><th style="text-align: left">Principle</th><th style="text-align: left">How Molock Implements It</th></tr>
@@ -1630,7 +1630,7 @@ slsa-verifier verify-artifact "molock-v0.4.0-${ARCH}-unknown-linux-gnu.tar.gz" \
 </table>
 </div>
 <h2 id="4-mitigation-of-common-weaknesses-cwe"><a class="header" href="#4-mitigation-of-common-weaknesses-cwe">4. Mitigation of Common Weaknesses (<code>CWE</code>)</a></h2>
-<div class="table-wrapper" tabindex="0" role="region" aria-label="Scrollable table">
+<div class="table-wrapper" tabindex="0" role="region" aria-label="Scrollable table 21">
 <table>
 <thead>
 <tr><th style="text-align: left">Weakness Class (<code>CWE</code>)</th><th style="text-align: left">Architectural &amp; Code Mitigation</th><th style="text-align: left">Verification Evidence</th></tr>
@@ -1663,7 +1663,7 @@ slsa-verifier verify-artifact "molock-v0.4.0-${ARCH}-unknown-linux-gnu.tar.gz" \
 <li><strong>Acceptance</strong>: Once the PR is merged, the decision is considered final.</li>
 </ol>
 <h2 id="template-madr"><a class="header" href="#template-madr">Template (MADR)</a></h2>
-<pre><code class="language-markdown"># [Title of the Decision]
+<pre><code tabindex="0" class="language-markdown"># [Title of the Decision]
 
 *   Status: [proposed | accepted | superseded by ADR-XXXX | deprecated]
 *   Date: [YYYY-MM-DD]
@@ -1970,7 +1970,7 @@ Chosen option: [Option X], because [justification].
         <script src="book-609e4cb8.js"></script>
 
         <!-- Custom JS scripts -->
-        <script src="theme/molock-book-f06f3f71.js"></script>
+        <script src="theme/molock-book-88b78bd0.js"></script>
         <script src="mermaid-eefea253.min.js"></script>
         <script src="mermaid-init-53b67c53.js"></script>
 

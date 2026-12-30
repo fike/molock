@@ -43,7 +43,7 @@
         <link rel="stylesheet" id="mdbook-ayu-highlight-css" href="../ayu-highlight-3fdfc3ac.css">
 
         <!-- Custom theme stylesheets -->
-        <link rel="stylesheet" href="../theme/molock-book-6896dddb.css">
+        <link rel="stylesheet" href="../theme/molock-book-e0e3b601.css">
 
 
         <!-- Provide site root and default themes to javascript -->
@@ -132,7 +132,7 @@
 
             <div class="page">
                 <div id="mdbook-menu-bar-hover-placeholder"></div>
-                <div id="mdbook-menu-bar" class="menu-bar sticky">
+                <div id="mdbook-menu-bar" role="banner" class="menu-bar sticky">
                     <div class="left-buttons">
                         <button id="mdbook-sidebar-toggle" class="icon-button" type="button" title="Toggle Table of Contents" aria-label="Toggle Table of Contents" aria-controls="mdbook-sidebar">
                             <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M0 96C0 78.3 14.3 64 32 64H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32C14.3 128 0 113.7 0 96zM0 256c0-17.7 14.3-32 32-32H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32c-17.7 0-32-14.3-32-32zM448 416c0 17.7-14.3 32-32 32H32c-17.7 0-32-14.3-32-32s14.3-32 32-32H416c17.7 0 32 14.3 32 32z"/></svg></span>
@@ -200,7 +200,7 @@
 <p>Molock supports stateful counters, transport chaos faults, Server-Sent Events (SSE), OpenAPI 3.x import/validation, upstream reverse proxying with traffic recording, and asynchronous webhook callbacks.</p>
 <h2 id="probabilistic--stateful-resilience"><a class="header" href="#probabilistic--stateful-resilience">Probabilistic &amp; Stateful Resilience</a></h2>
 <p>Test circuit breakers, retries, and rate limits using <code>probability</code> or <code>stateful: true</code> (optionally scoped by <code>state_key</code> such as <code>"client_ip"</code>):</p>
-<pre><code class="language-yaml">endpoints:
+<pre><code tabindex="0" class="language-yaml">endpoints:
   - name: "Probabilistic Error"
     method: GET
     path: "/api/unstable"
@@ -228,7 +228,7 @@
 <p>Reset stateful counters anytime during tests via <code>POST /__molock/state/reset</code>.</p>
 <h3 id="deterministic-chaos-seed---seed"><a class="header" href="#deterministic-chaos-seed---seed">Deterministic Chaos Seed (<code>--seed</code>)</a></h3>
 <p>Pass <code>--seed &lt;u64&gt;</code> when starting Molock to drive probabilistic response selection, randomized delay ranges (response, SSE event, and callback delays), and <code>random_int</code> / <code>random_string</code> template helpers from a seeded PRNG (<code>StdRng</code>):</p>
-<pre><code class="language-bash">molock --config config/molock-config.yaml --seed 42
+<pre><code tabindex="0" class="language-bash">molock --config config/molock-config.yaml --seed 42
 </code></pre>
 <ul>
 <li>When <code>--hot-reload</code> reloads rules from disk, the active seed and <code>StateManager</code> counters are preserved.</li>
@@ -250,7 +250,7 @@
 </tbody>
 </table>
 </div>
-<pre><code class="language-yaml">  - name: "Truncated Body Fault"
+<pre><code tabindex="0" class="language-yaml">  - name: "Truncated Body Fault"
     method: GET
     path: "/api/corrupt"
     responses:
@@ -272,7 +272,7 @@
 </code></pre>
 <h2 id="server-sent-events-sse-streaming"><a class="header" href="#server-sent-events-sse-streaming">Server-Sent Events (SSE) Streaming</a></h2>
 <p>Stream incremental <code>text/event-stream</code> responses using <code>sse</code> (or <code>stream</code>) with per-event <code>delay</code> and MiniJinja templates on <code>event</code>, <code>id</code>, and <code>data</code>:</p>
-<pre><code class="language-yaml">  - name: "LLM Token Stream"
+<pre><code tabindex="0" class="language-yaml">  - name: "LLM Token Stream"
     method: POST
     path: "/events/:topic"
     responses:
@@ -290,16 +290,16 @@
 </code></pre>
 <h2 id="openapi-3x-import--spec-driven-mocking"><a class="header" href="#openapi-3x-import--spec-driven-mocking">OpenAPI 3.x Import &amp; Spec-Driven Mocking</a></h2>
 <p>Convert an OpenAPI 3.0 or 3.1 YAML/JSON spec (with <code>servers</code> base paths, path parameter <code>path_regex</code>, request body JSON Schemas, and documented response codes) into a standalone Molock config:</p>
-<pre><code class="language-bash">molock import --openapi ./openapi.yaml --output ./molock-config.yaml
+<pre><code tabindex="0" class="language-bash">molock import --openapi ./openapi.yaml --output ./molock-config.yaml
 </code></pre>
 <p>Or include OpenAPI specs directly alongside custom route overrides in <code>endpoints:</code>:</p>
-<pre><code class="language-yaml">openapi_specs:
+<pre><code tabindex="0" class="language-yaml">openapi_specs:
   - "./openapi.yaml"
 </code></pre>
 <p>Clients can request alternate documented status codes per call using the <code>Prefer: code=404</code> HTTP header.</p>
 <h2 id="upstream-reverse-proxy--traffic-recording"><a class="header" href="#upstream-reverse-proxy--traffic-recording">Upstream Reverse Proxy &amp; Traffic Recording</a></h2>
 <p>Forward unmatched traffic (<code>mode: missing</code>) or all traffic in scope (<code>mode: all</code>) to an upstream server while propagating W3C <code>traceparent</code> and <code>tracestate</code> headers:</p>
-<pre><code class="language-yaml">proxy:
+<pre><code tabindex="0" class="language-yaml">proxy:
   target_url: "https://api.example.com"
   mode: missing            # missing | all
   timeout: "10s"
@@ -315,7 +315,7 @@
 <p>Pass <code>--record &lt;yaml-file-or-dir&gt;</code> on startup to save proxied exchanges into a replayable YAML configuration with sensitive header values automatically replaced by <code>&lt;REDACTED&gt;</code> and binary payloads externalized to fixtures.</p>
 <h2 id="asynchronous-outbound-webhook-callbacks"><a class="header" href="#asynchronous-outbound-webhook-callbacks">Asynchronous Outbound Webhook Callbacks</a></h2>
 <p>Attach one or more <code>callbacks</code> to any <code>Response</code> to return immediately (<code>202 Accepted</code>) while dispatching templated outbound HTTP requests asynchronously with delay scheduling and OpenTelemetry trace context propagation:</p>
-<pre><code class="language-yaml">  - name: "Async Payment"
+<pre><code tabindex="0" class="language-yaml">  - name: "Async Payment"
     method: POST
     path: "/payments"
     responses:
@@ -386,7 +386,7 @@
         <script src="../book-609e4cb8.js"></script>
 
         <!-- Custom JS scripts -->
-        <script src="../theme/molock-book-f06f3f71.js"></script>
+        <script src="../theme/molock-book-88b78bd0.js"></script>
 
 
 

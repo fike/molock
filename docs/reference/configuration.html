@@ -43,7 +43,7 @@
         <link rel="stylesheet" id="mdbook-ayu-highlight-css" href="../ayu-highlight-3fdfc3ac.css">
 
         <!-- Custom theme stylesheets -->
-        <link rel="stylesheet" href="../theme/molock-book-6896dddb.css">
+        <link rel="stylesheet" href="../theme/molock-book-e0e3b601.css">
 
 
         <!-- Provide site root and default themes to javascript -->
@@ -132,7 +132,7 @@
 
             <div class="page">
                 <div id="mdbook-menu-bar-hover-placeholder"></div>
-                <div id="mdbook-menu-bar" class="menu-bar sticky">
+                <div id="mdbook-menu-bar" role="banner" class="menu-bar sticky">
                     <div class="left-buttons">
                         <button id="mdbook-sidebar-toggle" class="icon-button" type="button" title="Toggle Table of Contents" aria-label="Toggle Table of Contents" aria-controls="mdbook-sidebar">
                             <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M0 96C0 78.3 14.3 64 32 64H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32C14.3 128 0 113.7 0 96zM0 256c0-17.7 14.3-32 32-32H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32c-17.7 0-32-14.3-32-32zM448 416c0 17.7-14.3 32-32 32H32c-17.7 0-32-14.3-32-32s14.3-32 32-32H416c17.7 0 32 14.3 32 32z"/></svg></span>
@@ -200,7 +200,7 @@
 <p>Molock is configured via YAML (default: <code>config/molock-config.yaml</code>). Config files are validated at startup (ports, regex syntax, JSON Schemas, condition expressions, MiniJinja templates, delays, and external file paths).</p>
 <h2 id="server-configuration"><a class="header" href="#server-configuration">Server Configuration</a></h2>
 <p>The <code>server</code> section configures listener binding, admin routing, and bounded request journaling:</p>
-<pre><code class="language-yaml">server:
+<pre><code tabindex="0" class="language-yaml">server:
   port: 8080
   workers: 4
   host: "0.0.0.0"
@@ -219,7 +219,7 @@
 <p>When <code>server.cors</code> is configured, browser preflight <code>OPTIONS</code> requests (containing <code>Access-Control-Request-Method</code>) are answered directly by Molock’s CORS middleware (<code>204 No Content</code> when allowed, <code>403 Forbidden</code> when denied) without creating false <code>404</code>s or polluting <code>RequestJournal</code>. Combining <code>allow_origins: ["*"]</code> (or <code>expose_headers: ["*"]</code>) with <code>allow_credentials: true</code> is rejected during config validation.</p>
 <h2 id="telemetry-configuration"><a class="header" href="#telemetry-configuration">Telemetry Configuration</a></h2>
 <p>Configure OpenTelemetry trace/metric/log export in the <code>telemetry</code> block:</p>
-<pre><code class="language-yaml">telemetry:
+<pre><code tabindex="0" class="language-yaml">telemetry:
   enabled: true
   service_name: "molock"
   service_version: "0.4.0"    # Defaults to crate version if omitted
@@ -247,7 +247,7 @@
 <li><strong>Delays</strong>: Fixed duration (<code>50ms</code>, <code>2s</code>) or randomized range (<code>100ms-500ms</code>).</li>
 <li><strong>Headers</strong>: Custom response headers, supporting MiniJinja interpolation.</li>
 </ul>
-<pre><code class="language-yaml">endpoints:
+<pre><code tabindex="0" class="language-yaml">endpoints:
   - name: "Get User"
     method: GET
     path: "/users/:id"
@@ -268,7 +268,7 @@
 </code></pre>
 <h2 id="condition-operators-reference"><a class="header" href="#condition-operators-reference">Condition Operators Reference</a></h2>
 <p>Condition expressions compile once on load/reload and evaluate with zero YAML re-parsing:</p>
-<div class="table-wrapper" tabindex="0" role="region" aria-label="Scrollable table">
+<div class="table-wrapper" tabindex="0" role="region" aria-label="Scrollable table 1">
 <table>
 <thead>
 <tr><th style="text-align: left">Category</th><th style="text-align: left">Supported Syntax</th><th style="text-align: left">Example</th></tr>
@@ -284,7 +284,7 @@
 </div>
 <h2 id="built-in-template-variables"><a class="header" href="#built-in-template-variables">Built-in Template Variables</a></h2>
 <p>MiniJinja templates work in response <code>body</code>, <code>headers</code>, templated <code>body_file</code>, <code>sse</code> fields, and <code>callbacks</code>:</p>
-<div class="table-wrapper" tabindex="0" role="region" aria-label="Scrollable table">
+<div class="table-wrapper" tabindex="0" role="region" aria-label="Scrollable table 2">
 <table>
 <thead>
 <tr><th style="text-align: left">Variable</th><th style="text-align: left">Description</th></tr>
@@ -305,7 +305,7 @@
 </div>
 <h2 id="cli-diagnostics--editor-json-schema"><a class="header" href="#cli-diagnostics--editor-json-schema">CLI Diagnostics &amp; Editor JSON Schema</a></h2>
 <p>Use Molock’s offline diagnostic subcommands in CI pipelines and local editor loops without binding sockets or initializing telemetry:</p>
-<pre><code class="language-bash"># Dry-run config validation (text or structured JSON; exits non-zero on error)
+<pre><code tabindex="0" class="language-bash"># Dry-run config validation (text or structured JSON; exits non-zero on error)
 molock validate --config config/molock-config.yaml
 molock validate --config config/molock-config.yaml --format json
 
@@ -317,7 +317,7 @@ molock routes --config config/molock-config.yaml --format json
 molock schema --output molock-config.schema.json
 </code></pre>
 <p>To enable autocomplete and validation in VS Code / JetBrains with YAML Language Server, reference the exported schema at the top of your config file:</p>
-<pre><code class="language-yaml"># yaml-language-server: $schema=./molock-config.schema.json
+<pre><code tabindex="0" class="language-yaml"># yaml-language-server: $schema=./molock-config.schema.json
 server:
   port: 8080
 </code></pre>
@@ -374,7 +374,7 @@ server:
         <script src="../book-609e4cb8.js"></script>
 
         <!-- Custom JS scripts -->
-        <script src="../theme/molock-book-f06f3f71.js"></script>
+        <script src="../theme/molock-book-88b78bd0.js"></script>
 
 
 

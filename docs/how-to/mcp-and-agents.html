@@ -43,7 +43,7 @@
         <link rel="stylesheet" id="mdbook-ayu-highlight-css" href="../ayu-highlight-3fdfc3ac.css">
 
         <!-- Custom theme stylesheets -->
-        <link rel="stylesheet" href="../theme/molock-book-6896dddb.css">
+        <link rel="stylesheet" href="../theme/molock-book-e0e3b601.css">
 
 
         <!-- Provide site root and default themes to javascript -->
@@ -132,7 +132,7 @@
 
             <div class="page">
                 <div id="mdbook-menu-bar-hover-placeholder"></div>
-                <div id="mdbook-menu-bar" class="menu-bar sticky">
+                <div id="mdbook-menu-bar" role="banner" class="menu-bar sticky">
                     <div class="left-buttons">
                         <button id="mdbook-sidebar-toggle" class="icon-button" type="button" title="Toggle Table of Contents" aria-label="Toggle Table of Contents" aria-controls="mdbook-sidebar">
                             <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M0 96C0 78.3 14.3 64 32 64H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32C14.3 128 0 113.7 0 96zM0 256c0-17.7 14.3-32 32-32H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32c-17.7 0-32-14.3-32-32zM448 416c0 17.7-14.3 32-32 32H32c-17.7 0-32-14.3-32-32s14.3-32 32-32H416c17.7 0 32 14.3 32 32z"/></svg></span>
@@ -201,7 +201,7 @@
 <h2 id="transports"><a class="header" href="#transports">Transports</a></h2>
 <h3 id="1-stdio-molock-mcp"><a class="header" href="#1-stdio-molock-mcp">1. Stdio (<code>molock mcp</code>)</a></h3>
 <p>Use stdio mode for local AI coding agents (Claude Code, Cursor, VS Code, etc.):</p>
-<pre><code class="language-bash"># Offline tools only (validate YAML, import OpenAPI, list endpoints from file/inline YAML)
+<pre><code tabindex="0" class="language-bash"># Offline tools only (validate YAML, import OpenAPI, list endpoints from file/inline YAML)
 molock mcp
 
 # Offline + live runtime tools proxied to a running Molock Admin API
@@ -209,7 +209,7 @@ molock mcp --admin-url http://127.0.0.1:8080/__molock
 </code></pre>
 <p>You can also pass the URL via the <code>MOLOCK_ADMIN_URL</code> environment variable. Telemetry initialization is skipped in <code>mcp</code> mode so <code>stdout</code> carries exclusively newline-delimited JSON-RPC 2.0 frames.</p>
 <p>Example <code>.mcp.json</code> entry:</p>
-<pre><code class="language-json">{
+<pre><code tabindex="0" class="language-json">{
   "mcpServers": {
     "molock": {
       "command": "molock",
@@ -244,7 +244,7 @@ molock mcp --admin-url http://127.0.0.1:8080/__molock
 </table>
 </div>
 <h3 id="example-toolscall-requests"><a class="header" href="#example-toolscall-requests">Example <code>tools/call</code> Requests</a></h3>
-<pre><code class="language-json">{
+<pre><code tabindex="0" class="language-json">{
   "jsonrpc": "2.0",
   "id": 1,
   "method": "tools/call",
@@ -263,7 +263,7 @@ molock mcp --admin-url http://127.0.0.1:8080/__molock
   }
 }
 </code></pre>
-<pre><code class="language-json">{
+<pre><code tabindex="0" class="language-json">{
   "jsonrpc": "2.0",
   "id": 2,
   "method": "tools/call",
@@ -280,7 +280,7 @@ molock mcp --admin-url http://127.0.0.1:8080/__molock
 </code></pre>
 <h2 id="agent-pack-molock-init---agents"><a class="header" href="#agent-pack-molock-init---agents">Agent Pack (<code>molock init --agents</code>)</a></h2>
 <p>Molock embeds a distributable Apache-2.0 Agent Pack (<code>integrations/agent-pack/</code>) containing four workflow skills (<code>molock-openapi-mock</code>, <code>molock-chaos-and-sse</code>, <code>molock-verify-traffic</code>, <code>molock-record-replay</code>), the <code>molock-mock-architect</code> specialist subagent, and a least-privilege stdio <code>mcp.json</code> snippet:</p>
-<pre><code class="language-bash"># Install idempotently into the current workspace
+<pre><code tabindex="0" class="language-bash"># Install idempotently into the current workspace
 molock init --agents
 
 # Embed a live Admin API URL into the 'molock' MCP server args
@@ -349,7 +349,7 @@ molock init --agents --dir /path/to/repo --force
         <script src="../book-609e4cb8.js"></script>
 
         <!-- Custom JS scripts -->
-        <script src="../theme/molock-book-f06f3f71.js"></script>
+        <script src="../theme/molock-book-88b78bd0.js"></script>
 
 
 

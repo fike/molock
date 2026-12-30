@@ -88,9 +88,15 @@ function initSiteNav() {
   header.classList.add("nav-ready");
 
   if (hasNativePopover) {
-    menu.addEventListener("toggle", () => {
+    menu.addEventListener("beforetoggle", (event) => {
       if (!header.classList.contains("is-wide") && menuBtn) {
-        menuBtn.setAttribute("aria-expanded", String(isMenuOpen()));
+        menuBtn.setAttribute("aria-expanded", String(event.newState === "open"));
+      }
+    });
+    menu.addEventListener("toggle", (event) => {
+      if (!header.classList.contains("is-wide") && menuBtn) {
+        const open = typeof event.newState === "string" ? event.newState === "open" : isMenuOpen();
+        menuBtn.setAttribute("aria-expanded", String(open));
       }
     });
   } else if (menuBtn) {
@@ -176,12 +182,9 @@ function initTabContainer(container) {
   const panels = Array.from(container.querySelectorAll('[role="tabpanel"]'));
   if (tabs.length === 0 || panels.length === 0) return;
 
-  const hasFocusGroup = Object.hasOwn(HTMLElement.prototype, "focusGroup");
-  if (!hasFocusGroup) {
-    tablist.setAttribute("role", "tablist");
-    for (const tab of tabs) {
-      tab.setAttribute("role", "tab");
-    }
+  tablist.setAttribute("role", "tablist");
+  for (const tab of tabs) {
+    tab.setAttribute("role", "tab");
   }
 
   function panelForTab(tab) {
@@ -224,20 +227,18 @@ function initTabContainer(container) {
         selectTab(tab, false);
       }
     });
-    if (!hasFocusGroup) {
-      tab.addEventListener("keydown", (event) => {
-        const idx = tabs.indexOf(tab);
-        let nextIdx = -1;
-        if (event.key === "ArrowRight") nextIdx = (idx + 1) % tabs.length;
-        else if (event.key === "ArrowLeft") nextIdx = (idx - 1 + tabs.length) % tabs.length;
-        else if (event.key === "Home") nextIdx = 0;
-        else if (event.key === "End") nextIdx = tabs.length - 1;
-        if (nextIdx >= 0) {
-          event.preventDefault();
-          selectTab(tabs[nextIdx], true);
-        }
-      });
-    }
+    tab.addEventListener("keydown", (event) => {
+      const idx = tabs.indexOf(tab);
+      let nextIdx = -1;
+      if (event.key === "ArrowRight") nextIdx = (idx + 1) % tabs.length;
+      else if (event.key === "ArrowLeft") nextIdx = (idx - 1 + tabs.length) % tabs.length;
+      else if (event.key === "Home") nextIdx = 0;
+      else if (event.key === "End") nextIdx = tabs.length - 1;
+      if (nextIdx >= 0) {
+        event.preventDefault();
+        selectTab(tabs[nextIdx], true);
+      }
+    });
   }
 
   for (const panel of panels) {

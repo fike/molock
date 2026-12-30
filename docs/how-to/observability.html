@@ -43,7 +43,7 @@
         <link rel="stylesheet" id="mdbook-ayu-highlight-css" href="../ayu-highlight-3fdfc3ac.css">
 
         <!-- Custom theme stylesheets -->
-        <link rel="stylesheet" href="../theme/molock-book-6896dddb.css">
+        <link rel="stylesheet" href="../theme/molock-book-e0e3b601.css">
 
 
         <!-- Provide site root and default themes to javascript -->
@@ -132,7 +132,7 @@
 
             <div class="page">
                 <div id="mdbook-menu-bar-hover-placeholder"></div>
-                <div id="mdbook-menu-bar" class="menu-bar sticky">
+                <div id="mdbook-menu-bar" role="banner" class="menu-bar sticky">
                     <div class="left-buttons">
                         <button id="mdbook-sidebar-toggle" class="icon-button" type="button" title="Toggle Table of Contents" aria-label="Toggle Table of Contents" aria-controls="mdbook-sidebar">
                             <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M0 96C0 78.3 14.3 64 32 64H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32C14.3 128 0 113.7 0 96zM0 256c0-17.7 14.3-32 32-32H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32c-17.7 0-32-14.3-32-32zM448 416c0 17.7-14.3 32-32 32H32c-17.7 0-32-14.3-32-32s14.3-32 32-32H416c17.7 0 32 14.3 32 32z"/></svg></span>
@@ -205,11 +205,11 @@
 <li><strong>Logs</strong>: Structured JSON logs correlated with active span context (<code>RUST_LOG</code>, <code>telemetry.log_level</code>, <code>telemetry.log_format</code>).</li>
 </ul>
 <p>To compile Molock without OpenTelemetry dependencies, disable default features:</p>
-<pre><code class="language-bash">cargo build --no-default-features --features hot-reload
+<pre><code tabindex="0" class="language-bash">cargo build --no-default-features --features hot-reload
 </code></pre>
 <h2 id="local-observability-stack"><a class="header" href="#local-observability-stack">Local Observability Stack</a></h2>
 <p>Start the bundled stack (<code>otel-collector</code>, <code>jaeger</code>, <code>prometheus</code>, and <code>grafana</code>) using Docker Compose v2:</p>
-<pre><code class="language-bash">docker compose -f deployment/docker-compose.yml up -d
+<pre><code tabindex="0" class="language-bash">docker compose -f deployment/docker-compose.yml up -d
 </code></pre>
 <div class="table-wrapper" tabindex="0" role="region" aria-label="Scrollable table">
 <table>
@@ -227,7 +227,7 @@
 </div>
 <h2 id="validating-end-to-end-telemetry"><a class="header" href="#validating-end-to-end-telemetry">Validating End-to-End Telemetry</a></h2>
 <p>Run the validation script against a running OTel Collector, Jaeger, and Prometheus stack (it sends traffic and asserts both Jaeger service discovery and Prometheus metric ingestion):</p>
-<pre><code class="language-bash">docker compose -f deployment/docker-compose.yml up -d otel-collector jaeger prometheus
+<pre><code tabindex="0" class="language-bash">docker compose -f deployment/docker-compose.yml up -d otel-collector jaeger prometheus
 ./tests/validate_observability.sh
 docker compose -f deployment/docker-compose.yml down
 </code></pre>
@@ -283,7 +283,7 @@ docker compose -f deployment/docker-compose.yml down
         <script src="../book-609e4cb8.js"></script>
 
         <!-- Custom JS scripts -->
-        <script src="../theme/molock-book-f06f3f71.js"></script>
+        <script src="../theme/molock-book-88b78bd0.js"></script>
 
 
 
