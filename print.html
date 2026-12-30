@@ -36,7 +36,7 @@
             const path_to_root = "";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-673a878b.js";
+            window.path_to_searchindex_js = "searchindex-359655f5.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="toc-7426585f.js"></script>
@@ -708,6 +708,18 @@ molock mcp --admin-url http://127.0.0.1:8080/__molock
   }
 }
 </code></pre>
+<h2 id="agent-pack-molock-init---agents"><a class="header" href="#agent-pack-molock-init---agents">Agent Pack (<code>molock init --agents</code>)</a></h2>
+<p>Molock embeds a distributable Apache-2.0 Agent Pack (<code>integrations/agent-pack/</code>) containing four workflow skills (<code>molock-openapi-mock</code>, <code>molock-chaos-and-sse</code>, <code>molock-verify-traffic</code>, <code>molock-record-replay</code>), the <code>molock-mock-architect</code> specialist subagent, and a least-privilege stdio <code>mcp.json</code> snippet:</p>
+<pre><code class="language-bash"># Install idempotently into the current workspace
+molock init --agents
+
+# Embed a live Admin API URL into the 'molock' MCP server args
+molock init --agents --admin-url http://127.0.0.1:8080/__molock
+
+# Target another directory and overwrite customized Molock entries
+molock init --agents --dir /path/to/repo --force
+</code></pre>
+<p><code>molock init --agents</code> merges <code>"molock"</code> into <code>.mcp.json</code> and <code>.agents/mcp_config.json</code> without removing existing MCP servers (such as <code>uirapia</code> or <code>sumex</code>). Without <code>--force</code>, modified Molock skill files and customized <code>"molock"</code> entries are left untouched.</p>
 <h2 id="security-boundaries"><a class="header" href="#security-boundaries">Security Boundaries</a></h2>
 <ul>
 <li><strong>Filesystem prohibition over HTTP (<code>CWE-22</code>)</strong>: HTTP MCP rejects <code>config_path</code>, <code>openapi_path</code>, and <code>output_path</code>, and pre-checks inline YAML to reject <code>openapi_specs</code>, <code>schema_file</code>, and <code>body_file</code>. <code>molock_upsert_stub</code> rejects external file references on every transport.</li>
