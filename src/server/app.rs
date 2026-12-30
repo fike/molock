@@ -68,6 +68,13 @@ pub fn configure_admin_routes(cfg: &mut web::ServiceConfig, prefix: &str, includ
                 .route(web::put().to(crate::server::upsert_endpoint_handler))
                 .route(web::delete().to(crate::server::delete_endpoint_handler)),
         )
+        .service(
+            web::resource(format!("{prefix}/mcp"))
+                .app_data(crate::mcp::http::mcp_json_config())
+                .route(web::post().to(crate::mcp::http::mcp_post_handler))
+                .route(web::get().to(crate::mcp::http::mcp_get_handler))
+                .route(web::delete().to(crate::mcp::http::mcp_delete_handler)),
+        )
         .service(web::resource(openapi_path.clone()).to(openapi_json_handler))
         .service(SwaggerUi::new(swagger_path).url(openapi_path, prefixed_openapi));
 
@@ -97,6 +104,13 @@ pub fn configure_admin_routes(cfg: &mut web::ServiceConfig, prefix: &str, includ
                 web::resource("/endpoints/{name}")
                     .route(web::put().to(crate::server::upsert_endpoint_handler))
                     .route(web::delete().to(crate::server::delete_endpoint_handler)),
+            )
+            .service(
+                web::resource("/mcp")
+                    .app_data(crate::mcp::http::mcp_json_config())
+                    .route(web::post().to(crate::mcp::http::mcp_post_handler))
+                    .route(web::get().to(crate::mcp::http::mcp_get_handler))
+                    .route(web::delete().to(crate::mcp::http::mcp_delete_handler)),
             )
             .service(web::resource("/api-docs/openapi.json").to(openapi_json_handler))
             .service(

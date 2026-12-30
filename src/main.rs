@@ -89,6 +89,12 @@ enum Commands {
         #[arg(short, long)]
         output: Option<PathBuf>,
     },
+    /// Run the native Model Context Protocol (MCP) JSON-RPC 2.0 server over stdio.
+    Mcp {
+        /// Optional base URL of a running Molock Admin API (e.g. http://127.0.0.1:8080/__molock or http://127.0.0.1:9091) to enable live runtime tools.
+        #[arg(long)]
+        admin_url: Option<String>,
+    },
 }
 
 /// High-performance HTTP mock server for CI/CD pipelines and testing.
@@ -399,6 +405,16 @@ where
         Some(Commands::Schema { output }) => {
             let mut stdout = std::io::stdout().lock();
             execute_schema(output.as_deref(), &mut stdout)?;
+            return Ok(());
+        }
+        Some(Commands::Mcp { admin_url }) => {
+            let effective_admin_url = admin_url.or_else(|| {
+                std::env::var("MOLOCK_ADMIN_URL")
+                    .ok()
+                    .filter(|val| !val.trim().is_empty())
+            });
+            let server = molock::mcp::McpServer::stdio(effective_admin_url.as_deref())?;
+            molock::mcp::stdio::run_stdio(server).await?;
             return Ok(());
         }
         None => {}
@@ -1479,5 +1495,25 @@ endpoints:
         assert_eq!(seeded.seed, Some(42));
         let unseeded = Args::try_parse_with_env_from(["molock"]).unwrap();
         assert_eq!(unseeded.seed, None);
+
+        let mcp_offline = Args::try_parse_with_env_from(["molock", "mcp"]).unwrap();
+        assert!(matches!(
+            mcp_offline.command,
+            Some(Commands::Mcp { admin_url: None })
+        ));
+
+        let mcp_live = Args::try_parse_with_env_from([
+            "molock",
+            "mcp",
+            "--admin-url",
+            "http://127.0.0.1:8080/__molock",
+        ])
+        .unwrap();
+        match mcp_live.command {
+            Some(Commands::Mcp { admin_url }) => {
+                assert_eq!(admin_url.as_deref(), Some("http://127.0.0.1:8080/__molock"));
+            }
+            _ => panic!("expected Mcp subcommand"),
+        }
     }
 }
