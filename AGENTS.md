@@ -94,7 +94,9 @@ Skills live in `.agents/skills/` (symlinked at `.claude/skills`):
 - `code-quality`: Safe refactoring, Rust idioms, `clippy::pedantic` smell scan.
 - `incident-response`: Structured OODA-loop debugging and log signal inspection.
 - `oss-maintainer`: GitHub Issue-First workflow, ADRs (`docs/adr/`), governance, and releases.
-- `uirapia-scan-guard`, `uirapia-smart-triage`, `uirapia-safe-remediate`, `uirapia-audit-agentic-config`: AppSec pre-commit diff guard, reachable SCA triage, safe remediation, and MCP/skills auditing (backed by `.mcp.json` / `uirapia mcp`).
+- `uirapia-scan-guard`, `uirapia-smart-triage`, `uirapia-safe-remediate`, `uirapia-audit-agentic-config`, `uirapia-supply-chain-sbom`, `uirapia-custom-rule-author` (+ read-only subagent `.agents/subagents/uirapia-appsec-reviewer.md`): Uirapia `v0.4.0` AppSec pre-commit diff guard, SSVC v2.1 / reachable SCA triage, safe remediation, MCP/skills/IaC/Sumex auditing, CycloneDX/OpenVEX/OCI supply-chain audits, and declarative YAML custom rule authoring (backed by `.mcp.json` / `uirapia mcp`).
+
+After editing `AGENTS.md` or `.agents/`, run `./scripts/sync-agents.sh` to regenerate projected multi-agent adapters (enforced in CI via `./scripts/sync-agents.sh --check`).
 
 ## Common Tasks
 
