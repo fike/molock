@@ -56,14 +56,14 @@ Pushing `vX.Y.Z` triggers the automated release workflows:
 
 | Workflow | Trigger | Published Outputs |
 | :--- | :--- | :--- |
-| [`.github/workflows/release.yml`](./.github/workflows/release.yml) | Tag `v*` | Release tarball (`molock-vX.Y.Z-x86_64-unknown-linux-gnu.tar.gz`), SPDX & CycloneDX SBOMs (`*.spdx.json`, `*.cdx.json`), `SHA256SUMS` + Cosign bundle (`SHA256SUMS.sigstore.json`), SLSA Level 3 provenance (`*.intoto.jsonl`), and `crates.io` publication (OIDC Trusted Publishing with `CARGO_REGISTRY_TOKEN` fallback) |
+| [`.github/workflows/release.yml`](./.github/workflows/release.yml) | Tag `v*` | Release tarballs (`molock-vX.Y.Z-x86_64-unknown-linux-gnu.tar.gz`, `molock-vX.Y.Z-aarch64-unknown-linux-gnu.tar.gz`), SPDX & CycloneDX SBOMs (`*.spdx.json`, `*.cdx.json`), combined `SHA256SUMS` + Cosign bundle (`SHA256SUMS.sigstore.json`), multi-subject SLSA Level 3 provenance (`*.intoto.jsonl`), and `crates.io` publication (OIDC Trusted Publishing with `CARGO_REGISTRY_TOKEN` fallback) |
 | [`.github/workflows/docker-publish.yml`](./.github/workflows/docker-publish.yml) | Tag `v*.*.*` | Multi-arch OCI images (`linux/amd64`, `linux/arm64`) at `ghcr.io/fike/molock` with BuildKit `provenance: mode=max`, `sbom: true`, and keyless Cosign signatures |
-| [`.github/workflows/slsa-verify.yml`](./.github/workflows/slsa-verify.yml) | After `Release` succeeds | Verifies the release tarball against its SLSA Level 3 `.intoto.jsonl` provenance |
+| [`.github/workflows/slsa-verify.yml`](./.github/workflows/slsa-verify.yml) | After `Release` succeeds | Verifies both release tarballs (`x86_64` and `aarch64`) against their SLSA Level 3 `.intoto.jsonl` provenance |
 | [`.github/workflows/docs.yml`](./.github/workflows/docs.yml) | Push to `main` touching `docs/book/**` or `CHANGELOG.md` | Publishes updated User Guide and Release Notes to GitHub Pages |
 
 ## 5. Post-Release Verification
 
-1. Confirm the GitHub Release contains the tarball, `.spdx.json`, `.cdx.json`, `SHA256SUMS`, `SHA256SUMS.sigstore.json`, and `.intoto.jsonl`, and that `SLSA Verify` passed.
+1. Confirm the GitHub Release contains both release tarballs (`x86_64` and `aarch64`), `.spdx.json`, `.cdx.json`, `SHA256SUMS`, `SHA256SUMS.sigstore.json`, and `.intoto.jsonl`, and that `SLSA Verify` passed.
 2. Verify `cargo install molock --version X.Y.Z` or the [`install.sh`](./install.sh) SHA-256 installation path against the new release.
 3. Verify `ghcr.io/fike/molock:X.Y.Z` signature and attestations:
    ```bash

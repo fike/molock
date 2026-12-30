@@ -26,7 +26,7 @@ Install the latest release from [crates.io](https://crates.io/crates/molock):
 cargo install molock --version 0.3.0
 ```
 
-Pre-built Linux `x86_64` binaries with SLSA Level 3 provenance are also attached on [Release Notes](releases.md).
+Pre-built Linux `x86_64` and `aarch64` (`arm64`) binaries with SLSA Level 3 provenance are available via `install.sh` and attached on [Release Notes](releases.md).
 
 ## Quickstart with OpenAPI & Hot Reload
 
