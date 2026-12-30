@@ -15,7 +15,7 @@ body:
     attributes:
       label: Molock Version & Deployment Mode
       description: Output of `molock --version` and how you run Molock (binary, Cargo, Docker, Helm).
-      placeholder: "molock 0.3.0 (Docker ghcr.io/fike/molock:0.3.0)"
+      placeholder: "molock 0.4.0 (Docker ghcr.io/fike/molock:0.4.0)"
     validations:
       required: true
   - type: textarea

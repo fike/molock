@@ -7,13 +7,13 @@ Molock parses untrusted YAML mock configurations, OpenAPI 3.x specifications, JS
 ## Supported Versions
 
 Per [`GOVERNANCE.md`](./GOVERNANCE.md#5-versioning-compatibility-deprecation--msrv-policy):
-- **Pre-`1.0` (`0.x`):** Security updates target the latest `minor` release line (`0.3.x`).
+- **Pre-`1.0` (`0.x`):** Security updates target the latest `minor` release line (`0.4.x`).
 - **Post-`1.0` (`1.0.0+`):** Security updates target both the current (`N`) and previous (`N-1`) `minor` release lines.
 
 | Version | Supported |
 | :--- | :--- |
-| `0.3.x` / `main` | Yes |
-| `< 0.3.0` | Security upgrade to `0.3.x` recommended |
+| `0.4.x` / `main` | Yes |
+| `< 0.4.0` | Security upgrade to `0.4.x` recommended |
 
 ## Coordinated Vulnerability Disclosure (CVD)
 

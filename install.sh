@@ -12,7 +12,7 @@
 #
 # Usage:
 #   curl -fsSL https://raw.githubusercontent.com/fike/molock/main/install.sh | sh
-#   curl -fsSL https://raw.githubusercontent.com/fike/molock/main/install.sh | sh -s -- --version v0.3.0 --dir /usr/local/bin
+#   curl -fsSL https://raw.githubusercontent.com/fike/molock/main/install.sh | sh -s -- --version v0.4.0 --dir /usr/local/bin
 #   sh install.sh --uninstall
 
 set -eu

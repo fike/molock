@@ -6,7 +6,8 @@ All official Molock releases ship with GitHub Release tarballs, SLSA Level 3 bui
 
 | Version | Release Date | Artifacts |
 | :--- | :---: | :--- |
-| **[v0.3.0](https://github.com/fike/molock/releases/tag/v0.3.0)** *(Latest)* | 2026-12-08 | [GitHub Release](https://github.com/fike/molock/releases/tag/v0.3.0) · [crates.io](https://crates.io/crates/molock/0.3.0) · [docs.rs](https://docs.rs/molock/0.3.0) · `ghcr.io/fike/molock:0.3.0` |
+| **[v0.4.0](https://github.com/fike/molock/releases/tag/v0.4.0)** *(Latest)* | 2026-12-30 | [GitHub Release](https://github.com/fike/molock/releases/tag/v0.4.0) · [crates.io](https://crates.io/crates/molock/0.4.0) · [docs.rs](https://docs.rs/molock/0.4.0) · `ghcr.io/fike/molock:0.4.0` |
+| **[v0.3.0](https://github.com/fike/molock/releases/tag/v0.3.0)** | 2026-12-08 | [GitHub Release](https://github.com/fike/molock/releases/tag/v0.3.0) · [crates.io](https://crates.io/crates/molock/0.3.0) · [docs.rs](https://docs.rs/molock/0.3.0) · `ghcr.io/fike/molock:0.3.0` |
 | **[v0.2.2](https://github.com/fike/molock/releases/tag/v0.2.2)** | 2026-05-25 | [GitHub Release](https://github.com/fike/molock/releases/tag/v0.2.2) · [crates.io](https://crates.io/crates/molock/0.2.2) · [docs.rs](https://docs.rs/molock/0.2.2) · `ghcr.io/fike/molock:0.2.2` |
 | **[v0.2.1](https://github.com/fike/molock/releases/tag/v0.2.1)** | 2026-05-23 | [GitHub Release](https://github.com/fike/molock/releases/tag/v0.2.1) · `ghcr.io/fike/molock:0.2.1` (GitHub asset patch; no crate publish) |
 | **[v0.2.0](https://github.com/fike/molock/releases/tag/v0.2.0)** | 2026-05-21 | [GitHub Release](https://github.com/fike/molock/releases/tag/v0.2.0) · [crates.io](https://crates.io/crates/molock/0.2.0) · [docs.rs](https://docs.rs/molock/0.2.0) · `ghcr.io/fike/molock:0.2.0` |
@@ -14,17 +15,16 @@ All official Molock releases ship with GitHub Release tarballs, SLSA Level 3 bui
 
 ## Verify SLSA Level 3 Release Binaries
 
-Upcoming `v0.4.0+` releases publish both `x86_64-unknown-linux-gnu` and `aarch64-unknown-linux-gnu` tarballs verified against a multi-subject `multiple.intoto.jsonl` provenance file.
-
-For `v0.3.0`, download the pre-built Linux `x86_64` tarball and verify its SLSA provenance:
+`v0.4.0+` releases publish both `x86_64-unknown-linux-gnu` and `aarch64-unknown-linux-gnu` tarballs verified against a multi-subject `multiple.intoto.jsonl` provenance file:
 
 ```bash
-curl -LO https://github.com/fike/molock/releases/download/v0.3.0/molock-v0.3.0-x86_64-unknown-linux-gnu.tar.gz
-curl -LO https://github.com/fike/molock/releases/download/v0.3.0/molock-v0.3.0-x86_64-unknown-linux-gnu.tar.gz.intoto.jsonl
-slsa-verifier verify-artifact molock-v0.3.0-x86_64-unknown-linux-gnu.tar.gz \
-  --provenance-path molock-v0.3.0-x86_64-unknown-linux-gnu.tar.gz.intoto.jsonl \
+ARCH=x86_64  # or aarch64
+curl -LO "https://github.com/fike/molock/releases/download/v0.4.0/molock-v0.4.0-${ARCH}-unknown-linux-gnu.tar.gz"
+curl -LO "https://github.com/fike/molock/releases/download/v0.4.0/multiple.intoto.jsonl"
+slsa-verifier verify-artifact "molock-v0.4.0-${ARCH}-unknown-linux-gnu.tar.gz" \
+  --provenance-path multiple.intoto.jsonl \
   --source-uri github.com/fike/molock \
-  --tag-name v0.3.0
+  --tag-name v0.4.0
 ```
 
 ## Detailed Release Notes
