@@ -12,7 +12,7 @@ use anyhow::Context;
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
-use tracing::info;
+use tracing::debug;
 
 #[derive(Clone)]
 pub struct ResponseExecutor {
@@ -233,7 +233,7 @@ impl ResponseExecutor {
         pre_parsed_body: Option<&serde_json::Value>,
         explicit_request_id: Option<&str>,
     ) -> anyhow::Result<RuleResponse> {
-        info!(
+        debug!(
             endpoint = %endpoint.name,
             method = %context.method,
             path = %context.path,
@@ -373,7 +373,7 @@ impl ResponseExecutor {
         };
 
         if delay > 0 {
-            info!(delay_ms = delay, "Adding delay to response");
+            debug!(delay_ms = delay, "Adding delay to response");
             tokio::time::sleep(Duration::from_millis(delay)).await;
         }
 

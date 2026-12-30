@@ -11,7 +11,6 @@ server:
 telemetry:
   enabled: true  # Enable telemetry for observability
   service_name: "molock-benchmark"
-  service_version: "0.1.0"
   endpoint: "http://otel-collector:4318"  # Docker Compose service name (HTTP port)
   protocol: "http"
   sampling_rate: 1.0  # Sample all traces for benchmarks

@@ -296,7 +296,7 @@ async fn test_binary_emits_console_logs_when_telemetry_disabled() {
         "Expected startup log on stdout/stderr when telemetry.enabled is false; got:\n{combined}"
     );
     assert!(
-        combined.contains("Request successful") || combined.contains("Telemetry is disabled"),
+        combined.contains("Request completed") || combined.contains("Telemetry is disabled"),
         "Expected operational/telemetry logs on stdout/stderr when telemetry.enabled is false; got:\n{combined}"
     );
 }
@@ -390,6 +390,66 @@ async fn test_binary_emits_json_console_logs_and_respects_rust_log_when_telemetr
     assert!(
         combined.contains("Molock server is running on"),
         "Expected RUST_LOG=info to override log_level=error; got:\n{combined}"
+    );
+    let has_completed_event = json_lines.iter().any(|entry| {
+        let fields = entry.get("fields");
+        entry.get("level").and_then(|v| v.as_str()) == Some("INFO")
+            && fields
+                .and_then(|f| f.get("message"))
+                .and_then(|v| v.as_str())
+                == Some("Request completed")
+            && fields
+                .and_then(|f| f.get("method"))
+                .and_then(|v| v.as_str())
+                == Some("GET")
+            && fields.and_then(|f| f.get("route")).and_then(|v| v.as_str()) == Some("/ping")
+            && fields
+                .and_then(|f| f.get("status"))
+                .and_then(|v| v.as_u64())
+                == Some(200)
+    });
+    assert!(
+        has_completed_event,
+        "Expected INFO 'Request completed' JSON log with method=GET, route=/ping, status=200; got:\n{combined}"
+    );
+    let redundant_info_logs: Vec<&serde_json::Value> = json_lines
+        .iter()
+        .filter(|entry| {
+            entry.get("level").and_then(|v| v.as_str()) == Some("INFO")
+                && matches!(
+                    entry
+                        .get("fields")
+                        .and_then(|f| f.get("message"))
+                        .and_then(|v| v.as_str()),
+                    Some(
+                        "Processing request"
+                            | "Executing endpoint"
+                            | "Request successful"
+                            | "Adding delay to response"
+                    )
+                )
+        })
+        .collect();
+    assert!(
+        redundant_info_logs.is_empty(),
+        "Expected no redundant INFO request lifecycle logs; got:\n{redundant_info_logs:?}"
+    );
+    let http_request_info_logs: Vec<&serde_json::Value> = json_lines
+        .iter()
+        .filter(|entry| {
+            entry.get("level").and_then(|v| v.as_str()) == Some("INFO")
+                && entry
+                    .get("span")
+                    .and_then(|s| s.get("name"))
+                    .and_then(|v| v.as_str())
+                    == Some("http.request")
+        })
+        .collect();
+    assert_eq!(
+        http_request_info_logs.len(),
+        1,
+        "Expected exactly 1 INFO log scoped to http.request span; got {}:\n{http_request_info_logs:?}",
+        http_request_info_logs.len()
     );
 }
 
