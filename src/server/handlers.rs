@@ -159,6 +159,12 @@ fn resolve_request_id(req: &HttpRequest) -> String {
         .map_or_else(|| uuid::Uuid::new_v4().to_string(), str::to_string)
 }
 
+fn current_utc_rfc3339() -> String {
+    let now = time::OffsetDateTime::now_utc();
+    now.format(&time::format_description::well_known::Rfc3339)
+        .unwrap_or_else(|_| now.unix_timestamp().to_string())
+}
+
 fn ensure_request_id_header(response: &mut HttpResponse, request_id: &str) {
     if !response.headers().contains_key("x-request-id") {
         if let Ok(val) = header::HeaderValue::from_str(request_id) {
@@ -211,7 +217,7 @@ pub async fn request_handler(
             if let Some(meta) = journal_meta {
                 data.journal.record(JournalEntry {
                     id: request_id.clone(),
-                    timestamp: chrono::Utc::now().to_rfc3339(),
+                    timestamp: current_utc_rfc3339(),
                     method: meta.method,
                     path: meta.path,
                     query: meta.query,
@@ -250,7 +256,7 @@ pub async fn request_handler(
             if let Some(meta) = journal_meta {
                 data.journal.record(JournalEntry {
                     id: request_id.clone(),
-                    timestamp: chrono::Utc::now().to_rfc3339(),
+                    timestamp: current_utc_rfc3339(),
                     method: meta.method,
                     path: meta.path,
                     query: meta.query,

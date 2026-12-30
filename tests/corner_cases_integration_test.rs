@@ -1203,7 +1203,9 @@ async fn test_integration_template_rendering_body_and_headers() {
         .unwrap()
         .to_str()
         .unwrap();
-    assert!(chrono::DateTime::parse_from_rfc3339(reset).is_ok());
+    assert!(
+        time::OffsetDateTime::parse(reset, &time::format_description::well_known::Rfc3339).is_ok()
+    );
 
     let resp2 = test::call_service(
         &app,

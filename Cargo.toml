@@ -59,7 +59,7 @@ tracing-subscriber = { version = "0.3", features = ["env-filter", "json", "time"
 rand = "0.10.4"
 dashmap = "6.2"
 regex = "1.0"
-chrono = { version = "0.4", features = ["serde"] }
+time = { version = "0.3", features = ["formatting"] }
 url = "2.0"
 http = "1.0"
 futures = "0.3"
@@ -98,6 +98,7 @@ assert-json-diff = "2.0"
 tempfile = "3.0"
 wiremock = "0.6"
 criterion = "0.8"
+time = { version = "0.3", features = ["parsing"] }
 
 [profile.release]
 lto = true
