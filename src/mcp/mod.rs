@@ -10,6 +10,7 @@
 //! - **Streamable HTTP/SSE (`{admin_prefix}/mcp` and `/mcp` on `admin_port`)**: operates directly
 //!   on the live [`AppState`] with strict `CWE-22` filesystem prohibitions.
 
+pub mod agent_pack;
 pub mod http;
 pub mod stdio;
 pub mod tools;

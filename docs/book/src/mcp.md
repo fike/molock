@@ -92,6 +92,23 @@ Every running Molock instance exposes an embedded MCP endpoint under `server.adm
 }
 ```
 
+## Agent Pack (`molock init --agents`)
+
+Molock embeds a distributable Apache-2.0 Agent Pack (`integrations/agent-pack/`) containing four workflow skills (`molock-openapi-mock`, `molock-chaos-and-sse`, `molock-verify-traffic`, `molock-record-replay`), the `molock-mock-architect` specialist subagent, and a least-privilege stdio `mcp.json` snippet:
+
+```bash
+# Install idempotently into the current workspace
+molock init --agents
+
+# Embed a live Admin API URL into the 'molock' MCP server args
+molock init --agents --admin-url http://127.0.0.1:8080/__molock
+
+# Target another directory and overwrite customized Molock entries
+molock init --agents --dir /path/to/repo --force
+```
+
+`molock init --agents` merges `"molock"` into `.mcp.json` and `.agents/mcp_config.json` without removing existing MCP servers (such as `uirapia` or `sumex`). Without `--force`, modified Molock skill files and customized `"molock"` entries are left untouched.
+
 ## Security Boundaries
 
 - **Filesystem prohibition over HTTP (`CWE-22`)**: HTTP MCP rejects `config_path`, `openapi_path`, and `output_path`, and pre-checks inline YAML to reject `openapi_specs`, `schema_file`, and `body_file`. `molock_upsert_stub` rejects external file references on every transport.

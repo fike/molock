@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "molock": {
+      "command": "molock",
+      "args": ["mcp"]
+    }
+  }
+}
