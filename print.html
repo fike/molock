@@ -36,7 +36,7 @@
             const path_to_root = "";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-5102dbd1.js";
+            window.path_to_searchindex_js = "searchindex-2e20bda5.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="toc-7426585f.js"></script>
@@ -213,7 +213,7 @@
 <h1 id="getting-started"><a class="header" href="#getting-started">Getting Started</a></h1>
 <p>Run Molock in under a minute with Docker, Cargo, or pre-built SLSA-verified binaries, or compile from source for local development.</p>
 <h2 id="run-with-docker-zero-config"><a class="header" href="#run-with-docker-zero-config">Run with Docker (Zero Config)</a></h2>
-<p>The official multi-arch image (<code>linux/amd64</code>, <code>linux/arm64</code>) bundles default mock routes so you can test immediately:</p>
+<p>The official multi-arch <strong>distroless</strong> image (<code>linux/amd64</code>, <code>linux/arm64</code>, <code>~73 MiB</code>, non-root <code>65532:65532</code>, no shell or <code>curl</code>) bundles default mock routes so you can test immediately:</p>
 <pre><code class="language-bash">docker run --rm -p 8080:8080 ghcr.io/fike/molock:0.3.0
 </code></pre>
 <p>To use your own configuration file without shadowing the rest of <code>/etc/molock/config</code>, mount a single file and pass <code>--config</code>:</p>
@@ -238,6 +238,9 @@ molock --config ./molock.yaml --hot-reload
 <p>Always distinguish between Molock’s built-in admin routes (<code>/__molock/*</code>) and your configured mock routes:</p>
 <pre><code class="language-bash"># Built-in unshadowed health check (Admin API)
 curl http://localhost:8080/__molock/health
+
+# Native container-friendly probe (no curl or shell needed inside distroless)
+molock healthcheck --url http://127.0.0.1:8080/__molock/health --timeout-ms 2000
 
 # Example user-defined mock endpoints from config/molock-config.yaml
 curl http://localhost:8080/health
