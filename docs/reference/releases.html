@@ -51,7 +51,7 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "coal";
-            window.path_to_searchindex_js = "../searchindex-19fcfb18.js";
+            window.path_to_searchindex_js = "../searchindex-c5dd82ef.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../toc-a86aa094.js"></script>
@@ -205,7 +205,8 @@
 <tr><th style="text-align: left">Version</th><th style="text-align: center">Release Date</th><th style="text-align: left">Artifacts</th></tr>
 </thead>
 <tbody>
-<tr><td style="text-align: left"><strong><a href="https://github.com/fike/molock/releases/tag/v0.4.0">v0.4.0</a></strong> <em>(Latest)</em></td><td style="text-align: center">2026-12-30</td><td style="text-align: left"><a href="https://github.com/fike/molock/releases/tag/v0.4.0">GitHub Release</a> · <a href="https://crates.io/crates/molock/0.4.0">crates.io</a> · <a href="https://docs.rs/molock/0.4.0">docs.rs</a> · <code>ghcr.io/fike/molock:0.4.0</code></td></tr>
+<tr><td style="text-align: left"><strong><a href="https://github.com/fike/molock/releases/tag/v0.4.1">v0.4.1</a></strong> <em>(Latest)</em></td><td style="text-align: center">2026-12-30</td><td style="text-align: left"><a href="https://github.com/fike/molock/releases/tag/v0.4.1">GitHub Release</a> · <a href="https://crates.io/crates/molock/0.4.1">crates.io</a> · <a href="https://docs.rs/molock/0.4.1">docs.rs</a> · <code>ghcr.io/fike/molock:0.4.1</code></td></tr>
+<tr><td style="text-align: left"><strong><a href="https://github.com/fike/molock/releases/tag/v0.4.0">v0.4.0</a></strong></td><td style="text-align: center">2026-12-30</td><td style="text-align: left"><a href="https://github.com/fike/molock/releases/tag/v0.4.0">GitHub Release</a> · <code>ghcr.io/fike/molock:0.4.0</code> (container only; GitHub assets and crate superseded by <code>v0.4.1</code> due to Immutable Releases upload bug)</td></tr>
 <tr><td style="text-align: left"><strong><a href="https://github.com/fike/molock/releases/tag/v0.3.0">v0.3.0</a></strong></td><td style="text-align: center">2026-12-08</td><td style="text-align: left"><a href="https://github.com/fike/molock/releases/tag/v0.3.0">GitHub Release</a> · <a href="https://crates.io/crates/molock/0.3.0">crates.io</a> · <a href="https://docs.rs/molock/0.3.0">docs.rs</a> · <code>ghcr.io/fike/molock:0.3.0</code></td></tr>
 <tr><td style="text-align: left"><strong><a href="https://github.com/fike/molock/releases/tag/v0.2.2">v0.2.2</a></strong></td><td style="text-align: center">2026-05-25</td><td style="text-align: left"><a href="https://github.com/fike/molock/releases/tag/v0.2.2">GitHub Release</a> · <a href="https://crates.io/crates/molock/0.2.2">crates.io</a> · <a href="https://docs.rs/molock/0.2.2">docs.rs</a> · <code>ghcr.io/fike/molock:0.2.2</code></td></tr>
 <tr><td style="text-align: left"><strong><a href="https://github.com/fike/molock/releases/tag/v0.2.1">v0.2.1</a></strong></td><td style="text-align: center">2026-05-23</td><td style="text-align: left"><a href="https://github.com/fike/molock/releases/tag/v0.2.1">GitHub Release</a> · <code>ghcr.io/fike/molock:0.2.1</code> (GitHub asset patch; no crate publish)</td></tr>
@@ -217,17 +218,28 @@
 <h2 id="verify-slsa-level-3-release-binaries"><a class="header" href="#verify-slsa-level-3-release-binaries">Verify SLSA Level 3 Release Binaries</a></h2>
 <p><code>v0.4.0+</code> releases publish both <code>x86_64-unknown-linux-gnu</code> and <code>aarch64-unknown-linux-gnu</code> tarballs verified against a multi-subject <code>multiple.intoto.jsonl</code> provenance file:</p>
 <pre><code tabindex="0" class="language-bash">ARCH=x86_64  # or aarch64
-curl -LO "https://github.com/fike/molock/releases/download/v0.4.0/molock-v0.4.0-${ARCH}-unknown-linux-gnu.tar.gz"
-curl -LO "https://github.com/fike/molock/releases/download/v0.4.0/multiple.intoto.jsonl"
-slsa-verifier verify-artifact "molock-v0.4.0-${ARCH}-unknown-linux-gnu.tar.gz" \
+curl -LO "https://github.com/fike/molock/releases/download/v0.4.1/molock-v0.4.1-${ARCH}-unknown-linux-gnu.tar.gz"
+curl -LO "https://github.com/fike/molock/releases/download/v0.4.1/multiple.intoto.jsonl"
+slsa-verifier verify-artifact "molock-v0.4.1-${ARCH}-unknown-linux-gnu.tar.gz" \
   --provenance-path multiple.intoto.jsonl \
   --source-uri github.com/fike/molock \
-  --tag-name v0.4.0
+  --tag-name v0.4.1
 </code></pre>
 <h2 id="detailed-release-notes"><a class="header" href="#detailed-release-notes">Detailed Release Notes</a></h2>
+<h2 id="041---2026-12-30"><a class="header" href="#041---2026-12-30">0.4.1 - 2026-12-30</a></h2>
+<p>Diff: <a href="https://github.com/fike/molock/compare/v0.4.0...v0.4.1">Compare v0.4.0…v0.4.1</a></p>
+<h3 id="added"><a class="header" href="#added">Added</a></h3>
+<ul>
+<li><strong>Technical Dossier landing page &amp; Diátaxis documentation portal (<code>site/</code>, <code>docs/</code>)</strong>: replaced the standalone <code>docs/book/</code> landing experience with a unified static portal featuring self-hosted OFL WOFF2 fonts, synchronized light/dark themes, native <code>&lt;dialog&gt;</code> zoom lightbox, accessible responsive navigation/tabs/tables, legacy URL redirects, and updated Diátaxis guides (#168, #93).</li>
+</ul>
+<h3 id="fixed"><a class="header" href="#fixed">Fixed</a></h3>
+<ul>
+<li><strong>GitHub Immutable Releases workflow compatibility</strong>: refactored <code>.github/workflows/release.yml</code> (<code>build</code> → <code>prepare-release</code> → <code>provenance</code> with <code>upload-assets: false</code> → <code>publish-release</code> draft-upload-publish with <code>sha256sum -c</code> → <code>publish-crate</code> with <code>--locked</code>), resolving the <code>HTTP 422: Cannot upload assets to an immutable release</code> failure that blocked <code>v0.4.0</code> release asset uploads and <code>crates.io</code> publication (#172).</li>
+<li><strong>WCAG 2.1/2.2 AA accessibility &amp; Mermaid theme fixes</strong>: fixed tab ARIA roles and arrow-key navigation, <code>320px</code>/<code>390px</code> mobile reflow, focusable scrollable code blocks, dark-mode Mermaid and syntax-highlighting contrast, touch targets, mobile popover <code>aria-expanded</code> sync, landmarks, <code>404.html</code> metadata, and <code>mermaid-init.js</code> null-listener errors (#170).</li>
+</ul>
 <h2 id="040---2026-12-30"><a class="header" href="#040---2026-12-30">0.4.0 - 2026-12-30</a></h2>
 <p>Diff: <a href="https://github.com/fike/molock/compare/v0.3.0...v0.4.0">Compare v0.3.0…v0.4.0</a></p>
-<h3 id="added"><a class="header" href="#added">Added</a></h3>
+<h3 id="added-1"><a class="header" href="#added-1">Added</a></h3>
 <ul>
 <li><strong>Native MCP server (<code>molock mcp</code> / <code>/__molock/mcp</code>)</strong>: added a zero-dependency JSON-RPC 2.0 Model Context Protocol server over stdio NDJSON and Streamable HTTP/SSE exposing 8 bounded tools (<code>molock_validate_config</code>, <code>molock_import_openapi</code>, <code>molock_list_endpoints</code>, <code>molock_query_requests</code>, <code>molock_verify_requests</code>, <code>molock_reset_state</code>, <code>molock_upsert_stub</code>, <code>molock_delete_stub</code>) with <code>CWE-22</code> path guards, <code>&lt;REDACTED&gt;</code> sensitive header redaction, and <code>256 KiB</code> output caps (#148, #92, ADR <code>0006</code>).</li>
 <li><strong>Distributable Agent Pack (<code>molock init --agents</code>)</strong>: bundled Apache-2.0 skills (<code>molock-openapi-mock</code>, <code>molock-chaos-and-sse</code>, <code>molock-verify-traffic</code>, <code>molock-record-replay</code>) and <code>molock-mock-architect</code> subagent in <code>integrations/agent-pack/</code> with idempotent <code>.mcp.json</code> / <code>.agents/mcp_config.json</code> merging (#149, #92).</li>
@@ -247,7 +259,7 @@ slsa-verifier verify-artifact "molock-v0.4.0-${ARCH}-unknown-linux-gnu.tar.gz" \
 <li><strong>Hybrid CI with Sumex <code>v0.2.0</code> &amp; <code>cargo-llvm-cov</code></strong>: migrated PR CI to <code>.sumex/pipeline.ts</code> alongside thin GitHub-hosted OIDC/Pages/Security workflows and SHA-pinned Actions (#98, #128).</li>
 <li><strong>Comparative benchmarks &amp; Mermaid diagrams</strong>: refreshed <code>README.md</code> and <code>BENCHMARKING.md</code> with apples-to-apples Docker HTTP/1.1 keep-alive benchmarks (vs. MockServer, Hoverfly, WireMock, Stoplight Prism, Mockoon CLI) and Mermaid <code>xychart-beta</code> charts (#162), and added native <code>&lt;dialog&gt;</code> click-to-zoom lightbox support in the User Guide (#85, #86).</li>
 </ul>
-<h3 id="fixed"><a class="header" href="#fixed">Fixed</a></h3>
+<h3 id="fixed-1"><a class="header" href="#fixed-1">Fixed</a></h3>
 <ul>
 <li><strong>Config &amp; rule engine correctness</strong>: fixed <code>Delay::Range</code> YAML/JSON deserialization, <code>#[serde(default)]</code> on top-level <code>Config</code>, <code>probability</code> + <code>default: true</code> fallthrough, duplicate endpoint index isolation, URL-decoded <code>query_regex</code>, escaped path literals, and <code>NaN</code> <code>sampling_rate</code> rejection (#121).</li>
 <li><strong>Runtime correlation, hot-reload &amp; async I/O</strong>: unified <code>X-Request-ID</code> across responses/logs/journal, kept <code>--hot-reload</code> alive on watcher errors, watched referenced <code>body_file</code>/<code>schema_file</code>/<code>openapi_specs</code> and reloaded <code>proxy</code> atomically, replaced per-request <code>StateManager</code> scans with amortized bounded cleanup, moved <code>TrafficRecorder</code> writes off async workers, enforced <code>server.max_request_size</code> via <code>PayloadConfig</code>, isolated recorded <code>state_key</code> collisions, and drained <code>admin_port</code> and in-flight callbacks on shutdown (#87, #88, #122).</li>
@@ -262,7 +274,7 @@ slsa-verifier verify-artifact "molock-v0.4.0-${ARCH}-unknown-linux-gnu.tar.gz" \
 </ul>
 <h2 id="030---2026-12-08"><a class="header" href="#030---2026-12-08">0.3.0 - 2026-12-08</a></h2>
 <p>Diff: <a href="https://github.com/fike/molock/compare/v0.2.2...v0.3.0">Compare v0.2.2…v0.3.0</a></p>
-<h3 id="added-1"><a class="header" href="#added-1">Added</a></h3>
+<h3 id="added-2"><a class="header" href="#added-2">Added</a></h3>
 <ul>
 <li><strong>OpenAPI 3.x import &amp; direct spec mocking</strong>: added <code>molock import --openapi ... --output ...</code> and <code>openapi_specs</code> includes with <code>servers</code> base path extraction, <code>path_regex</code>, JSON Schema request validation, and <code>Prefer: code=...</code> response selection (#79).</li>
 <li><strong>Asynchronous outbound webhook callbacks</strong>: added <code>callbacks</code> with delay scheduling, MiniJinja templating, external <code>body_file</code> support, and W3C <code>traceparent</code>/<code>tracestate</code> OpenTelemetry propagation (#80).</li>
@@ -282,7 +294,7 @@ slsa-verifier verify-artifact "molock-v0.4.0-${ARCH}-unknown-linux-gnu.tar.gz" \
 <li>Switched Docker builds to native multi-arch CI runners with BuildKit caching on <code>debian:trixie-slim</code> (#67).</li>
 <li>Migrated local tooling, Compose stack, and documentation from <code>docker-compose</code> v1 to <strong><code>docker compose</code></strong> v2 CLI conventions.</li>
 </ul>
-<h3 id="fixed-1"><a class="header" href="#fixed-1">Fixed</a></h3>
+<h3 id="fixed-2"><a class="header" href="#fixed-2">Fixed</a></h3>
 <ul>
 <li>Wired <code>ArcSwap&lt;RuleEngine&gt;</code> into live <code>--hot-reload</code> updates while preserving <code>StateManager</code> counters across reloads (#69).</li>
 <li>Returned strict <code>404</code>/<code>400</code> status codes on rule lookup/validation failures and validated <code>schema_file</code> and regex patterns on config load (#68).</li>
@@ -297,19 +309,19 @@ slsa-verifier verify-artifact "molock-v0.4.0-${ARCH}-unknown-linux-gnu.tar.gz" \
 </ul>
 <h2 id="021---2026-05-23"><a class="header" href="#021---2026-05-23">0.2.1 - 2026-05-23</a></h2>
 <p>Diff: <a href="https://github.com/fike/molock/compare/v0.2.0...v0.2.1">Compare v0.2.0…v0.2.1</a></p>
-<h3 id="fixed-2"><a class="header" href="#fixed-2">Fixed</a></h3>
+<h3 id="fixed-3"><a class="header" href="#fixed-3">Fixed</a></h3>
 <ul>
 <li>Added <code>--clobber</code> to release asset uploads so existing GitHub Releases can be updated cleanly (#44).</li>
 </ul>
 <h2 id="020---2026-05-21"><a class="header" href="#020---2026-05-21">0.2.0 - 2026-05-21</a></h2>
 <p>Diff: <a href="https://github.com/fike/molock/compare/v0.1.0...v0.2.0">Compare v0.1.0…v0.2.0</a></p>
-<h3 id="added-2"><a class="header" href="#added-2">Added</a></h3>
+<h3 id="added-3"><a class="header" href="#added-3">Added</a></h3>
 <ul>
 <li>Helm chart deployment (<code>deployment/molock</code>) and OpenTelemetry Collector, Jaeger, Prometheus, and Grafana observability integration.</li>
 </ul>
 <h2 id="010---2026-02-21"><a class="header" href="#010---2026-02-21">0.1.0 - 2026-02-21</a></h2>
 <p>Release: <a href="https://github.com/fike/molock/releases/tag/v0.1.0">GitHub Release v0.1.0</a></p>
-<h3 id="added-3"><a class="header" href="#added-3">Added</a></h3>
+<h3 id="added-4"><a class="header" href="#added-4">Added</a></h3>
 <ul>
 <li>Initial release of Molock HTTP mock server with dynamic routing, stateful counters, delays, OpenTelemetry tracing/metrics, and SLSA Level 3 provenance workflows.</li>
 </ul>
