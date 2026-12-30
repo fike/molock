@@ -4,14 +4,62 @@
 //! Streamable HTTP/SSE MCP endpoint handlers mounted at `{admin_prefix}/mcp` (and `/mcp` on `admin_port`).
 
 use crate::mcp::{
-    JsonRpcError, JsonRpcResponse, McpServer, JSONRPC_INVALID_REQUEST, JSONRPC_PARSE_ERROR,
-    MAX_MCP_REQUEST_BYTES,
+    JsonRpcError, JsonRpcRequest, JsonRpcResponse, McpServer, JSONRPC_INVALID_REQUEST,
+    JSONRPC_PARSE_ERROR, MAX_MCP_REQUEST_BYTES,
 };
 use crate::server::app::AppState;
+use actix_web::error::{InternalError, JsonPayloadError};
 use actix_web::{http::header, web, HttpRequest, HttpResponse, Responder};
 use serde_json::Value;
 
 const MCP_SESSION_HEADER: &str = "Mcp-Session-Id";
+
+/// Builds the bounded Actix JSON extractor configuration for MCP HTTP endpoints.
+///
+/// Enforces [`MAX_MCP_REQUEST_BYTES`] during extraction and maps payload errors to
+/// JSON-RPC 2.0 responses (`413` / `-32600` on overflow, `400` / `-32600` on schema
+/// mismatch, and `400` / `-32700` on malformed JSON).
+#[must_use]
+pub fn mcp_json_config() -> web::JsonConfig {
+    web::JsonConfig::default()
+        .limit(MAX_MCP_REQUEST_BYTES)
+        .content_type_required(false)
+        .error_handler(|err, _req| {
+            let response = match err {
+                JsonPayloadError::OverflowKnownLength { .. }
+                | JsonPayloadError::Overflow { .. } => {
+                    let rpc_err = JsonRpcResponse::error(
+                        Value::Null,
+                        JsonRpcError::new(
+                            JSONRPC_INVALID_REQUEST,
+                            format!(
+                                "Invalid Request: payload exceeds {MAX_MCP_REQUEST_BYTES} bytes"
+                            ),
+                        ),
+                    );
+                    HttpResponse::PayloadTooLarge().json(rpc_err)
+                }
+                JsonPayloadError::Deserialize(ref de) if de.is_data() => {
+                    let rpc_err = JsonRpcResponse::error(
+                        Value::Null,
+                        JsonRpcError::new(
+                            JSONRPC_INVALID_REQUEST,
+                            format!("Invalid Request: {de}"),
+                        ),
+                    );
+                    HttpResponse::BadRequest().json(rpc_err)
+                }
+                ref other => {
+                    let rpc_err = JsonRpcResponse::error(
+                        Value::Null,
+                        JsonRpcError::new(JSONRPC_PARSE_ERROR, format!("Parse error: {other}")),
+                    );
+                    HttpResponse::BadRequest().json(rpc_err)
+                }
+            };
+            InternalError::from_response(err, response).into()
+        })
+}
 
 fn prefers_sse(req: &HttpRequest) -> bool {
     let accept = req
@@ -53,35 +101,11 @@ fn accepts_sse(req: &HttpRequest) -> bool {
 )]
 pub async fn mcp_post_handler(
     req: HttpRequest,
-    body: web::Bytes,
+    payload: web::Json<JsonRpcRequest>,
     data: web::Data<AppState>,
 ) -> impl Responder {
-    if body.len() > MAX_MCP_REQUEST_BYTES {
-        let err = JsonRpcResponse::error(
-            Value::Null,
-            JsonRpcError::new(
-                JSONRPC_INVALID_REQUEST,
-                format!("Invalid Request: payload exceeds {MAX_MCP_REQUEST_BYTES} bytes"),
-            ),
-        );
-        return HttpResponse::PayloadTooLarge().json(err);
-    }
-
-    let value: Value = match serde_json::from_slice(&body) {
-        Ok(v) => v,
-        Err(err) => {
-            let rpc_err = JsonRpcResponse::error(
-                Value::Null,
-                JsonRpcError::new(JSONRPC_PARSE_ERROR, format!("Parse error: {err}")),
-            );
-            return HttpResponse::BadRequest().json(rpc_err);
-        }
-    };
-
-    let is_initialize = value
-        .get("method")
-        .and_then(Value::as_str)
-        .is_some_and(|m| m == "initialize");
+    let request = payload.into_inner();
+    let is_initialize = request.method == "initialize";
 
     let session_id = if is_initialize {
         req.headers()
@@ -96,7 +120,7 @@ pub async fn mcp_post_handler(
     };
 
     let server = McpServer::live(data.get_ref().clone());
-    let Some(response) = server.handle_value(value).await else {
+    let Some(response) = server.handle_request(request).await else {
         return HttpResponse::Accepted().finish();
     };
 
@@ -172,6 +196,7 @@ mod tests {
                 .app_data(web::PayloadConfig::default().limit(MAX_MCP_REQUEST_BYTES + 128))
                 .service(
                     web::resource("/__molock/mcp")
+                        .app_data(mcp_json_config())
                         .route(web::post().to(mcp_post_handler))
                         .route(web::get().to(mcp_get_handler))
                         .route(web::delete().to(mcp_delete_handler)),
@@ -213,15 +238,27 @@ mod tests {
         let notif_resp = test::call_service(&app, notif_req).await;
         assert_eq!(notif_resp.status(), 202);
 
-        // Malformed JSON returns 400
+        // Malformed JSON returns 400 with JSONRPC_PARSE_ERROR (-32700)
         let bad_req = test::TestRequest::post()
             .uri("/__molock/mcp")
             .set_payload("{not-json")
             .to_request();
         let bad_resp = test::call_service(&app, bad_req).await;
         assert_eq!(bad_resp.status(), 400);
+        let bad_json: JsonRpcResponse = test::read_body_json(bad_resp).await;
+        assert_eq!(bad_json.error.unwrap().code, JSONRPC_PARSE_ERROR);
 
-        // Oversized payload returns 413
+        // Non-object JSON returns 400 with JSONRPC_INVALID_REQUEST (-32600)
+        let arr_req = test::TestRequest::post()
+            .uri("/__molock/mcp")
+            .set_payload("[1,2,3]")
+            .to_request();
+        let arr_resp = test::call_service(&app, arr_req).await;
+        assert_eq!(arr_resp.status(), 400);
+        let arr_json: JsonRpcResponse = test::read_body_json(arr_resp).await;
+        assert_eq!(arr_json.error.unwrap().code, JSONRPC_INVALID_REQUEST);
+
+        // Oversized payload returns 413 with JSONRPC_INVALID_REQUEST (-32600)
         let huge = vec![b'x'; MAX_MCP_REQUEST_BYTES + 1];
         let big_req = test::TestRequest::post()
             .uri("/__molock/mcp")
@@ -229,6 +266,8 @@ mod tests {
             .to_request();
         let big_resp = test::call_service(&app, big_req).await;
         assert_eq!(big_resp.status(), 413);
+        let big_json: JsonRpcResponse = test::read_body_json(big_resp).await;
+        assert_eq!(big_json.error.unwrap().code, JSONRPC_INVALID_REQUEST);
 
         // GET SSE returns 200; non-SSE GET returns 405
         let get_sse = test::TestRequest::get()

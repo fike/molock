@@ -70,6 +70,7 @@ pub fn configure_admin_routes(cfg: &mut web::ServiceConfig, prefix: &str, includ
         )
         .service(
             web::resource(format!("{prefix}/mcp"))
+                .app_data(crate::mcp::http::mcp_json_config())
                 .route(web::post().to(crate::mcp::http::mcp_post_handler))
                 .route(web::get().to(crate::mcp::http::mcp_get_handler))
                 .route(web::delete().to(crate::mcp::http::mcp_delete_handler)),
@@ -106,6 +107,7 @@ pub fn configure_admin_routes(cfg: &mut web::ServiceConfig, prefix: &str, includ
             )
             .service(
                 web::resource("/mcp")
+                    .app_data(crate::mcp::http::mcp_json_config())
                     .route(web::post().to(crate::mcp::http::mcp_post_handler))
                     .route(web::get().to(crate::mcp::http::mcp_get_handler))
                     .route(web::delete().to(crate::mcp::http::mcp_delete_handler)),

@@ -540,6 +540,13 @@ impl McpServer {
             }
         };
 
+        self.handle_request(request).await
+    }
+
+    /// Validates and dispatches a deserialized [`JsonRpcRequest`].
+    ///
+    /// Returns `None` for notifications (requests without an `id`).
+    pub async fn handle_request(&self, request: JsonRpcRequest) -> Option<JsonRpcResponse> {
         if request.jsonrpc != "2.0" {
             let id = request.id.unwrap_or(Value::Null);
             return Some(JsonRpcResponse::error(
