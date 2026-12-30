@@ -35,7 +35,7 @@
             const path_to_root = "";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-2e20bda5.js";
+            window.path_to_searchindex_js = "searchindex-e71906f7.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="toc-7426585f.js"></script>
@@ -184,16 +184,16 @@
 <p>Run Molock in under a minute with Docker, Cargo, or pre-built SLSA-verified binaries, or compile from source for local development.</p>
 <h2 id="run-with-docker-zero-config"><a class="header" href="#run-with-docker-zero-config">Run with Docker (Zero Config)</a></h2>
 <p>The official multi-arch <strong>distroless</strong> image (<code>linux/amd64</code>, <code>linux/arm64</code>, <code>~73 MiB</code>, non-root <code>65532:65532</code>, no shell or <code>curl</code>) bundles default mock routes so you can test immediately:</p>
-<pre><code class="language-bash">docker run --rm -p 8080:8080 ghcr.io/fike/molock:0.3.0
+<pre><code class="language-bash">docker run --rm -p 8080:8080 ghcr.io/fike/molock:0.4.0
 </code></pre>
 <p>To use your own configuration file without shadowing the rest of <code>/etc/molock/config</code>, mount a single file and pass <code>--config</code>:</p>
 <pre><code class="language-bash">docker run --rm -p 8080:8080 \
   -v "$(pwd)/molock.yaml:/etc/molock/molock.yaml:ro" \
-  ghcr.io/fike/molock:0.3.0 --config /etc/molock/molock.yaml
+  ghcr.io/fike/molock:0.4.0 --config /etc/molock/molock.yaml
 </code></pre>
 <h2 id="install-with-cargo-or-binary-release"><a class="header" href="#install-with-cargo-or-binary-release">Install with Cargo or Binary Release</a></h2>
 <p>Install the latest release from <a href="https://crates.io/crates/molock">crates.io</a>:</p>
-<pre><code class="language-bash">cargo install molock --version 0.3.0
+<pre><code class="language-bash">cargo install molock --version 0.4.0
 </code></pre>
 <p>Pre-built Linux <code>x86_64</code> and <code>aarch64</code> (<code>arm64</code>) binaries with SLSA Level 3 provenance are available via <code>install.sh</code> and attached on <a href="releases.html">Release Notes</a>.</p>
 <h2 id="quickstart-with-openapi--hot-reload"><a class="header" href="#quickstart-with-openapi--hot-reload">Quickstart with OpenAPI &amp; Hot Reload</a></h2>
