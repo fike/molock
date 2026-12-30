@@ -3,8 +3,34 @@
 
 use crate::config::types::Config;
 use anyhow::Context;
+use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
+
+/// Structured diagnostic item emitted by offline configuration validation.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ValidationDiagnostic {
+    /// Validation stage where the error occurred (`load` or `compile`).
+    pub stage: String,
+    /// Actionable human-readable diagnostic message.
+    pub message: String,
+}
+
+/// Result of validating a Molock configuration file or inline YAML document without binding sockets.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ValidationReport {
+    /// Whether the configuration loaded, validated, and compiled cleanly.
+    pub valid: bool,
+    /// Source file path or label describing the validated configuration.
+    pub config_path: String,
+    /// Number of effective endpoints (including expanded `openapi_specs`) when loading succeeded.
+    pub endpoint_count: usize,
+    /// Number of referenced `openapi_specs` entries when loading succeeded.
+    pub openapi_spec_count: usize,
+    /// Validation diagnostics collected during validation (empty when `valid` is `true`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub errors: Vec<ValidationDiagnostic>,
+}
 
 pub struct ConfigLoader;
 
@@ -34,6 +60,69 @@ impl ConfigLoader {
     /// be loaded, or configuration validation fails.
     pub fn parse_str(content: &str) -> anyhow::Result<Config> {
         Self::parse_with_base_dir(content, None)
+    }
+
+    /// Loads, validates, and compiles a configuration file offline, returning a structured report.
+    #[must_use]
+    pub fn validate_file<P: AsRef<Path>>(path: P) -> ValidationReport {
+        let path_ref = path.as_ref();
+        let label = path_ref.display().to_string();
+        match Self::from_file(path_ref) {
+            Ok(config) => Self::compile_validation_report(config, label),
+            Err(err) => ValidationReport {
+                valid: false,
+                config_path: label,
+                endpoint_count: 0,
+                openapi_spec_count: 0,
+                errors: vec![ValidationDiagnostic {
+                    stage: "load".to_string(),
+                    message: format!("{err:#}"),
+                }],
+            },
+        }
+    }
+
+    /// Parses, validates, and compiles an inline YAML configuration string offline, returning a structured report.
+    #[must_use]
+    pub fn validate_str_report(content: &str, source_label: &str) -> ValidationReport {
+        let label = source_label.to_string();
+        match Self::parse_str(content) {
+            Ok(config) => Self::compile_validation_report(config, label),
+            Err(err) => ValidationReport {
+                valid: false,
+                config_path: label,
+                endpoint_count: 0,
+                openapi_spec_count: 0,
+                errors: vec![ValidationDiagnostic {
+                    stage: "load".to_string(),
+                    message: format!("{err:#}"),
+                }],
+            },
+        }
+    }
+
+    fn compile_validation_report(config: Config, config_path: String) -> ValidationReport {
+        let endpoint_count = config.endpoints.len();
+        let openapi_spec_count = config.openapi_specs.len();
+        match crate::rules::RuleEngine::try_new(&config.endpoints) {
+            Ok(_) => ValidationReport {
+                valid: true,
+                config_path,
+                endpoint_count,
+                openapi_spec_count,
+                errors: Vec::new(),
+            },
+            Err(err) => ValidationReport {
+                valid: false,
+                config_path,
+                endpoint_count,
+                openapi_spec_count,
+                errors: vec![ValidationDiagnostic {
+                    stage: "compile".to_string(),
+                    message: format!("{err:#}"),
+                }],
+            },
+        }
     }
 
     fn parse_with_base_dir(content: &str, base_dir: Option<&Path>) -> anyhow::Result<Config> {
@@ -1793,5 +1882,47 @@ endpoints: []
             err.to_string().contains("Sampling rate must be between"),
             "Expected sampling rate error for NaN, got: {err}"
         );
+    }
+
+    #[test]
+    fn test_validate_file_and_str_report() {
+        let ok_report = ConfigLoader::validate_file("config/molock-config.yaml");
+        assert!(ok_report.valid);
+        assert!(ok_report.endpoint_count > 0);
+        assert!(ok_report.errors.is_empty());
+
+        let missing = ConfigLoader::validate_file("config/does-not-exist-molock.yaml");
+        assert!(!missing.valid);
+        assert_eq!(missing.errors[0].stage, "load");
+        assert!(missing.errors[0]
+            .message
+            .contains("Failed to read config file"));
+
+        let bad_yaml = ConfigLoader::validate_str_report("server: [unclosed", "<inline>");
+        assert!(!bad_yaml.valid);
+        assert_eq!(bad_yaml.config_path, "<inline>");
+        assert_eq!(bad_yaml.errors[0].stage, "load");
+
+        let bad_rule = ConfigLoader::validate_str_report(
+            "endpoints:\n  - name: Bad\n    method: GET\n    path: /x\n    path_regex: '['\n    responses:\n      - status: 200\n",
+            "<bad-regex>",
+        );
+        assert!(!bad_rule.valid);
+        assert_eq!(bad_rule.errors[0].stage, "load");
+        assert!(bad_rule.errors[0].message.contains("Bad"));
+
+        let bad_tpl = ConfigLoader::validate_str_report(
+            "endpoints:\n  - name: BadTpl\n    method: GET\n    path: /t\n    responses:\n      - status: 200\n        body: '{{ unclosed'\n",
+            "<bad-tpl>",
+        );
+        assert!(!bad_tpl.valid);
+        assert!(bad_tpl.errors[0].message.contains("BadTpl"));
+
+        let valid_inline = ConfigLoader::validate_str_report(
+            "endpoints:\n  - name: Ok\n    method: GET\n    path: /ok\n    responses:\n      - status: 200\n",
+            "<ok>",
+        );
+        assert!(valid_inline.valid);
+        assert_eq!(valid_inline.endpoint_count, 1);
     }
 }
