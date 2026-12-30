@@ -1,0 +1,363 @@
+<!DOCTYPE HTML>
+<html lang="en" class="light sidebar-visible" dir="ltr">
+    <head>
+        <!-- Book generated using mdBook -->
+        <meta charset="UTF-8">
+        <title>Project Roadmap - Molock Documentation</title>
+
+
+        <!-- Custom HTML head -->
+        <!-- SPDX-License-Identifier: Apache-2.0 -->
+        <meta name="color-scheme" content="light dark">
+        <link rel="preload" href="../../assets/fonts/bricolage-grotesque-latin.woff2" as="font" type="font/woff2" crossorigin>
+        <link rel="preload" href="../../assets/fonts/work-sans-latin.woff2" as="font" type="font/woff2" crossorigin>
+        <link rel="preload" href="../../assets/fonts/jetbrains-mono-latin.woff2" as="font" type="font/woff2" crossorigin>
+        <script>
+        try {
+          const scheme = localStorage.getItem("color-scheme");
+          if (scheme === "light" || scheme === "dark") {
+            localStorage.setItem("mdbook-theme", scheme === "dark" ? "coal" : "light");
+          } else {
+            const saved = localStorage.getItem("mdbook-theme");
+            if (saved === "rust") localStorage.setItem("mdbook-theme", "light");
+            else if (saved === "navy" || saved === "ayu") localStorage.setItem("mdbook-theme", "coal");
+          }
+        } catch {}
+        </script>
+
+        <meta name="description" content="Official Diátaxis documentation for Molock — high-performance Rust HTTP mock server with OpenAPI 3.x mocking, chaos faults, SSE, OpenTelemetry, and native MCP.">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <meta name="theme-color" content="#ffffff">
+
+        <link rel="icon" href="../favicon-ab78e773.svg">
+        <link rel="stylesheet" href="../css/variables-8adf115d.css">
+        <link rel="stylesheet" href="../css/general-e96d0476.css">
+        <link rel="stylesheet" href="../css/chrome-d279d366.css">
+        <link rel="stylesheet" href="../css/print-9e4910d8.css" media="print">
+
+        <!-- Fonts -->
+
+        <!-- Highlight.js Stylesheets -->
+        <link rel="stylesheet" id="mdbook-highlight-css" href="../highlight-493f70e1.css">
+        <link rel="stylesheet" id="mdbook-tomorrow-night-css" href="../tomorrow-night-4c0ae647.css">
+        <link rel="stylesheet" id="mdbook-ayu-highlight-css" href="../ayu-highlight-3fdfc3ac.css">
+
+        <!-- Custom theme stylesheets -->
+        <link rel="stylesheet" href="../theme/molock-book-6896dddb.css">
+
+
+        <!-- Provide site root and default themes to javascript -->
+        <script>
+            const path_to_root = "../";
+            const default_light_theme = "light";
+            const default_dark_theme = "coal";
+            window.path_to_searchindex_js = "../searchindex-19fcfb18.js";
+        </script>
+        <!-- Start loading toc.js asap -->
+        <script src="../toc-a86aa094.js"></script>
+    </head>
+    <body>
+    <div id="mdbook-help-container">
+        <div id="mdbook-help-popup">
+            <h2 class="mdbook-help-title">Keyboard shortcuts</h2>
+            <div>
+                <p>Press <kbd>←</kbd> or <kbd>→</kbd> to navigate between chapters</p>
+                <p>Press <kbd>S</kbd> or <kbd>/</kbd> to search in the book</p>
+                <p>Press <kbd>?</kbd> to show this help</p>
+                <p>Press <kbd>Esc</kbd> to hide this help</p>
+            </div>
+        </div>
+    </div>
+    <div id="mdbook-body-container">
+        <!-- Work around some values being stored in localStorage wrapped in quotes -->
+        <script>
+            try {
+                let theme = localStorage.getItem('mdbook-theme');
+                let sidebar = localStorage.getItem('mdbook-sidebar');
+
+                if (theme.startsWith('"') && theme.endsWith('"')) {
+                    localStorage.setItem('mdbook-theme', theme.slice(1, theme.length - 1));
+                }
+
+                if (sidebar.startsWith('"') && sidebar.endsWith('"')) {
+                    localStorage.setItem('mdbook-sidebar', sidebar.slice(1, sidebar.length - 1));
+                }
+            } catch (e) { }
+        </script>
+
+        <!-- Set the theme before any content is loaded, prevents flash -->
+        <script>
+            const default_theme = window.matchMedia("(prefers-color-scheme: dark)").matches ? default_dark_theme : default_light_theme;
+            let theme;
+            try { theme = localStorage.getItem('mdbook-theme'); } catch(e) { }
+            if (theme === null || theme === undefined) { theme = default_theme; }
+            const html = document.documentElement;
+            html.classList.remove('light')
+            html.classList.add(theme);
+            html.classList.add("js");
+        </script>
+
+        <input type="checkbox" id="mdbook-sidebar-toggle-anchor" class="hidden">
+
+        <!-- Hide / unhide sidebar before it is displayed -->
+        <script>
+            let sidebar = null;
+            const sidebar_toggle = document.getElementById("mdbook-sidebar-toggle-anchor");
+            if (document.body.clientWidth >= 1080) {
+                try { sidebar = localStorage.getItem('mdbook-sidebar'); } catch(e) { }
+                sidebar = sidebar || 'visible';
+            } else {
+                sidebar = 'hidden';
+                sidebar_toggle.checked = false;
+            }
+            if (sidebar === 'visible') {
+                sidebar_toggle.checked = true;
+            } else {
+                html.classList.remove('sidebar-visible');
+            }
+        </script>
+
+        <nav id="mdbook-sidebar" class="sidebar" aria-label="Table of contents">
+            <!-- populated by js -->
+            <mdbook-sidebar-scrollbox class="sidebar-scrollbox"></mdbook-sidebar-scrollbox>
+            <noscript>
+                <iframe class="sidebar-iframe-outer" src="../toc.html"></iframe>
+            </noscript>
+            <div id="mdbook-sidebar-resize-handle" class="sidebar-resize-handle">
+                <div class="sidebar-resize-indicator"></div>
+            </div>
+        </nav>
+
+        <div id="mdbook-page-wrapper" class="page-wrapper">
+
+            <div class="page">
+                <div id="mdbook-menu-bar-hover-placeholder"></div>
+                <div id="mdbook-menu-bar" class="menu-bar sticky">
+                    <div class="left-buttons">
+                        <button id="mdbook-sidebar-toggle" class="icon-button" type="button" title="Toggle Table of Contents" aria-label="Toggle Table of Contents" aria-controls="mdbook-sidebar">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M0 96C0 78.3 14.3 64 32 64H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32C14.3 128 0 113.7 0 96zM0 256c0-17.7 14.3-32 32-32H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32c-17.7 0-32-14.3-32-32zM448 416c0 17.7-14.3 32-32 32H32c-17.7 0-32-14.3-32-32s14.3-32 32-32H416c17.7 0 32 14.3 32 32z"/></svg></span>
+                        </button>
+                        <button id="mdbook-theme-toggle" class="icon-button" type="button" title="Change theme" aria-label="Change theme" aria-haspopup="true" aria-expanded="false" aria-controls="mdbook-theme-list">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M371.3 367.1c27.3-3.9 51.9-19.4 67.2-42.9L600.2 74.1c12.6-19.5 9.4-45.3-7.6-61.2S549.7-4.4 531.1 9.6L294.4 187.2c-24 18-38.2 46.1-38.4 76.1L371.3 367.1zm-19.6 25.4l-116-104.4C175.9 290.3 128 339.6 128 400c0 3.9 .2 7.8 .6 11.6c1.8 17.5-10.2 36.4-27.8 36.4H96c-17.7 0-32 14.3-32 32s14.3 32 32 32H240c61.9 0 112-50.1 112-112c0-2.5-.1-5-.2-7.5z"/></svg></span>
+                        </button>
+                        <ul id="mdbook-theme-list" class="theme-popup" aria-label="Themes" role="menu">
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-default_theme">Auto</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-light">Light</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-rust">Rust</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-coal">Coal</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-navy">Navy</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-ayu">Ayu</button></li>
+                        </ul>
+                        <button id="mdbook-search-toggle" class="icon-button" type="button" title="Search (`/`)" aria-label="Toggle Searchbar" aria-expanded="false" aria-keyshortcuts="/ s" aria-controls="mdbook-searchbar">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M416 208c0 45.9-14.9 88.3-40 122.7L502.6 457.4c12.5 12.5 12.5 32.8 0 45.3s-32.8 12.5-45.3 0L330.7 376c-34.4 25.2-76.8 40-122.7 40C93.1 416 0 322.9 0 208S93.1 0 208 0S416 93.1 416 208zM208 352c79.5 0 144-64.5 144-144s-64.5-144-144-144S64 128.5 64 208s64.5 144 144 144z"/></svg></span>
+                        </button>
+                    </div>
+
+                    <div class="menu-title">Molock Documentation</div>
+
+                    <div class="right-buttons">
+                        <a href="../print.html" title="Print this book" aria-label="Print this book">
+                            <span class=fa-svg id="print-button"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M128 0C92.7 0 64 28.7 64 64v96h64V64H354.7L384 93.3V160h64V93.3c0-17-6.7-33.3-18.7-45.3L400 18.7C388 6.7 371.7 0 354.7 0H128zM384 352v32 64H128V384 368 352H384zm64 32h32c17.7 0 32-14.3 32-32V256c0-35.3-28.7-64-64-64H64c-35.3 0-64 28.7-64 64v96c0 17.7 14.3 32 32 32H64v64c0 35.3 28.7 64 64 64H384c35.3 0 64-28.7 64-64V384zm-16-88c-13.3 0-24-10.7-24-24s10.7-24 24-24s24 10.7 24 24s-10.7 24-24 24z"/></svg></span>
+                        </a>
+                        <a href="https://github.com/fike/molock" title="Git repository" aria-label="Git repository">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 496 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M165.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6zm-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3zm44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9zM244.8 8C106.1 8 0 113.3 0 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C428.2 457.8 496 362.9 496 252 496 113.3 383.5 8 244.8 8zM97.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1zm-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7zm32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1zm-11.4-14.7c-1.6 1-1.6 3.6 0 5.9 1.6 2.3 4.3 3.3 5.6 2.3 1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2z"/></svg></span>
+                        </a>
+                        <a href="https://github.com/fike/molock/edit/main/docs//home/runner/work/molock/molock/docs/explanation/roadmap.md" title="Suggest an edit" aria-label="Suggest an edit" rel="edit">
+                            <span class=fa-svg id="git-edit-button"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M421.7 220.3l-11.3 11.3-22.6 22.6-205 205c-6.6 6.6-14.8 11.5-23.8 14.1L30.8 511c-8.4 2.5-17.5 .2-23.7-6.1S-1.5 489.7 1 481.2L38.7 353.1c2.6-9 7.5-17.2 14.1-23.8l205-205 22.6-22.6 11.3-11.3 33.9 33.9 62.1 62.1 33.9 33.9zM96 353.9l-9.3 9.3c-.9 .9-1.6 2.1-2 3.4l-25.3 86 86-25.3c1.3-.4 2.5-1.1 3.4-2l9.3-9.3H112c-8.8 0-16-7.2-16-16V353.9zM453.3 19.3l39.4 39.4c25 25 25 65.5 0 90.5l-14.5 14.5-22.6 22.6-11.3 11.3-33.9-33.9-62.1-62.1L314.3 67.7l11.3-11.3 22.6-22.6 14.5-14.5c25-25 65.5-25 90.5 0z"/></svg></span>
+                        </a>
+
+                    </div>
+                </div>
+
+                <div id="mdbook-search-wrapper" class="hidden">
+                    <form id="mdbook-searchbar-outer" class="searchbar-outer">
+                        <div class="search-wrapper">
+                            <input type="search" id="mdbook-searchbar" name="searchbar" placeholder="Search this book ..." aria-controls="mdbook-searchresults-outer" aria-describedby="searchresults-header">
+                            <div class="spinner-wrapper">
+                                <span class=fa-svg id="fa-spin"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M304 48c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zm0 416c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zM48 304c26.5 0 48-21.5 48-48s-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48zm464-48c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zM142.9 437c18.7-18.7 18.7-49.1 0-67.9s-49.1-18.7-67.9 0s-18.7 49.1 0 67.9s49.1 18.7 67.9 0zm0-294.2c18.7-18.7 18.7-49.1 0-67.9S93.7 56.2 75 75s-18.7 49.1 0 67.9s49.1 18.7 67.9 0zM369.1 437c18.7 18.7 49.1 18.7 67.9 0s18.7-49.1 0-67.9s-49.1-18.7-67.9 0s-18.7 49.1 0 67.9z"/></svg></span>
+                            </div>
+                        </div>
+                    </form>
+                    <div id="mdbook-searchresults-outer" class="searchresults-outer hidden">
+                        <div id="mdbook-searchresults-header" class="searchresults-header"></div>
+                        <ul id="mdbook-searchresults">
+                        </ul>
+                    </div>
+                </div>
+
+                <!-- Apply ARIA attributes after the sidebar and the sidebar toggle button are added to the DOM -->
+                <script>
+                    document.getElementById('mdbook-sidebar-toggle').setAttribute('aria-expanded', sidebar === 'visible');
+                    document.getElementById('mdbook-sidebar').setAttribute('aria-hidden', sidebar !== 'visible');
+                    Array.from(document.querySelectorAll('#mdbook-sidebar a')).forEach(function(link) {
+                        link.setAttribute('tabIndex', sidebar === 'visible' ? 0 : -1);
+                    });
+                </script>
+
+                <div id="mdbook-content" class="content">
+                    <main>
+                        <h1 id="molock-roadmap"><a class="header" href="#molock-roadmap">Molock Roadmap</a></h1>
+<p>This document outlines the shipped capabilities and upcoming enhancements for Molock, focusing on closing the gap with industry-standard mock servers while maintaining extreme performance, deterministic testing ergonomics, and native OpenTelemetry observability.</p>
+<h2 id="shipped-features-through-v040"><a class="header" href="#shipped-features-through-v040">Shipped Features (through v0.4.0)</a></h2>
+<p>See <a href="../reference/releases.html">CHANGELOG.md</a> for detailed release notes.</p>
+<h3 id="agent-native-mcp-dynamic-stubs--distroless-runtime-v040"><a class="header" href="#agent-native-mcp-dynamic-stubs--distroless-runtime-v040">Agent-Native MCP, Dynamic Stubs &amp; Distroless Runtime (v0.4.0)</a></h3>
+<ul>
+<li><input disabled="" type="checkbox" checked=""> <strong>Native MCP Server (<a href="https://github.com/fike/molock/issues/148">#148</a>, <a href="https://github.com/fike/molock/issues/92">#92</a>)</strong>: Zero-dependency JSON-RPC 2.0 server (<code>molock mcp</code> stdio + <code>/__molock/mcp</code> Streamable HTTP/SSE) with 8 bounded tools, <code>CWE-22</code> guards, and header redaction.</li>
+<li><input disabled="" type="checkbox" checked=""> <strong>Agent Pack &amp; Harness Sync (<a href="https://github.com/fike/molock/issues/149">#149</a>, <a href="https://github.com/fike/molock/issues/150">#150</a>)</strong>: Embedded Apache-2.0 Agent Pack (<code>molock init --agents</code>), pure-Bash <code>scripts/sync-agents.sh --check</code> projection, and Uirapia <code>v0.4.0</code> AppSec skills pack.</li>
+<li><input disabled="" type="checkbox" checked=""> <strong>Session Isolation, Dynamic Stubs, Seed &amp; CORS (<a href="https://github.com/fike/molock/issues/89">#89</a>, <a href="https://github.com/fike/molock/issues/141">#141</a>, <a href="https://github.com/fike/molock/issues/143">#143</a>, <a href="https://github.com/fike/molock/issues/145">#145</a>, <a href="https://github.com/fike/molock/issues/146">#146</a>, <a href="https://github.com/fike/molock/issues/147">#147</a>)</strong>: <code>X-Molock-Session</code> isolation, <code>POST</code>/<code>PUT</code>/<code>DELETE /__molock/endpoints</code> with <code>ArcSwap</code> hot-reload layering, <code>--seed &lt;u64&gt;</code>, <code>server.cors</code>, <code>chrono</code> → <code>time</code> (<code>RUSTSEC-2026-0543</code>), and native Linux <code>aarch64</code> release tarballs + <code>install.sh</code>.</li>
+<li><input disabled="" type="checkbox" checked=""> <strong>CLI Diagnostics &amp; Performance (<a href="https://github.com/fike/molock/issues/126">#126</a>, <a href="https://github.com/fike/molock/issues/160">#160</a>, <a href="https://github.com/fike/molock/issues/162">#162</a>, <a href="https://github.com/fike/molock/issues/164">#164</a>)</strong>: <code>molock validate</code>, <code>molock routes</code>, <code>molock schema</code>, <code>molock healthcheck</code>, single <code>INFO</code> completion log per request (<code>−72%</code> log bytes), <code>gcr.io/distroless/cc-debian13:nonroot</code> runtime image (<code>73.3 MiB</code>, <code>−57.2%</code>), and comparative Docker benchmarks with Mermaid charts.</li>
+</ul>
+<h3 id="advanced-request-matching--validation"><a class="header" href="#advanced-request-matching--validation">Advanced Request Matching &amp; Validation</a></h3>
+<ul>
+<li><input disabled="" type="checkbox" checked=""> <strong>Regex Matching</strong>: Regular expressions in path definitions (<code>path_regex</code>), headers (<code>headers_regex</code>), and query parameters (<code>query_regex</code>).</li>
+<li><input disabled="" type="checkbox" checked=""> <strong>JSON Schema Validation</strong>: Validate incoming request bodies against inline <code>schema</code> or external <code>schema_file</code> definitions before matching a rule.</li>
+</ul>
+<h3 id="proxying-and-forwarding"><a class="header" href="#proxying-and-forwarding">Proxying and Forwarding</a></h3>
+<ul>
+<li><input disabled="" type="checkbox" checked=""> <strong>Proxy/Fallback Mode</strong>: Transparently forward requests to an upstream backend service when no mock rules match (<code>proxy.mode: missing</code> or <code>all</code>).</li>
+<li><input disabled="" type="checkbox" checked=""> <strong>Record and Playback</strong>: Act as a recording proxy (<code>--record &lt;file&gt;</code>) and automatically generate replayable mock YAML configurations with automatic sensitive-header redaction.</li>
+</ul>
+<h3 id="response-enhancements"><a class="header" href="#response-enhancements">Response Enhancements</a></h3>
+<ul>
+<li><input disabled="" type="checkbox" checked=""> <strong>External Body Files</strong>: Load static, binary, or templated response payloads from external files (<code>body_file</code>, with optional <code>template: true</code>) to keep configurations clean when dealing with large payloads.</li>
+<li><input disabled="" type="checkbox" checked=""> <strong>Templates, SSE &amp; Webhooks</strong>: Pre-compiled MiniJinja templates and conditions, incremental <code>text/event-stream</code> responses (<code>sse</code>), OpenAPI 3.x import/mocking (<code>molock import</code> / <code>openapi_specs</code>), and asynchronous outbound webhook <code>callbacks</code>.</li>
+</ul>
+<h3 id="network-level-chaos-engineering"><a class="header" href="#network-level-chaos-engineering">Network-Level Chaos Engineering</a></h3>
+<ul>
+<li><input disabled="" type="checkbox" checked=""> <strong>TCP Fault Injection</strong>: Low-level connection disruptions via <code>fault.type</code>, including abruptly closing the connection (<code>empty_response</code>), malformed chunked framing (<code>malformed_chunk</code>), truncated payloads (<code>truncated_body</code>), and trickled chunks (<code>slow_drip</code>).</li>
+</ul>
+<h3 id="control-plane--routing"><a class="header" href="#control-plane--routing">Control Plane &amp; Routing</a></h3>
+<ul>
+<li><input disabled="" type="checkbox" checked=""> <strong>Admin Journal &amp; State API</strong>: Request journal inspection and CI verification (<code>GET</code>/<code>DELETE /__molock/requests</code>, <code>POST /__molock/requests/verify</code>), stateful counter reset (<code>POST /__molock/state/reset</code>), configurable <code>admin_prefix</code>, and isolated <code>admin_port</code>.</li>
+</ul>
+<hr>
+<h2 id="upcoming-roadmap"><a class="header" href="#upcoming-roadmap">Upcoming Roadmap</a></h2>
+<h3 id="reliability-runtime-parity--ci-hygiene-87"><a class="header" href="#reliability-runtime-parity--ci-hygiene-87">Reliability, Runtime Parity &amp; CI Hygiene (<a href="https://github.com/fike/molock/issues/87">#87</a>)</a></h3>
+<ul>
+<li><input disabled="" type="checkbox" checked=""> <strong>Payload Size Enforcement</strong>: Apply <code>server.max_request_size</code> via <code>web::PayloadConfig</code> on mock routes instead of the Actix 256 KiB default.</li>
+<li><input disabled="" type="checkbox" checked=""> <strong>Recorded State Key Isolation</strong>: Resolve <code>TrafficRecorder</code> multi-response <code>state_key</code> collisions (<code>recorded:&lt;idx&gt;</code>) and scope <code>StateManager</code> counters per endpoint.</li>
+<li><input disabled="" type="checkbox" checked=""> <strong>Graceful Admin Shutdown</strong>: Track and drain the dedicated <code>admin_port</code> listener on <code>SIGINT</code>/<code>SIGTERM</code>.</li>
+<li><input disabled="" type="checkbox" checked=""> <strong>CI &amp; Makefile Fixes</strong>: Fail CI cleanly on <code>cargo clippy</code> warnings and fix <code>docker-compose.yml</code> filename references in <code>Makefile</code>.</li>
+</ul>
+<h3 id="core-hardening-runtime-parity--dx-fixes-121125"><a class="header" href="#core-hardening-runtime-parity--dx-fixes-121125">Core Hardening, Runtime Parity &amp; DX Fixes (<a href="https://github.com/fike/molock/issues/121">#121</a>–<a href="https://github.com/fike/molock/issues/125">#125</a>)</a></h3>
+<ul>
+<li><input disabled="" type="checkbox" checked=""> <strong>Rule Engine &amp; Config Correctness (<a href="https://github.com/fike/molock/issues/121">#121</a>)</strong>: Fix <code>Delay::Range</code> YAML/JSON deserialization, <code>#[serde(default)]</code> on top-level <code>Config</code>, <code>probability</code> + <code>default: true</code> fallthrough, duplicate endpoint name isolation, URL-decoded <code>query_regex</code>, escaped path pattern literals, and <code>NaN</code> <code>sampling_rate</code> rejection.</li>
+<li><input disabled="" type="checkbox" checked=""> <strong>Runtime Correlation, Hot-Reload &amp; Async I/O (<a href="https://github.com/fike/molock/issues/122">#122</a>)</strong>: Unify <code>X-Request-ID</code> across responses, logs, and <code>RequestJournal</code>, keep <code>--hot-reload</code> alive on transient watcher errors, replace per-request <code>StateManager</code> full-map scans with amortized bounded cleanup, move <code>TrafficRecorder</code> writes off async workers, preserve multi-value proxy headers, and drain in-flight callbacks on shutdown.</li>
+<li><input disabled="" type="checkbox" checked=""> <strong>Console Logging &amp; Grafana Dashboard Parity (<a href="https://github.com/fike/molock/issues/123">#123</a>)</strong>: Enable console <code>tracing</code> output when <code>telemetry.enabled: false</code>, fix all four PromQL panels and datasource UID wiring in <code>deployment/dashboards/molock-overview.json</code>, and remove the hardcoded <code>:8889</code> OTLP HTTP startup probe.</li>
+<li><input disabled="" type="checkbox" checked=""> <strong>OpenAPI/Swagger UI, CLI Help &amp; Docs Parity (<a href="https://github.com/fike/molock/issues/124">#124</a>)</strong>: Rewrite OpenAPI paths dynamically for custom <code>admin_prefix</code>, document top-level CLI flags in <code>molock --help</code>, refresh <code>README.md</code> to <code>v0.3.x</code>, and align <code>install.sh</code> / Helm README metadata.</li>
+<li><input disabled="" type="checkbox" checked=""> <strong>Hermetic Builds, IaC Hardening &amp; Test Rigor (<a href="https://github.com/fike/molock/issues/125">#125</a>)</strong>: Remove unused dependencies (<code>utoipa-actix-web</code>, <code>opentelemetry-semantic-conventions</code>), make <code>utoipa-swagger-ui</code> builds hermetic, resolve Helm/Dockerfile <code>trivy</code> and <code>hadolint</code> findings, replace tautological tests, kill <code>StateManager</code> mutation gaps, and align <code>docs.yml</code>, <code>.sumex/pipeline.ts</code>, <code>Makefile</code>, <code>slsa-verify.yml</code>, and <code>shellcheck</code>.</li>
+</ul>
+<h3 id="observability-parity--hot-reload-completeness-88"><a class="header" href="#observability-parity--hot-reload-completeness-88">Observability Parity &amp; Hot-Reload Completeness (<a href="https://github.com/fike/molock/issues/88">#88</a>)</a></h3>
+<ul>
+<li><input disabled="" type="checkbox" checked=""> <strong>Bounded Telemetry Cardinality &amp; Batch Wiring</strong>: Use bounded matched route patterns on direct OTel spans, drop high-cardinality SSE count metric labels, and wire <code>export_batch_size</code>, <code>export_timeout_millis</code>, and histogram bucket views.</li>
+<li><input disabled="" type="checkbox" checked=""> <strong>Prometheus Metrics Endpoint</strong>: Replace the <code>GET /__molock/metrics</code> placeholder stub with live Prometheus exposition (or align collector scrape configuration and docs).</li>
+<li><input disabled="" type="checkbox" checked=""> <strong>Complete Hot-Reload &amp; Deployment Env Parity</strong>: Watch referenced <code>body_file</code>, <code>schema_file</code>, and <code>openapi_specs</code> files, reload global <code>proxy</code> config atomically via <code>ArcSwap</code>, and honor documented container/Helm environment variables (<code>RUST_LOG</code>, <code>MOLOCK_CONFIG_PATH</code>, <code>MOLOCK_ENABLE_HOT_RELOAD</code>).</li>
+</ul>
+<h3 id="agentic-testing-dynamic-stubs--distribution-89"><a class="header" href="#agentic-testing-dynamic-stubs--distribution-89">Agentic Testing, Dynamic Stubs &amp; Distribution (<a href="https://github.com/fike/molock/issues/89">#89</a>)</a></h3>
+<ul>
+<li><input disabled="" type="checkbox" checked=""> <strong>Session / Tenant Isolation</strong>: Namespace <code>RequestJournal</code> and <code>StateManager</code> counters by an optional <code>X-Molock-Session</code> header for parallel test workers and AI-agent CI loops.</li>
+<li><input disabled="" type="checkbox" checked=""> <strong>Dynamic Runtime Stub Admin API</strong>: Manage live route overrides over HTTP (<code>POST</code>/<code>PUT</code>/<code>DELETE /__molock/endpoints</code>) backed by lock-free <code>ArcSwap&lt;RuleEngine&gt;</code>.</li>
+<li><input disabled="" type="checkbox" checked=""> <strong>Deterministic Chaos Seed</strong>: Support <code>--seed &lt;u64&gt;</code> for reproducible probabilistic faults, delays, and randomized template outputs.</li>
+<li><input disabled="" type="checkbox" checked=""> <strong>Native CORS Support</strong>: Add optional <code>server.cors</code> configuration for browser preflight (<code>OPTIONS</code>) and frontend E2E test suites.</li>
+<li><input disabled="" type="checkbox" checked=""> <strong>Distribution &amp; Dependency Follow-ups</strong>: Ship native Linux <code>aarch64</code> (<code>arm64</code>) release tarballs in <code>.github/workflows/release.yml</code> and evaluate migrating <code>chrono</code> (<code>RUSTSEC-2026-0543</code>) to <code>jiff</code> or <code>time</code>.</li>
+</ul>
+<h3 id="ci-diagnostics-stateful-workflows--contract-validation"><a class="header" href="#ci-diagnostics-stateful-workflows--contract-validation">CI Diagnostics, Stateful Workflows &amp; Contract Validation</a></h3>
+<p>High-leverage capabilities that close core gaps with industry mock servers while preserving Molock’s lean, deterministic, single-binary Rust architecture:</p>
+<ul>
+<li><input disabled="" type="checkbox" checked=""> <strong>CLI Diagnostics &amp; Editor Schema (<a href="https://github.com/fike/molock/issues/126">#126</a>)</strong>: Add <code>molock validate --config &lt;file&gt;</code> (<code>text</code>/<code>json</code> dry-run CI gate), <code>molock routes</code> (compiled precedence inspection), and <code>molock schema</code> (YAML JSON Schema export for IDE autocomplete).</li>
+<li><input disabled="" type="checkbox"> <strong>Near-Miss Matching Diagnostics</strong>: Explain unmatched <code>404</code> responses (and record near-miss diffs in <code>RequestJournal</code>) by highlighting the closest candidate rules and the exact predicate (<code>method</code>, <code>path_regex</code>, <code>headers_regex</code>, <code>query_regex</code>, or JSON Schema) that failed.</li>
+<li><input disabled="" type="checkbox"> <strong>Cross-Endpoint Stateful Scenarios (FSM) &amp; Lightweight In-Memory CRUD</strong>: Support named scenario state transitions shared across endpoints (e.g., <code>POST /login</code> transitioning <code>logged_out</code> → <code>logged_in</code> for <code>GET /me</code>) and optional bounded in-memory CRUD buckets for multi-step integration tests.</li>
+<li><input disabled="" type="checkbox"> <strong>Proxy Contract Drift Validation</strong>: Validate both inbound requests and live upstream proxy responses against <code>openapi_specs</code>, surfacing contract violations in response headers, <code>RequestJournal</code>, and OpenTelemetry metrics.</li>
+<li><input disabled="" type="checkbox"> <strong>Practical Template Helpers (Crypto, Encoding &amp; Seeded Faker)</strong>: Add deterministic MiniJinja filters (<code>hmac_sha256</code>, <code>sha256</code>, <code>base64</code>, <code>url_encode</code>) for signing realistic webhook <code>callbacks</code> (e.g., Stripe/GitHub) plus seeded synthetic data generators (<code>faker.*</code> and OpenAPI <code>format</code> synthesis).</li>
+<li><input disabled="" type="checkbox"> <strong>Realistic Latency Distributions &amp; Bandwidth Shaping</strong>: Complement fixed/uniform delays with <code>lognormal</code> / <code>normal</code> latency distributions (for realistic <code>p95</code>/<code>p99</code> tails) and optional response bandwidth throttling (<code>bytes/s</code>).</li>
+<li><input disabled="" type="checkbox"> <strong>Migration Importers, GraphQL &amp; Ecosystem Integrations</strong>: Extend <code>molock import</code> to <strong>HAR</strong>, <strong>Postman Collections</strong>, and <strong>WireMock JSON</strong> mappings; add lightweight <strong>GraphQL</strong> HTTP operation/variable matching; offer an optional lightweight live traffic inspector (<code>/__molock/ui</code>); and publish official <strong>Testcontainers</strong> integration helpers.</li>
+</ul>
+<h3 id="supply-chain-audit-hygiene-48"><a class="header" href="#supply-chain-audit-hygiene-48">Supply-Chain Audit Hygiene (<a href="https://github.com/fike/molock/issues/48">#48</a>)</a></h3>
+<ul>
+<li><input disabled="" type="checkbox"> <strong>Clear Upstream Advisory Ignores</strong>: Remove <code>h2</code> (<code>RUSTSEC-2026-0258</code>) and <code>cookie</code> (<code>RUSTSEC-2026-0594</code>) suppressions from <code>.cargo/audit.toml</code> and <code>.uirapia-baseline.json</code> once <code>actix-web</code> upgrades past <code>h2</code> 0.3 and <code>cookie</code> 0.16.</li>
+</ul>
+<h3 id="agent-native-mcp-server-agent-pack--harness-sync-92"><a class="header" href="#agent-native-mcp-server-agent-pack--harness-sync-92">Agent-Native MCP Server, Agent Pack &amp; Harness Sync (<a href="https://github.com/fike/molock/issues/92">#92</a>)</a></h3>
+<ul>
+<li><input disabled="" type="checkbox" checked=""> <strong>Native MCP Server (<code>molock mcp</code> / <code>/__molock/mcp</code>)</strong>: Expose bounded JSON-RPC 2.0 MCP tools (<code>molock_validate_config</code>, <code>molock_import_openapi</code>, <code>molock_list_endpoints</code>, <code>molock_query_requests</code>, <code>molock_verify_requests</code>, <code>molock_reset_state</code>, and dynamic stub control built on <a href="https://github.com/fike/molock/issues/89">#89</a>) over stdio and/or Streamable HTTP/SSE.</li>
+<li><input disabled="" type="checkbox" checked=""> <strong>Distributable Agent Pack (<code>molock init --agents</code>)</strong>: Package Apache-2.0 Molock skills (<code>molock-openapi-mock</code>, <code>molock-chaos-and-sse</code>, <code>molock-verify-traffic</code>, <code>molock-record-replay</code>) and <code>molock-mock-architect</code> subagent in <code>integrations/agent-pack/</code> with idempotent MCP config merge (<code>--force</code> override).</li>
+<li><input disabled="" type="checkbox" checked=""> <strong>Multi-Agent Harness Sync</strong>: Add a <code>sync-agents</code> (<code>--check</code> CI gate) script projecting <code>.agents/</code> and <code>AGENTS.md</code> to <code>.claude/</code>, <code>.cursor/</code>, <code>.vscode/mcp.json</code>, and <code>.github/{agents,copilot-instructions.md}</code>, and upgrade the local Uirapia AppSec pack to <code>v0.4.0</code> parity.</li>
+</ul>
+<h3 id="oss-governance-edition-2024-hybrid-ci--diátaxis-portal-93"><a class="header" href="#oss-governance-edition-2024-hybrid-ci--diátaxis-portal-93">OSS Governance, Edition 2024, Hybrid CI &amp; Diátaxis Portal (<a href="https://github.com/fike/molock/issues/93">#93</a>)</a></h3>
+<ul>
+<li><input disabled="" type="checkbox"> <strong>Rust Edition 2024 &amp; Safety Lints</strong>: Migrate <code>Cargo.toml</code> to <code>edition = "2024"</code> with explicit <code>rust-version</code> (MSRV), <code>unsafe_code = "forbid"</code>, and strict Clippy safety lints.</li>
+<li><input disabled="" type="checkbox" checked=""> <strong>OpenSSF Scorecard, Supply-Chain Governance &amp; Issue-First</strong>: Add <code>GOVERNANCE.md</code>, <code>SECURITY.md</code>, <code>CODE_OF_CONDUCT.md</code>, <code>NOTICE</code>, <code>deny.toml</code>, <code>.github/dependabot.yml</code>, <code>scorecard.yml</code>, <code>codeql.yml</code>, YAML Issue Forms, PR template, and 40-char SHA-pinned GitHub Actions while retiring <code>.beads/</code> tracking. <em>(Isolated <code>fuzz/</code> harness remains tracked under <code>#93</code>.)</em></li>
+<li><input disabled="" type="checkbox" checked=""> <strong>Coverage &amp; Sumex Hybrid CI</strong>: Migrate CI coverage from <code>cargo-tarpaulin</code> to <code>cargo-llvm-cov</code> and adopt hybrid <code>.sumex/pipeline.ts</code> inner-loop execution alongside thin GitHub OIDC attestation workflows.</li>
+<li><input disabled="" type="checkbox"> <strong>Distribution &amp; Diátaxis Portal</strong>: Add <code>cargo-binstall</code> metadata <em>(POSIX <code>install.sh</code> with <code>SHA256SUMS</code> and static <code>site/</code> + <code>/docs/</code> Diátaxis documentation portal shipped)</em>.</li>
+</ul>
+<h3 id="long-term-exploration"><a class="header" href="#long-term-exploration">Long-Term Exploration</a></h3>
+<ul>
+<li><input disabled="" type="checkbox"> <strong>Inbound TLS / mTLS</strong>: Native HTTPS termination (including ephemeral self-signed certs for local/browser E2E) and mutual TLS client certificate verification for mock listeners.</li>
+<li><input disabled="" type="checkbox"> <strong>gRPC &amp; Protobuf Mocking</strong>: First-class gRPC unary/streaming mock routing and reflection from <code>.proto</code> descriptors.</li>
+<li><input disabled="" type="checkbox"> <strong>WebSockets Support</strong>: Full-duplex WebSocket frame mocking, conditional replies, and connection fault injection.</li>
+</ul>
+<h2 id="scope-guardrails-non-goals"><a class="header" href="#scope-guardrails-non-goals">Scope Guardrails (Non-Goals)</a></h2>
+<p>To keep Molock a fast, predictable, auditable single-binary mock server for CI/CD, chaos engineering, and AI-agent testing loops, the following are intentionally <strong>out of scope</strong> for the core binary:</p>
+<ul>
+<li>Heavyweight message-broker protocol emulators (Kafka, AMQP/RabbitMQ, MQTT).</li>
+<li>Non-API infrastructure protocol servers (SMTP mail catchers, FTP virtual filesystems).</li>
+<li>Embedded LLM runtimes or mandatory cloud/SaaS control-plane dependencies.</li>
+</ul>
+
+                    </main>
+
+                    <nav class="nav-wrapper" aria-label="Page navigation">
+                        <!-- Mobile navigation buttons -->
+                            <a rel="prev" href="../explanation/architecture.html" class="mobile-nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                                <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
+                            </a>
+
+                            <a rel="next prefetch" href="../security/threat-model.html" class="mobile-nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                                <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
+                            </a>
+
+                        <div style="clear: both"></div>
+                    </nav>
+                </div>
+            </div>
+
+            <nav class="nav-wide-wrapper" aria-label="Page navigation">
+                    <a rel="prev" href="../explanation/architecture.html" class="nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                        <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
+                    </a>
+
+                    <a rel="next prefetch" href="../security/threat-model.html" class="nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                        <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
+                    </a>
+            </nav>
+
+        </div>
+
+        <template id=fa-eye><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M288 32c-80.8 0-145.5 36.8-192.6 80.6C48.6 156 17.3 208 2.5 243.7c-3.3 7.9-3.3 16.7 0 24.6C17.3 304 48.6 356 95.4 399.4C142.5 443.2 207.2 480 288 480s145.5-36.8 192.6-80.6c46.8-43.5 78.1-95.4 93-131.1c3.3-7.9 3.3-16.7 0-24.6c-14.9-35.7-46.2-87.7-93-131.1C433.5 68.8 368.8 32 288 32zM432 256c0 79.5-64.5 144-144 144s-144-64.5-144-144s64.5-144 144-144s144 64.5 144 144zM288 192c0 35.3-28.7 64-64 64c-11.5 0-22.3-3-31.6-8.4c-.2 2.8-.4 5.5-.4 8.4c0 53 43 96 96 96s96-43 96-96s-43-96-96-96c-2.8 0-5.6 .1-8.4 .4c5.3 9.3 8.4 20.1 8.4 31.6z"/></svg></span></template>
+        <template id=fa-eye-slash><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M38.8 5.1C28.4-3.1 13.3-1.2 5.1 9.2S-1.2 34.7 9.2 42.9l592 464c10.4 8.2 25.5 6.3 33.7-4.1s6.3-25.5-4.1-33.7L525.6 386.7c39.6-40.6 66.4-86.1 79.9-118.4c3.3-7.9 3.3-16.7 0-24.6c-14.9-35.7-46.2-87.7-93-131.1C465.5 68.8 400.8 32 320 32c-68.2 0-125 26.3-169.3 60.8L38.8 5.1zM223.1 149.5C248.6 126.2 282.7 112 320 112c79.5 0 144 64.5 144 144c0 24.9-6.3 48.3-17.4 68.7L408 294.5c5.2-11.8 8-24.8 8-38.5c0-53-43-96-96-96c-2.8 0-5.6 .1-8.4 .4c5.3 9.3 8.4 20.1 8.4 31.6c0 10.2-2.4 19.8-6.6 28.3l-90.3-70.8zm223.1 298L373 389.9c-16.4 6.5-34.3 10.1-53 10.1c-79.5 0-144-64.5-144-144c0-6.9 .5-13.6 1.4-20.2L83.1 161.5C60.3 191.2 44 220.8 34.5 243.7c-3.3 7.9-3.3 16.7 0 24.6c14.9 35.7 46.2 87.7 93 131.1C174.5 443.2 239.2 480 320 480c47.8 0 89.9-12.9 126.2-32.5z"/></svg></span></template>
+        <template id=fa-copy><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M502.6 70.63l-61.25-61.25C435.4 3.371 427.2 0 418.7 0H255.1c-35.35 0-64 28.66-64 64l.0195 256C192 355.4 220.7 384 256 384h192c35.2 0 64-28.8 64-64V93.25C512 84.77 508.6 76.63 502.6 70.63zM464 320c0 8.836-7.164 16-16 16H255.1c-8.838 0-16-7.164-16-16L239.1 64.13c0-8.836 7.164-16 16-16h128L384 96c0 17.67 14.33 32 32 32h47.1V320zM272 448c0 8.836-7.164 16-16 16H63.1c-8.838 0-16-7.164-16-16L47.98 192.1c0-8.836 7.164-16 16-16H160V128H63.99c-35.35 0-64 28.65-64 64l.0098 256C.002 483.3 28.66 512 64 512h192c35.2 0 64-28.8 64-64v-32h-47.1L272 448z"/></svg></span></template>
+        <template id=fa-play><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 384 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M73 39c-14.8-9.1-33.4-9.4-48.5-.9S0 62.6 0 80V432c0 17.4 9.4 33.4 24.5 41.9s33.7 8.1 48.5-.9L361 297c14.3-8.7 23-24.2 23-41s-8.7-32.2-23-41L73 39z"/></svg></span></template>
+        <template id=fa-clock-rotate-left><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M75 75L41 41C25.9 25.9 0 36.6 0 57.9V168c0 13.3 10.7 24 24 24H134.1c21.4 0 32.1-25.9 17-41l-30.8-30.8C155 85.5 203 64 256 64c106 0 192 86 192 192s-86 192-192 192c-40.8 0-78.6-12.7-109.7-34.4c-14.5-10.1-34.4-6.6-44.6 7.9s-6.6 34.4 7.9 44.6C151.2 495 201.7 512 256 512c141.4 0 256-114.6 256-256S397.4 0 256 0C185.3 0 121.3 28.7 75 75zm181 53c-13.3 0-24 10.7-24 24V256c0 6.4 2.5 12.5 7 17l72 72c9.4 9.4 24.6 9.4 33.9 0s9.4-24.6 0-33.9l-65-65V152c0-13.3-10.7-24-24-24z"/></svg></span></template>
+
+
+
+        <script>
+            window.playground_copyable = true;
+        </script>
+
+
+        <script src="../elasticlunr-ef4e11c1.min.js"></script>
+        <script src="../mark-09e88c2c.min.js"></script>
+        <script src="../searcher-09f2665d.js"></script>
+
+        <script src="../clipboard-1626706a.min.js"></script>
+        <script src="../highlight-abc7f01d.js"></script>
+        <script src="../book-609e4cb8.js"></script>
+
+        <!-- Custom JS scripts -->
+        <script src="../theme/molock-book-f06f3f71.js"></script>
+
+
+
+    </div>
+    </body>
+</html>

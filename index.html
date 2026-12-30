@@ -1,268 +1,464 @@
-<!DOCTYPE HTML>
-<html lang="en" class="light sidebar-visible" dir="ltr">
-    <head>
-        <!-- Book generated using mdBook -->
-        <meta charset="UTF-8">
-        <title>Introduction - Molock User Guide</title>
+<!doctype html>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <script src="./scripts/theme-init.js"></script>
+  <title>Molock — High-Performance Rust HTTP Mock Server &amp; MCP Sidecar</title>
+  <meta name="description" content="Molock is a single-binary, 73.3 MiB distroless HTTP mock server in Rust delivering 500k+ req/s with 8 MiB RAM, OpenAPI 3.x mocking, chaos faults, SSE, OpenTelemetry, and native MCP.">
+  <link rel="canonical" href="https://fike.github.io/molock/">
+  <meta property="og:title" content="Molock — High-Performance Rust HTTP Mock Server &amp; MCP Sidecar">
+  <meta property="og:description" content="516k req/s @ c=100, 8.0 MiB post-load RAM, 73.3 MiB distroless image, OpenAPI 3.x, chaos faults, SSE, OpenTelemetry, and native MCP for CI/CD and AI agents.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://fike.github.io/molock/">
+  <link rel="icon" type="image/svg+xml" href="./assets/favicon.svg">
+  <link rel="preload" href="./assets/fonts/bricolage-grotesque-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="./assets/fonts/work-sans-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="./assets/fonts/jetbrains-mono-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="./styles/main.css">
+  <script type="module" src="./scripts/main.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to main content</a>
+  <div id="copy-status" class="visually-hidden" aria-live="polite"></div>
 
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="site-logo" href="./" aria-current="page">
+        <img src="./assets/favicon.svg" alt="" width="28" height="28">
+        <span>Molock</span>
+        <span class="logo-version">v0.4.0</span>
+      </a>
+      <div class="header-controls">
+        <nav class="site-nav" aria-label="Primary">
+          <button
+            class="menu-button"
+            type="button"
+            popovertarget="site-menu"
+            popovertargetaction="toggle"
+            aria-controls="site-menu"
+            aria-expanded="false"
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" aria-hidden="true">
+              <path d="M4 7h16M4 12h16M4 17h16"/>
+            </svg>
+            <span>Menu</span>
+          </button>
 
-        <!-- Custom HTML head -->
-
-        <meta name="description" content="High-performance HTTP mock server in Rust with OpenAPI 3.x mocking, traffic recording, chaos fault injection, SSE streaming, async webhooks, and native OpenTelemetry.">
-        <meta name="viewport" content="width=device-width, initial-scale=1">
-        <meta name="theme-color" content="#ffffff">
-
-        <link rel="icon" href="favicon-de23e50b.svg">
-        <link rel="shortcut icon" href="favicon-8114d1fc.png">
-        <link rel="stylesheet" href="css/variables-8adf115d.css">
-        <link rel="stylesheet" href="css/general-e96d0476.css">
-        <link rel="stylesheet" href="css/chrome-d279d366.css">
-        <link rel="stylesheet" href="css/print-9e4910d8.css" media="print">
-
-        <!-- Fonts -->
-
-        <!-- Highlight.js Stylesheets -->
-        <link rel="stylesheet" id="mdbook-highlight-css" href="highlight-493f70e1.css">
-        <link rel="stylesheet" id="mdbook-tomorrow-night-css" href="tomorrow-night-4c0ae647.css">
-        <link rel="stylesheet" id="mdbook-ayu-highlight-css" href="ayu-highlight-3fdfc3ac.css">
-
-        <!-- Custom theme stylesheets -->
-        <link rel="stylesheet" href="theme/custom-2b7408bf.css">
-
-
-        <!-- Provide site root and default themes to javascript -->
-        <script>
-            const path_to_root = "";
-            const default_light_theme = "light";
-            const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-e71906f7.js";
-        </script>
-        <!-- Start loading toc.js asap -->
-        <script src="toc-7426585f.js"></script>
-    </head>
-    <body>
-    <div id="mdbook-help-container">
-        <div id="mdbook-help-popup">
-            <h2 class="mdbook-help-title">Keyboard shortcuts</h2>
-            <div>
-                <p>Press <kbd>←</kbd> or <kbd>→</kbd> to navigate between chapters</p>
-                <p>Press <kbd>S</kbd> or <kbd>/</kbd> to search in the book</p>
-                <p>Press <kbd>?</kbd> to show this help</p>
-                <p>Press <kbd>Esc</kbd> to hide this help</p>
-            </div>
-        </div>
-    </div>
-    <div id="mdbook-body-container">
-        <!-- Work around some values being stored in localStorage wrapped in quotes -->
-        <script>
-            try {
-                let theme = localStorage.getItem('mdbook-theme');
-                let sidebar = localStorage.getItem('mdbook-sidebar');
-
-                if (theme.startsWith('"') && theme.endsWith('"')) {
-                    localStorage.setItem('mdbook-theme', theme.slice(1, theme.length - 1));
-                }
-
-                if (sidebar.startsWith('"') && sidebar.endsWith('"')) {
-                    localStorage.setItem('mdbook-sidebar', sidebar.slice(1, sidebar.length - 1));
-                }
-            } catch (e) { }
-        </script>
-
-        <!-- Set the theme before any content is loaded, prevents flash -->
-        <script>
-            const default_theme = window.matchMedia("(prefers-color-scheme: dark)").matches ? default_dark_theme : default_light_theme;
-            let theme;
-            try { theme = localStorage.getItem('mdbook-theme'); } catch(e) { }
-            if (theme === null || theme === undefined) { theme = default_theme; }
-            const html = document.documentElement;
-            html.classList.remove('light')
-            html.classList.add(theme);
-            html.classList.add("js");
-        </script>
-
-        <input type="checkbox" id="mdbook-sidebar-toggle-anchor" class="hidden">
-
-        <!-- Hide / unhide sidebar before it is displayed -->
-        <script>
-            let sidebar = null;
-            const sidebar_toggle = document.getElementById("mdbook-sidebar-toggle-anchor");
-            if (document.body.clientWidth >= 1080) {
-                try { sidebar = localStorage.getItem('mdbook-sidebar'); } catch(e) { }
-                sidebar = sidebar || 'visible';
-            } else {
-                sidebar = 'hidden';
-                sidebar_toggle.checked = false;
-            }
-            if (sidebar === 'visible') {
-                sidebar_toggle.checked = true;
-            } else {
-                html.classList.remove('sidebar-visible');
-            }
-        </script>
-
-        <nav id="mdbook-sidebar" class="sidebar" aria-label="Table of contents">
-            <!-- populated by js -->
-            <mdbook-sidebar-scrollbox class="sidebar-scrollbox"></mdbook-sidebar-scrollbox>
-            <noscript>
-                <iframe class="sidebar-iframe-outer" src="toc.html"></iframe>
-            </noscript>
-            <div id="mdbook-sidebar-resize-handle" class="sidebar-resize-handle">
-                <div class="sidebar-resize-indicator"></div>
-            </div>
+          <ul id="site-menu" class="site-menu" popover="auto">
+            <li><a href="#workflows">Workflows</a></li>
+            <li><a href="#benchmarks">Benchmarks</a></li>
+            <li><a href="#architecture">Architecture</a></li>
+            <li><a href="#releases">Releases</a></li>
+            <li><a href="./docs/">Docs</a></li>
+            <li><a href="https://github.com/fike/molock">GitHub</a></li>
+          </ul>
         </nav>
 
-        <div id="mdbook-page-wrapper" class="page-wrapper">
+        <button id="theme-toggle" class="theme-toggle" type="button">
+          <span class="icon-to-dark">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>
+            </svg>
+            <span class="visually-hidden">Switch to dark color scheme</span>
+          </span>
+          <span class="icon-to-light">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="4"/>
+              <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l1.41-1.41M19.07 4.93l1.41 1.41"/>
+            </svg>
+            <span class="visually-hidden">Switch to light color scheme</span>
+          </span>
+        </button>
+      </div>
+    </div>
+  </header>
 
-            <div class="page">
-                <div id="mdbook-menu-bar-hover-placeholder"></div>
-                <div id="mdbook-menu-bar" class="menu-bar sticky">
-                    <div class="left-buttons">
-                        <button id="mdbook-sidebar-toggle" class="icon-button" type="button" title="Toggle Table of Contents" aria-label="Toggle Table of Contents" aria-controls="mdbook-sidebar">
-                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M0 96C0 78.3 14.3 64 32 64H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32C14.3 128 0 113.7 0 96zM0 256c0-17.7 14.3-32 32-32H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32c-17.7 0-32-14.3-32-32zM448 416c0 17.7-14.3 32-32 32H32c-17.7 0-32-14.3-32-32s14.3-32 32-32H416c17.7 0 32 14.3 32 32z"/></svg></span>
-                        </button>
-                        <button id="mdbook-theme-toggle" class="icon-button" type="button" title="Change theme" aria-label="Change theme" aria-haspopup="true" aria-expanded="false" aria-controls="mdbook-theme-list">
-                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M371.3 367.1c27.3-3.9 51.9-19.4 67.2-42.9L600.2 74.1c12.6-19.5 9.4-45.3-7.6-61.2S549.7-4.4 531.1 9.6L294.4 187.2c-24 18-38.2 46.1-38.4 76.1L371.3 367.1zm-19.6 25.4l-116-104.4C175.9 290.3 128 339.6 128 400c0 3.9 .2 7.8 .6 11.6c1.8 17.5-10.2 36.4-27.8 36.4H96c-17.7 0-32 14.3-32 32s14.3 32 32 32H240c61.9 0 112-50.1 112-112c0-2.5-.1-5-.2-7.5z"/></svg></span>
-                        </button>
-                        <ul id="mdbook-theme-list" class="theme-popup" aria-label="Themes" role="menu">
-                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-default_theme">Auto</button></li>
-                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-light">Light</button></li>
-                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-rust">Rust</button></li>
-                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-coal">Coal</button></li>
-                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-navy">Navy</button></li>
-                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-ayu">Ayu</button></li>
-                        </ul>
-                        <button id="mdbook-search-toggle" class="icon-button" type="button" title="Search (`/`)" aria-label="Toggle Searchbar" aria-expanded="false" aria-keyshortcuts="/ s" aria-controls="mdbook-searchbar">
-                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M416 208c0 45.9-14.9 88.3-40 122.7L502.6 457.4c12.5 12.5 12.5 32.8 0 45.3s-32.8 12.5-45.3 0L330.7 376c-34.4 25.2-76.8 40-122.7 40C93.1 416 0 322.9 0 208S93.1 0 208 0S416 93.1 416 208zM208 352c79.5 0 144-64.5 144-144s-64.5-144-144-144S64 128.5 64 208s64.5 144 144 144z"/></svg></span>
-                        </button>
-                    </div>
-
-                    <div class="menu-title">Molock User Guide</div>
-
-                    <div class="right-buttons">
-                        <a href="print.html" title="Print this book" aria-label="Print this book">
-                            <span class=fa-svg id="print-button"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M128 0C92.7 0 64 28.7 64 64v96h64V64H354.7L384 93.3V160h64V93.3c0-17-6.7-33.3-18.7-45.3L400 18.7C388 6.7 371.7 0 354.7 0H128zM384 352v32 64H128V384 368 352H384zm64 32h32c17.7 0 32-14.3 32-32V256c0-35.3-28.7-64-64-64H64c-35.3 0-64 28.7-64 64v96c0 17.7 14.3 32 32 32H64v64c0 35.3 28.7 64 64 64H384c35.3 0 64-28.7 64-64V384zm-16-88c-13.3 0-24-10.7-24-24s10.7-24 24-24s24 10.7 24 24s-10.7 24-24 24z"/></svg></span>
-                        </a>
-                        <a href="https://github.com/fike/molock" title="Git repository" aria-label="Git repository">
-                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 496 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M165.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6zm-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3zm44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9zM244.8 8C106.1 8 0 113.3 0 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C428.2 457.8 496 362.9 496 252 496 113.3 383.5 8 244.8 8zM97.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1zm-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7zm32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1zm-11.4-14.7c-1.6 1-1.6 3.6 0 5.9 1.6 2.3 4.3 3.3 5.6 2.3 1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2z"/></svg></span>
-                        </a>
-                        <a href="https://github.com/fike/molock/edit/main/docs/book/src/introduction.md" title="Suggest an edit" aria-label="Suggest an edit" rel="edit">
-                            <span class=fa-svg id="git-edit-button"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M421.7 220.3l-11.3 11.3-22.6 22.6-205 205c-6.6 6.6-14.8 11.5-23.8 14.1L30.8 511c-8.4 2.5-17.5 .2-23.7-6.1S-1.5 489.7 1 481.2L38.7 353.1c2.6-9 7.5-17.2 14.1-23.8l205-205 22.6-22.6 11.3-11.3 33.9 33.9 62.1 62.1 33.9 33.9zM96 353.9l-9.3 9.3c-.9 .9-1.6 2.1-2 3.4l-25.3 86 86-25.3c1.3-.4 2.5-1.1 3.4-2l9.3-9.3H112c-8.8 0-16-7.2-16-16V353.9zM453.3 19.3l39.4 39.4c25 25 25 65.5 0 90.5l-14.5 14.5-22.6 22.6-11.3 11.3-33.9-33.9-62.1-62.1L314.3 67.7l11.3-11.3 22.6-22.6 14.5-14.5c25-25 65.5-25 90.5 0z"/></svg></span>
-                        </a>
-
-                    </div>
-                </div>
-
-                <div id="mdbook-search-wrapper" class="hidden">
-                    <form id="mdbook-searchbar-outer" class="searchbar-outer">
-                        <div class="search-wrapper">
-                            <input type="search" id="mdbook-searchbar" name="searchbar" placeholder="Search this book ..." aria-controls="mdbook-searchresults-outer" aria-describedby="searchresults-header">
-                            <div class="spinner-wrapper">
-                                <span class=fa-svg id="fa-spin"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M304 48c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zm0 416c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zM48 304c26.5 0 48-21.5 48-48s-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48zm464-48c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zM142.9 437c18.7-18.7 18.7-49.1 0-67.9s-49.1-18.7-67.9 0s-18.7 49.1 0 67.9s49.1 18.7 67.9 0zm0-294.2c18.7-18.7 18.7-49.1 0-67.9S93.7 56.2 75 75s-18.7 49.1 0 67.9s49.1 18.7 67.9 0zM369.1 437c18.7 18.7 49.1 18.7 67.9 0s18.7-49.1 0-67.9s-49.1-18.7-67.9 0s-18.7 49.1 0 67.9z"/></svg></span>
-                            </div>
-                        </div>
-                    </form>
-                    <div id="mdbook-searchresults-outer" class="searchresults-outer hidden">
-                        <div id="mdbook-searchresults-header" class="searchresults-header"></div>
-                        <ul id="mdbook-searchresults">
-                        </ul>
-                    </div>
-                </div>
-
-                <!-- Apply ARIA attributes after the sidebar and the sidebar toggle button are added to the DOM -->
-                <script>
-                    document.getElementById('mdbook-sidebar-toggle').setAttribute('aria-expanded', sidebar === 'visible');
-                    document.getElementById('mdbook-sidebar').setAttribute('aria-hidden', sidebar !== 'visible');
-                    Array.from(document.querySelectorAll('#mdbook-sidebar a')).forEach(function(link) {
-                        link.setAttribute('tabIndex', sidebar === 'visible' ? 0 : -1);
-                    });
-                </script>
-
-                <div id="mdbook-content" class="content">
-                    <main>
-                        <h1 id="introduction"><a class="header" href="#introduction">Introduction</a></h1>
-<p>Molock is a high-performance HTTP mock server written in Rust with Actix-web, designed for CI/CD pipelines, contract testing, and chaos engineering. It combines YAML-based and OpenAPI-driven mocking with native OpenTelemetry traces, metrics, and structured logs.</p>
-<h2 id="core-pillars"><a class="header" href="#core-pillars">Core Pillars</a></h2>
-<p>Molock is built around three engineering principles:</p>
-<ul>
-<li><strong>High Throughput Routing</strong>: Built on Actix-web and a <code>matchit</code> radix-tree router with pre-compiled MiniJinja templates and conditions. On lightweight health/user endpoints it reaches over <code>500k req/s</code> with <code>&lt;10 MiB</code> RAM under concurrency (see <a href="https://github.com/fike/molock/blob/main/BENCHMARKING.md">Benchmarking</a> for hardware and payload methodology).</li>
-<li><strong>Native Observability</strong>: OpenTelemetry is integrated out of the box with OTLP traces, cached metrics, structured JSON logs, and W3C <code>traceparent</code> propagation across reverse proxies and async webhooks.</li>
-<li><strong>Supply Chain &amp; Test Rigor</strong>: Built with strict Test-Driven Development (TDD), <code>&gt;80%</code> CI coverage enforcement, automated AppSec scanning, and <a href="releases.html">SLSA Level 3 provenance</a> on release artifacts.</li>
-</ul>
-<h2 id="architecture"><a class="header" href="#architecture">Architecture</a></h2>
-<p>Incoming HTTP traffic splits between unshadowed internal admin endpoints (<code>/__molock/*</code>) and the mock rule pipeline (<code>matchit</code> routing, regex/JSON Schema matching, response templates, transport fault injection, SSE streaming, reverse proxy with <code>--record</code>, and asynchronous callbacks):</p>
-<pre class="mermaid">flowchart TD
-    Client["HTTP Client"] --&gt; Server["Actix-web HTTP Server"]
-    Server --&gt;|"/__molock/*"| Admin["Admin API &amp; Request Journal"]
-    Server --&gt;|"Mock Traffic"| Router["matchit Radix Router"]
-    Router --&gt; Match{"Rule, Regex &amp; Schema Match?"}
-    Match --&gt;|"Yes"| Exec["Response Executor"]
-    Exec --&gt; Mode{"Response Mode"}
-    Mode --&gt;|"Body / body_file"| Render["MiniJinja Template or Raw Bytes"]
-    Mode --&gt;|"sse"| SSE["SSE Stream"]
-    Mode --&gt;|"fault"| Fault["TCP/HTTP Fault Injection"]
-    Render --&gt; Resp["HTTP Response"]
-    SSE --&gt; Resp
-    Fault --&gt; Resp
-    Exec -.-&gt;|"callbacks"| Hook["Async Webhook Dispatcher"]
-    Match --&gt;|"No + proxy enabled"| Proxy["Upstream Proxy &amp; --record YAML"]
-    Match --&gt;|"No match"| NotFound["404 / 400 Error"]
-    Proxy --&gt; Resp
-    Server -.-&gt;|"OTLP gRPC/HTTP"| OTel["OTel Collector / Jaeger / Prometheus"]
-</pre>
-
-
-                    </main>
-
-                    <nav class="nav-wrapper" aria-label="Page navigation">
-                        <!-- Mobile navigation buttons -->
-
-                            <a rel="next prefetch" href="getting-started.html" class="mobile-nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
-                                <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
-                            </a>
-
-                        <div style="clear: both"></div>
-                    </nav>
-                </div>
+  <main id="main-content">
+    <section class="dossier-hero" aria-labelledby="hero-heading">
+      <div class="container">
+        <div class="hero-grid">
+          <div class="hero-thesis">
+            <p class="hero-eyebrow">Apache-2.0 · Rust + Actix-web · Distroless · SLSA Level 3</p>
+            <h1 id="hero-heading">500k+ req/s HTTP mocking in one 73 MiB distroless Rust binary.</h1>
+            <p class="hero-lead">
+              Built for deterministic CI/CD pipelines, chaos engineering, and AI coding-agent test loops.
+              Zero-copy radix routing, dynamic runtime stubs, OpenAPI 3.x import, SSE, fault injection,
+              native OpenTelemetry, and built-in MCP — using less than 10 MiB of RAM.
+            </p>
+            <div class="hero-actions">
+              <a class="btn-primary" href="./docs/tutorials/quickstart.html">Read Quickstart</a>
+              <a class="btn-secondary" href="#benchmarks">Explore Benchmarks</a>
             </div>
+          </div>
 
-            <nav class="nav-wide-wrapper" aria-label="Page navigation">
-
-                    <a rel="next prefetch" href="getting-started.html" class="nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
-                        <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
-                    </a>
-            </nav>
-
+          <div class="tabs" aria-label="Install Molock">
+            <div class="tablist" focusgroup="tablist nomemory" aria-label="Installation method">
+              <button type="button" id="tab-install-sh" aria-selected="true" focusgroupstart>install.sh</button>
+              <button type="button" id="tab-install-docker">Docker</button>
+              <button type="button" id="tab-install-cargo">Cargo</button>
+            </div>
+            <div role="tabpanel" id="panel-install-sh" aria-labelledby="tab-install-sh" tabindex="0">
+              <div class="panel-inner">
+                <div class="code-bar">
+                  <span>Linux x86_64 &amp; aarch64 (SHA-256 verified)</span>
+                  <button type="button" class="copy-btn" data-copy-target="cmd-install-sh"><span class="copy-label">Copy</span></button>
+                </div>
+                <pre><code id="cmd-install-sh">curl -fsSL https://raw.githubusercontent.com/fike/molock/main/install.sh | sh</code></pre>
+              </div>
+            </div>
+            <div role="tabpanel" id="panel-install-docker" aria-labelledby="tab-install-docker" hidden="until-found">
+              <div class="panel-inner">
+                <div class="code-bar">
+                  <span>Multi-arch distroless (non-root 65532)</span>
+                  <button type="button" class="copy-btn" data-copy-target="cmd-install-docker"><span class="copy-label">Copy</span></button>
+                </div>
+                <pre><code id="cmd-install-docker">docker run --rm -p 8080:8080 ghcr.io/fike/molock:0.4.0</code></pre>
+              </div>
+            </div>
+            <div role="tabpanel" id="panel-install-cargo" aria-labelledby="tab-install-cargo" hidden="until-found">
+              <div class="panel-inner">
+                <div class="code-bar">
+                  <span>crates.io</span>
+                  <button type="button" class="copy-btn" data-copy-target="cmd-install-cargo"><span class="copy-label">Copy</span></button>
+                </div>
+                <pre><code id="cmd-install-cargo">cargo install molock --version 0.4.0</code></pre>
+              </div>
+            </div>
+          </div>
         </div>
 
-        <template id=fa-eye><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M288 32c-80.8 0-145.5 36.8-192.6 80.6C48.6 156 17.3 208 2.5 243.7c-3.3 7.9-3.3 16.7 0 24.6C17.3 304 48.6 356 95.4 399.4C142.5 443.2 207.2 480 288 480s145.5-36.8 192.6-80.6c46.8-43.5 78.1-95.4 93-131.1c3.3-7.9 3.3-16.7 0-24.6c-14.9-35.7-46.2-87.7-93-131.1C433.5 68.8 368.8 32 288 32zM432 256c0 79.5-64.5 144-144 144s-144-64.5-144-144s64.5-144 144-144s144 64.5 144 144zM288 192c0 35.3-28.7 64-64 64c-11.5 0-22.3-3-31.6-8.4c-.2 2.8-.4 5.5-.4 8.4c0 53 43 96 96 96s96-43 96-96s-43-96-96-96c-2.8 0-5.6 .1-8.4 .4c5.3 9.3 8.4 20.1 8.4 31.6z"/></svg></span></template>
-        <template id=fa-eye-slash><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M38.8 5.1C28.4-3.1 13.3-1.2 5.1 9.2S-1.2 34.7 9.2 42.9l592 464c10.4 8.2 25.5 6.3 33.7-4.1s6.3-25.5-4.1-33.7L525.6 386.7c39.6-40.6 66.4-86.1 79.9-118.4c3.3-7.9 3.3-16.7 0-24.6c-14.9-35.7-46.2-87.7-93-131.1C465.5 68.8 400.8 32 320 32c-68.2 0-125 26.3-169.3 60.8L38.8 5.1zM223.1 149.5C248.6 126.2 282.7 112 320 112c79.5 0 144 64.5 144 144c0 24.9-6.3 48.3-17.4 68.7L408 294.5c5.2-11.8 8-24.8 8-38.5c0-53-43-96-96-96c-2.8 0-5.6 .1-8.4 .4c5.3 9.3 8.4 20.1 8.4 31.6c0 10.2-2.4 19.8-6.6 28.3l-90.3-70.8zm223.1 298L373 389.9c-16.4 6.5-34.3 10.1-53 10.1c-79.5 0-144-64.5-144-144c0-6.9 .5-13.6 1.4-20.2L83.1 161.5C60.3 191.2 44 220.8 34.5 243.7c-3.3 7.9-3.3 16.7 0 24.6c14.9 35.7 46.2 87.7 93 131.1C174.5 443.2 239.2 480 320 480c47.8 0 89.9-12.9 126.2-32.5z"/></svg></span></template>
-        <template id=fa-copy><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M502.6 70.63l-61.25-61.25C435.4 3.371 427.2 0 418.7 0H255.1c-35.35 0-64 28.66-64 64l.0195 256C192 355.4 220.7 384 256 384h192c35.2 0 64-28.8 64-64V93.25C512 84.77 508.6 76.63 502.6 70.63zM464 320c0 8.836-7.164 16-16 16H255.1c-8.838 0-16-7.164-16-16L239.1 64.13c0-8.836 7.164-16 16-16h128L384 96c0 17.67 14.33 32 32 32h47.1V320zM272 448c0 8.836-7.164 16-16 16H63.1c-8.838 0-16-7.164-16-16L47.98 192.1c0-8.836 7.164-16 16-16H160V128H63.99c-35.35 0-64 28.65-64 64l.0098 256C.002 483.3 28.66 512 64 512h192c35.2 0 64-28.8 64-64v-32h-47.1L272 448z"/></svg></span></template>
-        <template id=fa-play><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 384 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M73 39c-14.8-9.1-33.4-9.4-48.5-.9S0 62.6 0 80V432c0 17.4 9.4 33.4 24.5 41.9s33.7 8.1 48.5-.9L361 297c14.3-8.7 23-24.2 23-41s-8.7-32.2-23-41L73 39z"/></svg></span></template>
-        <template id=fa-clock-rotate-left><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M75 75L41 41C25.9 25.9 0 36.6 0 57.9V168c0 13.3 10.7 24 24 24H134.1c21.4 0 32.1-25.9 17-41l-30.8-30.8C155 85.5 203 64 256 64c106 0 192 86 192 192s-86 192-192 192c-40.8 0-78.6-12.7-109.7-34.4c-14.5-10.1-34.4-6.6-44.6 7.9s-6.6 34.4 7.9 44.6C151.2 495 201.7 512 256 512c141.4 0 256-114.6 256-256S397.4 0 256 0C185.3 0 121.3 28.7 75 75zm181 53c-13.3 0-24 10.7-24 24V256c0 6.4 2.5 12.5 7 17l72 72c9.4 9.4 24.6 9.4 33.9 0s9.4-24.6 0-33.9l-65-65V152c0-13.3-10.7-24-24-24z"/></svg></span></template>
+        <div class="metric-strip" aria-label="Verified v0.4.0 release telemetry">
+          <div class="metric-card">
+            <div class="metric-value metric-accent">516,497</div>
+            <div class="metric-label">req/s @ c=100 (GET /users/123)</div>
+          </div>
+          <div class="metric-card">
+            <div class="metric-value metric-accent">8.0 MiB</div>
+            <div class="metric-label">post-load RAM (9.4 MiB w/ journal)</div>
+          </div>
+          <div class="metric-card">
+            <div class="metric-value">73.3 MiB</div>
+            <div class="metric-label">distroless image (−57.2% vs slim)</div>
+          </div>
+          <div class="metric-card">
+            <div class="metric-value">7.5 ms</div>
+            <div class="metric-label">native process startup (median)</div>
+          </div>
+          <div class="metric-card">
+            <div class="metric-value">0 errors</div>
+            <div class="metric-label">25M+ keep-alive reqs verified</div>
+          </div>
+        </div>
+      </div>
+    </section>
 
+    <section id="workflows" class="dossier-section" aria-labelledby="workflows-heading">
+      <div class="container">
+        <div class="section-header">
+          <p class="section-kicker">Workflows</p>
+          <h2 id="workflows-heading">Built for contract mocks, chaos drills, and AI agent CI loops</h2>
+          <p>Switch between declarative YAML, OpenAPI imports, isolated runtime stubs, TCP fault injection, and native MCP tooling without leaving one binary.</p>
+        </div>
 
+        <div class="tabs">
+          <div class="tablist" focusgroup="tablist nomemory" aria-label="Molock workflows">
+            <button type="button" id="tab-wf-openapi" aria-selected="true" focusgroupstart>YAML &amp; OpenAPI</button>
+            <button type="button" id="tab-wf-stubs">Dynamic Stubs &amp; Sessions</button>
+            <button type="button" id="tab-wf-chaos">Chaos Faults &amp; SSE</button>
+            <button type="button" id="tab-wf-mcp">Native MCP &amp; AI Agents</button>
+          </div>
 
-        <script>
-            window.playground_copyable = true;
-        </script>
+          <div role="tabpanel" id="panel-wf-openapi" aria-labelledby="tab-wf-openapi" tabindex="0">
+            <div class="panel-inner">
+              <div class="code-bar">
+                <span>Import, validate, inspect precedence, and run</span>
+                <button type="button" class="copy-btn" data-copy-target="code-wf-openapi"><span class="copy-label">Copy</span></button>
+              </div>
+              <pre><code id="code-wf-openapi"><span class="code-comment"># Generate mocks from OpenAPI 3.0/3.1 and validate offline in CI</span>
+molock import --openapi ./openapi.yaml --output ./molock.yaml
+molock validate --config ./molock.yaml --format json
+molock routes --config ./molock.yaml
+molock --config ./molock.yaml --hot-reload --seed 42</code></pre>
+            </div>
+          </div>
 
+          <div role="tabpanel" id="panel-wf-stubs" aria-labelledby="tab-wf-stubs" hidden="until-found">
+            <div class="panel-inner">
+              <div class="code-bar">
+                <span>Lock-free ArcSwap runtime overrides &amp; parallel session isolation</span>
+                <button type="button" class="copy-btn" data-copy-target="code-wf-stubs"><span class="copy-label">Copy</span></button>
+              </div>
+              <pre><code id="code-wf-stubs"><span class="code-comment"># Push a live stub that survives --hot-reload</span>
+curl -X PUT http://127.0.0.1:8080/__molock/endpoints/Health \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"Health","method":"GET","path":"/health","responses":[{"status":200,"body":"{\"ok\":true}","default":true}]}'
 
-        <script src="elasticlunr-ef4e11c1.min.js"></script>
-        <script src="mark-09e88c2c.min.js"></script>
-        <script src="searcher-09f2665d.js"></script>
+<span class="code-comment"># Namespace journal and stateful counters per test worker</span>
+curl -H 'X-Molock-Session: worker-7' http://127.0.0.1:8080/health
+curl -X POST http://127.0.0.1:8080/__molock/state/reset \
+  -H 'Content-Type: application/json' -d '{"session":"worker-7"}'</code></pre>
+            </div>
+          </div>
 
-        <script src="clipboard-1626706a.min.js"></script>
-        <script src="highlight-abc7f01d.js"></script>
-        <script src="book-609e4cb8.js"></script>
+          <div role="tabpanel" id="panel-wf-chaos" aria-labelledby="tab-wf-chaos" hidden="until-found">
+            <div class="panel-inner">
+              <div class="code-bar">
+                <span>Low-level TCP faults &amp; incremental Server-Sent Events</span>
+                <button type="button" class="copy-btn" data-copy-target="code-wf-chaos"><span class="copy-label">Copy</span></button>
+              </div>
+              <pre><code id="code-wf-chaos">endpoints:
+  - name: "Truncated Upstream"
+    method: GET
+    path: "/unstable"
+    responses:
+      - status: 200
+        fault:
+          type: slow_drip
+          chunk_bytes: 16
+          chunk_delay: 100ms
+        default: true
+  - name: "Event Stream"
+    method: GET
+    path: "/events"
+    responses:
+      - status: 200
+        sse:
+          - { event: "tick", data: "one", delay: "50ms" }
+          - { event: "tick", data: "two", delay: "50ms" }</code></pre>
+            </div>
+          </div>
 
-        <!-- Custom JS scripts -->
-        <script src="theme/mermaid-zoom-370e4dc1.js"></script>
-        <script src="mermaid-eefea253.min.js"></script>
-        <script src="mermaid-init-53b67c53.js"></script>
+          <div role="tabpanel" id="panel-wf-mcp" aria-labelledby="tab-wf-mcp" hidden="until-found">
+            <div class="panel-inner">
+              <div class="code-bar">
+                <span>Install Apache-2.0 Agent Pack &amp; run stdio or HTTP/SSE MCP</span>
+                <button type="button" class="copy-btn" data-copy-target="code-wf-mcp"><span class="copy-label">Copy</span></button>
+              </div>
+              <pre><code id="code-wf-mcp"><span class="code-comment"># Install 4 Molock skills, specialist subagent, and idempotent .mcp.json</span>
+molock init --agents --admin-url http://127.0.0.1:8080/__molock
 
+<span class="code-comment"># Zero-dep stdio JSON-RPC 2.0 server (or use POST /__molock/mcp)</span>
+molock mcp --admin-url http://127.0.0.1:8080/__molock</code></pre>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
 
+    <section id="benchmarks" class="dossier-section" aria-labelledby="benchmarks-heading">
+      <div class="container">
+        <div class="section-header">
+          <p class="section-kicker">Empirical Benchmarks</p>
+          <h2 id="benchmarks-heading">Apples-to-apples Docker comparison across 6 HTTP mock servers</h2>
+          <p>Identical limits (<code>--network=host --cpus=4 --memory=2g</code>), logs set to <code>error</code>, HTTP/1.1 keep-alive (<code>1s</code> warmup @ <code>c=32</code>, <code>3s</code>/endpoint), zero errors and zero reconnects across all 7 runs on AMD RYZEN AI MAX+ 395.</p>
+        </div>
 
+        <div class="chart-grid">
+          <figure id="chart-rps-c100" class="calibration-plate chart-plate">
+            <div class="plate-header">
+              <span class="plate-title">THROUGHPUT · c=100 · GET /users/123</span>
+              <div class="plate-header-actions">
+                <span class="plate-status">516,497 req/s</span>
+                <button type="button" class="chart-zoom-btn" data-zoom-target="chart-rps-c100" aria-label="Zoom chart: Throughput at c=100">Zoom</button>
+              </div>
+            </div>
+            <ol class="chart-list">
+              <li class="chart-row"><span class="chart-row-label">Molock (j=0)</span><span class="chart-track"><svg class="chart-bar-svg" viewBox="0 0 100 18" preserveAspectRatio="none" aria-hidden="true"><rect class="bar-fill-accent" x="0" y="0" width="100" height="18"/></svg></span><span class="chart-row-val delta-good">516,497</span></li>
+              <li class="chart-row"><span class="chart-row-label">Molock (j=1000)</span><span class="chart-track"><svg class="chart-bar-svg" viewBox="0 0 100 18" preserveAspectRatio="none" aria-hidden="true"><rect class="bar-fill-accent" x="0" y="0" width="83.76" height="18"/></svg></span><span class="chart-row-val delta-good">432,620</span></li>
+              <li class="chart-row"><span class="chart-row-label">MockServer (ZGC)</span><span class="chart-track"><svg class="chart-bar-svg" viewBox="0 0 100 18" preserveAspectRatio="none" aria-hidden="true"><rect class="bar-fill-muted" x="0" y="0" width="64.16" height="18"/></svg></span><span class="chart-row-val">331,383</span></li>
+              <li class="chart-row"><span class="chart-row-label">Hoverfly (Go)</span><span class="chart-track"><svg class="chart-bar-svg" viewBox="0 0 100 18" preserveAspectRatio="none" aria-hidden="true"><rect class="bar-fill-muted" x="0" y="0" width="39.24" height="18"/></svg></span><span class="chart-row-val">202,674</span></li>
+              <li class="chart-row"><span class="chart-row-label">WireMock (Java)</span><span class="chart-track"><svg class="chart-bar-svg" viewBox="0 0 100 18" preserveAspectRatio="none" aria-hidden="true"><rect class="bar-fill-muted" x="0" y="0" width="10.31" height="18"/></svg></span><span class="chart-row-val">53,270</span></li>
+              <li class="chart-row"><span class="chart-row-label">Prism (Node)*</span><span class="chart-track"><svg class="chart-bar-svg" viewBox="0 0 100 18" preserveAspectRatio="none" aria-hidden="true"><rect class="bar-fill-muted" x="0" y="0" width="2.79" height="18"/></svg></span><span class="chart-row-val">14,427</span></li>
+              <li class="chart-row"><span class="chart-row-label">Mockoon (Node)</span><span class="chart-track"><svg class="chart-bar-svg" viewBox="0 0 100 18" preserveAspectRatio="none" aria-hidden="true"><rect class="bar-fill-muted" x="0" y="0" width="0.53" height="18"/></svg></span><span class="chart-row-val">2,743</span></li>
+            </ol>
+            <p class="plate-note">Higher is better (req/s). Molock distroless delivers 1.6x–188x throughput vs. competitors.</p>
+          </figure>
+
+          <figure id="chart-ram" class="calibration-plate chart-plate">
+            <div class="plate-header">
+              <span class="plate-title">POST-LOAD RAM FOOTPRINT (MiB)</span>
+              <div class="plate-header-actions">
+                <span class="plate-status">8.0 MiB</span>
+                <button type="button" class="chart-zoom-btn" data-zoom-target="chart-ram" aria-label="Zoom chart: Post-load RAM footprint">Zoom</button>
+              </div>
+            </div>
+            <ol class="chart-list">
+              <li class="chart-row"><span class="chart-row-label">Molock (j=0)</span><span class="chart-track"><svg class="chart-bar-svg" viewBox="0 0 100 18" preserveAspectRatio="none" aria-hidden="true"><rect class="bar-fill-accent" x="0" y="0" width="0.79" height="18"/></svg></span><span class="chart-row-val delta-good">8.0 MiB</span></li>
+              <li class="chart-row"><span class="chart-row-label">Molock (j=1000)</span><span class="chart-track"><svg class="chart-bar-svg" viewBox="0 0 100 18" preserveAspectRatio="none" aria-hidden="true"><rect class="bar-fill-accent" x="0" y="0" width="0.93" height="18"/></svg></span><span class="chart-row-val delta-good">9.4 MiB</span></li>
+              <li class="chart-row"><span class="chart-row-label">Hoverfly (Go)</span><span class="chart-track"><svg class="chart-bar-svg" viewBox="0 0 100 18" preserveAspectRatio="none" aria-hidden="true"><rect class="bar-fill-muted" x="0" y="0" width="2.22" height="18"/></svg></span><span class="chart-row-val">22.6 MiB</span></li>
+              <li class="chart-row"><span class="chart-row-label">Prism (Node)*</span><span class="chart-track"><svg class="chart-bar-svg" viewBox="0 0 100 18" preserveAspectRatio="none" aria-hidden="true"><rect class="bar-fill-muted" x="0" y="0" width="14.27" height="18"/></svg></span><span class="chart-row-val">145.0 MiB</span></li>
+              <li class="chart-row"><span class="chart-row-label">WireMock (Java)</span><span class="chart-track"><svg class="chart-bar-svg" viewBox="0 0 100 18" preserveAspectRatio="none" aria-hidden="true"><rect class="bar-fill-signal" x="0" y="0" width="51.46" height="18"/></svg></span><span class="chart-row-val">522.8 MiB</span></li>
+              <li class="chart-row"><span class="chart-row-label">Mockoon (Node)</span><span class="chart-track"><svg class="chart-bar-svg" viewBox="0 0 100 18" preserveAspectRatio="none" aria-hidden="true"><rect class="bar-fill-signal" x="0" y="0" width="61.60" height="18"/></svg></span><span class="chart-row-val">625.9 MiB</span></li>
+              <li class="chart-row"><span class="chart-row-label">MockServer (ZGC)</span><span class="chart-track"><svg class="chart-bar-svg" viewBox="0 0 100 18" preserveAspectRatio="none" aria-hidden="true"><rect class="bar-fill-signal" x="0" y="0" width="100" height="18"/></svg></span><span class="chart-row-val">1016.0 MiB</span></li>
+            </ol>
+            <p class="plate-note">Lower is better. MockServer uses 127.3x more RAM than Molock (journal=0).</p>
+          </figure>
+
+          <figure id="chart-p99" class="calibration-plate chart-plate">
+            <div class="plate-header">
+              <span class="plate-title">TAIL LATENCY p99 · c=100 · GET /users/123</span>
+              <div class="plate-header-actions">
+                <span class="plate-status">0.279 ms</span>
+                <button type="button" class="chart-zoom-btn" data-zoom-target="chart-p99" aria-label="Zoom chart: Tail latency p99 at c=100">Zoom</button>
+              </div>
+            </div>
+            <ol class="chart-list">
+              <li class="chart-row"><span class="chart-row-label">Molock (j=0)</span><span class="chart-track"><svg class="chart-bar-svg" viewBox="0 0 100 18" preserveAspectRatio="none" aria-hidden="true"><rect class="bar-fill-accent" x="0" y="0" width="0.36" height="18"/></svg></span><span class="chart-row-val delta-good">0.279 ms</span></li>
+              <li class="chart-row"><span class="chart-row-label">Molock (j=1000)</span><span class="chart-track"><svg class="chart-bar-svg" viewBox="0 0 100 18" preserveAspectRatio="none" aria-hidden="true"><rect class="bar-fill-accent" x="0" y="0" width="0.53" height="18"/></svg></span><span class="chart-row-val delta-good">0.415 ms</span></li>
+              <li class="chart-row"><span class="chart-row-label">MockServer (ZGC)</span><span class="chart-track"><svg class="chart-bar-svg" viewBox="0 0 100 18" preserveAspectRatio="none" aria-hidden="true"><rect class="bar-fill-muted" x="0" y="0" width="0.71" height="18"/></svg></span><span class="chart-row-val">0.551 ms</span></li>
+              <li class="chart-row"><span class="chart-row-label">Hoverfly (Go)</span><span class="chart-track"><svg class="chart-bar-svg" viewBox="0 0 100 18" preserveAspectRatio="none" aria-hidden="true"><rect class="bar-fill-muted" x="0" y="0" width="3.34" height="18"/></svg></span><span class="chart-row-val">2.603 ms</span></li>
+              <li class="chart-row"><span class="chart-row-label">Prism (Node)*</span><span class="chart-track"><svg class="chart-bar-svg" viewBox="0 0 100 18" preserveAspectRatio="none" aria-hidden="true"><rect class="bar-fill-muted" x="0" y="0" width="10.12" height="18"/></svg></span><span class="chart-row-val">7.893 ms</span></li>
+              <li class="chart-row"><span class="chart-row-label">Mockoon (Node)</span><span class="chart-track"><svg class="chart-bar-svg" viewBox="0 0 100 18" preserveAspectRatio="none" aria-hidden="true"><rect class="bar-fill-signal" x="0" y="0" width="94.49" height="18"/></svg></span><span class="chart-row-val">73.702 ms</span></li>
+              <li class="chart-row"><span class="chart-row-label">WireMock (Java)</span><span class="chart-track"><svg class="chart-bar-svg" viewBox="0 0 100 18" preserveAspectRatio="none" aria-hidden="true"><rect class="bar-fill-signal" x="0" y="0" width="100" height="18"/></svg></span><span class="chart-row-val">78.000 ms</span></li>
+            </ol>
+            <p class="plate-note">Lower is better (ms). MockServer p999 spikes to ~10.9 ms vs. 0.349 ms on Molock (j=0).</p>
+          </figure>
+
+          <figure id="chart-image" class="calibration-plate chart-plate">
+            <div class="plate-header">
+              <span class="plate-title">DOCKER IMAGE SIZE (MiB)</span>
+              <div class="plate-header-actions">
+                <span class="plate-status plate-status-signal">−57.2% SLIM → DISTROLESS</span>
+                <button type="button" class="chart-zoom-btn" data-zoom-target="chart-image" aria-label="Zoom chart: Docker image size">Zoom</button>
+              </div>
+            </div>
+            <ol class="chart-list">
+              <li class="chart-row"><span class="chart-row-label">Hoverfly (Go)</span><span class="chart-track"><svg class="chart-bar-svg" viewBox="0 0 100 18" preserveAspectRatio="none" aria-hidden="true"><rect class="bar-fill-muted" x="0" y="0" width="8.69" height="18"/></svg></span><span class="chart-row-val">41.6 MiB</span></li>
+              <li class="chart-row"><span class="chart-row-label">Molock (distroless)</span><span class="chart-track"><svg class="chart-bar-svg" viewBox="0 0 100 18" preserveAspectRatio="none" aria-hidden="true"><rect class="bar-fill-accent" x="0" y="0" width="15.32" height="18"/></svg></span><span class="chart-row-val delta-good">73.3 MiB</span></li>
+              <li class="chart-row"><span class="chart-row-label">Prism (Node)</span><span class="chart-track"><svg class="chart-bar-svg" viewBox="0 0 100 18" preserveAspectRatio="none" aria-hidden="true"><rect class="bar-fill-muted" x="0" y="0" width="57.13" height="18"/></svg></span><span class="chart-row-val">273.4 MiB</span></li>
+              <li class="chart-row"><span class="chart-row-label">WireMock (Java)</span><span class="chart-track"><svg class="chart-bar-svg" viewBox="0 0 100 18" preserveAspectRatio="none" aria-hidden="true"><rect class="bar-fill-signal" x="0" y="0" width="92.52" height="18"/></svg></span><span class="chart-row-val">442.8 MiB</span></li>
+              <li class="chart-row"><span class="chart-row-label">Mockoon (Node)</span><span class="chart-track"><svg class="chart-bar-svg" viewBox="0 0 100 18" preserveAspectRatio="none" aria-hidden="true"><rect class="bar-fill-signal" x="0" y="0" width="95.13" height="18"/></svg></span><span class="chart-row-val">455.3 MiB</span></li>
+              <li class="chart-row"><span class="chart-row-label">MockServer (Java)</span><span class="chart-track"><svg class="chart-bar-svg" viewBox="0 0 100 18" preserveAspectRatio="none" aria-hidden="true"><rect class="bar-fill-signal" x="0" y="0" width="100" height="18"/></svg></span><span class="chart-row-val">478.6 MiB</span></li>
+            </ol>
+            <p class="plate-note">Lower is better. No shell, no curl — probes via native <code>molock healthcheck</code>.</p>
+          </figure>
+        </div>
+
+        <div tabindex="0" role="region" aria-labelledby="bench-summary-caption" class="table-wrapper">
+          <table class="data-table">
+            <caption id="bench-summary-caption" class="table-caption">Comparative Docker benchmark summary (c=100, GET /users/123). *Prism 5.15.10 ran with --multiprocess=false to avoid an upstream Node crash.</caption>
+            <thead>
+              <tr>
+                <th>Server</th>
+                <th class="num">Req/s (c=100)</th>
+                <th class="num">p99 (ms)</th>
+                <th class="num">RAM (MiB)</th>
+                <th class="num">Image (MiB)</th>
+                <th class="num">k req/s / MiB</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr class="is-highlight"><th>Molock (journal=0)</th><td class="num">516,497</td><td class="num">0.279</td><td class="num">8.0</td><td class="num">73.3</td><td class="num">64.7</td></tr>
+              <tr class="is-highlight"><th>Molock (journal=1000)</th><td class="num">432,620</td><td class="num">0.415</td><td class="num">9.4</td><td class="num">73.3</td><td class="num">46.1</td></tr>
+              <tr><th>MockServer (ZGC)</th><td class="num">331,383</td><td class="num">0.551</td><td class="num">1016.0</td><td class="num">478.6</td><td class="num">0.33</td></tr>
+              <tr><th>Hoverfly (Go)</th><td class="num">202,674</td><td class="num">2.603</td><td class="num">22.6</td><td class="num">41.6</td><td class="num">9.0</td></tr>
+              <tr><th>WireMock (Java)</th><td class="num">53,270</td><td class="num">78.000</td><td class="num">522.8</td><td class="num">442.8</td><td class="num">0.10</td></tr>
+              <tr><th>Stoplight Prism (Node)*</th><td class="num">14,427</td><td class="num">7.893</td><td class="num">145.0</td><td class="num">273.4</td><td class="num">0.10</td></tr>
+              <tr><th>Mockoon CLI (Node)</th><td class="num">2,743</td><td class="num">73.702</td><td class="num">625.9</td><td class="num">455.3</td><td class="num">0.004</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="inline-cta-row">
+          <a class="btn-secondary" href="./docs/reference/benchmarks.html">Full Methodology &amp; Criterion Results</a>
+        </div>
+      </div>
+    </section>
+
+    <section id="architecture" class="dossier-section" aria-labelledby="architecture-heading">
+      <div class="container">
+        <div class="section-header">
+          <p class="section-kicker">Architecture &amp; Security</p>
+          <h2 id="architecture-heading">Clean isolation between mock traffic, control plane, and supply chain</h2>
+          <p>Every feature is designed around predictable latency, bounded memory, and verifiable provenance.</p>
+        </div>
+
+        <div class="arch-grid">
+          <article class="arch-card">
+            <h3>Radix-Tree Routing &amp; ArcSwap</h3>
+            <p><code>matchit</code> lookup in ~43–53 ns across 10–1,000 routes, with lock-free <code>ArcSwap</code> updates for <code>--hot-reload</code> and dynamic stubs.</p>
+          </article>
+          <article class="arch-card">
+            <h3>Isolated Control Plane</h3>
+            <p>Admin API (<code>/__molock/*</code>), Swagger UI, bounded request journal, and optional dedicated <code>admin_port</code> with <code>X-Molock-Session</code> scoping.</p>
+          </article>
+          <article class="arch-card">
+            <h3>Native OpenTelemetry</h3>
+            <p>Bounded-cardinality OTLP traces, metrics, and structured JSON logs (1 self-contained <code>INFO</code> event / request) with W3C <code>traceparent</code> propagation.</p>
+          </article>
+          <article class="arch-card">
+            <h3>Hardened Delivery</h3>
+            <p>Distroless non-root image, <code>molock healthcheck</code>, SLSA Level 3 provenance (<code>x86_64</code> + <code>aarch64</code>), Cosign signatures, SPDX &amp; CycloneDX SBOMs.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="releases" class="dossier-section" aria-labelledby="releases-heading">
+      <div class="container">
+        <div class="section-header">
+          <p class="section-kicker">Releases</p>
+          <h2 id="releases-heading">Signed multi-arch releases &amp; Di&aacute;taxis documentation</h2>
+          <p>Every release ships with verifiable checksums, Cosign bundles, SBOMs, and crates.io packages.</p>
+        </div>
+
+        <div class="release-list">
+          <div class="release-row">
+            <div class="release-meta">
+              <strong>v0.4.0 (Latest)</strong>
+              <span>2026-12-30 · Native MCP, Agent Pack, Dynamic Stubs, Sessions, Seed, CORS, Distroless 73.3 MiB, ARM64</span>
+            </div>
+            <div class="release-links">
+              <a href="https://github.com/fike/molock/releases/tag/v0.4.0">GitHub Release</a>
+              <a href="https://crates.io/crates/molock/0.4.0">crates.io</a>
+              <a href="./docs/reference/releases.html">Release Notes</a>
+            </div>
+          </div>
+          <div class="release-row">
+            <div class="release-meta">
+              <strong>v0.3.0</strong>
+              <span>2026-12-08 · Radix-tree router, OpenAPI 3.x, MiniJinja, Fault Injection, SSE, Proxy Recorder</span>
+            </div>
+            <div class="release-links">
+              <a href="https://github.com/fike/molock/releases/tag/v0.3.0">GitHub Release</a>
+              <a href="https://crates.io/crates/molock/0.3.0">crates.io</a>
+              <a href="./docs/reference/releases.html">Notes</a>
+            </div>
+          </div>
+        </div>
+
+        <div class="inline-cta-row">
+          <a class="btn-primary" href="./docs/">Open Di&aacute;taxis Documentation Hub</a>
+          <a class="btn-secondary" href="./docs/security/threat-model.html">Security Threat Model</a>
+          <a class="btn-secondary" href="./docs/adr/">Architecture Decisions (ADRs)</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="chart-lightbox" class="chart-lightbox" closedby="any" aria-labelledby="chart-lightbox-title">
+    <div class="lightbox-header">
+      <h2 id="chart-lightbox-title">Benchmark Chart</h2>
+      <form method="dialog">
+        <button type="submit" class="lightbox-close" autofocus>Close</button>
+      </form>
     </div>
-    </body>
+    <div id="chart-lightbox-stage" class="lightbox-stage"></div>
+  </dialog>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <p>Molock — Open-source under <a href="https://github.com/fike/molock/blob/main/LICENSE">Apache License 2.0</a>.</p>
+      <ul class="footer-links">
+        <li><a href="./docs/">Docs</a></li>
+        <li><a href="./docs/security/threat-model.html">Security</a></li>
+        <li><a href="./docs/adr/">ADRs</a></li>
+        <li><a href="https://github.com/fike/molock">GitHub</a></li>
+      </ul>
+    </div>
+  </footer>
+</body>
 </html>
