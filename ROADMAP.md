@@ -47,15 +47,15 @@ See [CHANGELOG.md](CHANGELOG.md) for detailed release notes.
 - [x] **Complete Hot-Reload & Deployment Env Parity**: Watch referenced `body_file`, `schema_file`, and `openapi_specs` files, reload global `proxy` config atomically via `ArcSwap`, and honor documented container/Helm environment variables (`RUST_LOG`, `MOLOCK_CONFIG_PATH`, `MOLOCK_ENABLE_HOT_RELOAD`).
 
 ### Agentic Testing, Dynamic Stubs & Distribution ([#89](https://github.com/fike/molock/issues/89))
-- [ ] **Session / Tenant Isolation**: Namespace `RequestJournal` and `StateManager` counters by an optional `X-Molock-Session` header for parallel test workers and AI-agent CI loops.
-- [ ] **Dynamic Runtime Stub Admin API**: Manage live route overrides over HTTP (`POST`/`PUT`/`DELETE /__molock/endpoints`) backed by lock-free `ArcSwap<RuleEngine>`.
-- [ ] **Deterministic Chaos Seed**: Support `--seed <u64>` for reproducible probabilistic faults, delays, and randomized template outputs.
-- [ ] **Native CORS Support**: Add optional `server.cors` configuration for browser preflight (`OPTIONS`) and frontend E2E test suites.
-- [ ] **Distribution & Dependency Follow-ups**: Ship native Linux `aarch64` (`arm64`) release tarballs in `.github/workflows/release.yml` and evaluate migrating `chrono` (`RUSTSEC-2026-0543`) to `jiff` or `time`.
+- [x] **Session / Tenant Isolation**: Namespace `RequestJournal` and `StateManager` counters by an optional `X-Molock-Session` header for parallel test workers and AI-agent CI loops.
+- [x] **Dynamic Runtime Stub Admin API**: Manage live route overrides over HTTP (`POST`/`PUT`/`DELETE /__molock/endpoints`) backed by lock-free `ArcSwap<RuleEngine>`.
+- [x] **Deterministic Chaos Seed**: Support `--seed <u64>` for reproducible probabilistic faults, delays, and randomized template outputs.
+- [x] **Native CORS Support**: Add optional `server.cors` configuration for browser preflight (`OPTIONS`) and frontend E2E test suites.
+- [x] **Distribution & Dependency Follow-ups**: Ship native Linux `aarch64` (`arm64`) release tarballs in `.github/workflows/release.yml` and evaluate migrating `chrono` (`RUSTSEC-2026-0543`) to `jiff` or `time`.
 
 ### CI Diagnostics, Stateful Workflows & Contract Validation
 High-leverage capabilities that close core gaps with industry mock servers while preserving Molock's lean, deterministic, single-binary Rust architecture:
-- [ ] **CLI Diagnostics & Editor Schema ([#126](https://github.com/fike/molock/issues/126))**: Add `molock validate --config <file>` (`text`/`json` dry-run CI gate), `molock routes` (compiled precedence inspection), and `molock schema` (YAML JSON Schema export for IDE autocomplete).
+- [x] **CLI Diagnostics & Editor Schema ([#126](https://github.com/fike/molock/issues/126))**: Add `molock validate --config <file>` (`text`/`json` dry-run CI gate), `molock routes` (compiled precedence inspection), and `molock schema` (YAML JSON Schema export for IDE autocomplete).
 - [ ] **Near-Miss Matching Diagnostics**: Explain unmatched `404` responses (and record near-miss diffs in `RequestJournal`) by highlighting the closest candidate rules and the exact predicate (`method`, `path_regex`, `headers_regex`, `query_regex`, or JSON Schema) that failed.
 - [ ] **Cross-Endpoint Stateful Scenarios (FSM) & Lightweight In-Memory CRUD**: Support named scenario state transitions shared across endpoints (e.g., `POST /login` transitioning `logged_out` → `logged_in` for `GET /me`) and optional bounded in-memory CRUD buckets for multi-step integration tests.
 - [ ] **Proxy Contract Drift Validation**: Validate both inbound requests and live upstream proxy responses against `openapi_specs`, surfacing contract violations in response headers, `RequestJournal`, and OpenTelemetry metrics.

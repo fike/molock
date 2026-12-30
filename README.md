@@ -55,13 +55,13 @@ graph TD
 
 ### Installation
 
-**Standalone binary installer (Linux `x86_64`, SHA-256 verified):**
+**Standalone binary installer (Linux `x86_64` & `aarch64`/`arm64`, SHA-256 verified):**
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/fike/molock/main/install.sh | sh
 ```
 
-*(Pre-built ARM64/macOS tarballs are tracked in [#89](https://github.com/fike/molock/issues/89). On macOS or ARM64, use `cargo install molock` or the multi-arch Docker image below.)*
+*(On macOS or other platforms, use `cargo install molock` or the multi-arch Docker image below.)*
 
 **Install via Cargo:**
 

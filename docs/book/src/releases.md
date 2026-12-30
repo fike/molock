@@ -14,7 +14,9 @@ All official Molock releases ship with GitHub Release tarballs, SLSA Level 3 bui
 
 ## Verify SLSA Level 3 Release Binaries
 
-Download a pre-built Linux `x86_64` tarball and verify its SLSA provenance:
+Upcoming `v0.4.0+` releases publish both `x86_64-unknown-linux-gnu` and `aarch64-unknown-linux-gnu` tarballs verified against a multi-subject `multiple.intoto.jsonl` provenance file.
+
+For `v0.3.0`, download the pre-built Linux `x86_64` tarball and verify its SLSA provenance:
 
 ```bash
 curl -LO https://github.com/fike/molock/releases/download/v0.3.0/molock-v0.3.0-x86_64-unknown-linux-gnu.tar.gz

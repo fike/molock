@@ -156,7 +156,7 @@ export default definePipeline({
     step("test-integration", {
       depends_on: ["test-unit"],
       command: ["cargo", "test", "--features", "otel", "--tests", "--", "--test-threads=1"],
-      inputs: ["Cargo.toml", "Cargo.lock", "src/**/*.rs", "tests/**/*.rs", "config/**/*"],
+      inputs: ["Cargo.toml", "Cargo.lock", "src/**/*.rs", "tests/**/*.rs", "config/**/*", "install.sh"],
       env_allowlist: ["CARGO_TARGET_DIR"],
       distiller: "cargo",
       resources: { vcpus: 4, memory_mb: 4096, timeout_ms: 360000 },
@@ -176,7 +176,7 @@ export default definePipeline({
         "--",
         "--test-threads=1",
       ],
-      inputs: ["Cargo.toml", "Cargo.lock", "src/**/*.rs", "tests/**/*.rs", "config/**/*"],
+      inputs: ["Cargo.toml", "Cargo.lock", "src/**/*.rs", "tests/**/*.rs", "config/**/*", "install.sh"],
       env_allowlist: ["CARGO_TARGET_DIR"],
       resources: { vcpus: 4, memory_mb: 4096, timeout_ms: 480000 },
     }),
