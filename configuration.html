@@ -35,7 +35,7 @@
             const path_to_root = "";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-c285e989.js";
+            window.path_to_searchindex_js = "searchindex-9e94a7f9.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="toc-9051d833.js"></script>
@@ -279,6 +279,24 @@
 </tbody>
 </table>
 </div>
+<h2 id="cli-diagnostics--editor-json-schema"><a class="header" href="#cli-diagnostics--editor-json-schema">CLI Diagnostics &amp; Editor JSON Schema</a></h2>
+<p>Use Molock’s offline diagnostic subcommands in CI pipelines and local editor loops without binding sockets or initializing telemetry:</p>
+<pre><code class="language-bash"># Dry-run config validation (text or structured JSON; exits non-zero on error)
+molock validate --config config/molock-config.yaml
+molock validate --config config/molock-config.yaml --format json
+
+# Inspect compiled routes in effective RuleMatcher precedence order
+molock routes --config config/molock-config.yaml
+molock routes --config config/molock-config.yaml --format json
+
+# Export Draft 2020-12 JSON Schema for IDE autocomplete &amp; inline validation
+molock schema --output molock-config.schema.json
+</code></pre>
+<p>To enable autocomplete and validation in VS Code / JetBrains with YAML Language Server, reference the exported schema at the top of your config file:</p>
+<pre><code class="language-yaml"># yaml-language-server: $schema=./molock-config.schema.json
+server:
+  port: 8080
+</code></pre>
 <p>Continue to <a href="advanced-mocking.html">Advanced Mocking</a> for chaos fault injection, stateful retries, SSE streaming, OpenAPI import, upstream proxying, and async webhook callbacks.</p>
 
                     </main>
