@@ -1,0 +1,9 @@
+{
+  "servers": {
+    "uirapia": {
+      "type": "stdio",
+      "command": "uirapia",
+      "args": ["mcp"]
+    }
+  }
+}
