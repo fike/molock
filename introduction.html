@@ -35,7 +35,7 @@
             const path_to_root = "";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-359655f5.js";
+            window.path_to_searchindex_js = "searchindex-5102dbd1.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="toc-7426585f.js"></script>
@@ -185,7 +185,7 @@
 <h2 id="core-pillars"><a class="header" href="#core-pillars">Core Pillars</a></h2>
 <p>Molock is built around three engineering principles:</p>
 <ul>
-<li><strong>High Throughput Routing</strong>: Built on Actix-web and a <code>matchit</code> radix-tree router with pre-compiled MiniJinja templates and conditions. On lightweight health/user endpoints it reaches over <code>10k req/s</code> under concurrency (see <a href="https://github.com/fike/molock/blob/main/BENCHMARKING.md">Benchmarking</a> for hardware and payload methodology).</li>
+<li><strong>High Throughput Routing</strong>: Built on Actix-web and a <code>matchit</code> radix-tree router with pre-compiled MiniJinja templates and conditions. On lightweight health/user endpoints it reaches over <code>500k req/s</code> with <code>&lt;10 MiB</code> RAM under concurrency (see <a href="https://github.com/fike/molock/blob/main/BENCHMARKING.md">Benchmarking</a> for hardware and payload methodology).</li>
 <li><strong>Native Observability</strong>: OpenTelemetry is integrated out of the box with OTLP traces, cached metrics, structured JSON logs, and W3C <code>traceparent</code> propagation across reverse proxies and async webhooks.</li>
 <li><strong>Supply Chain &amp; Test Rigor</strong>: Built with strict Test-Driven Development (TDD), <code>&gt;80%</code> CI coverage enforcement, automated AppSec scanning, and <a href="releases.html">SLSA Level 3 provenance</a> on release artifacts.</li>
 </ul>
