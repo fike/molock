@@ -21,6 +21,9 @@ SIDEBAR_TOGGLE_BLOCK_RE = re.compile(
 MERMAID_SCRIPT_RE = re.compile(r'\s*<script\s+[^>]*src="[^"]*mermaid[^"]*\.js"[^>]*></script>')
 HAS_MERMAID_BLOCK_RE = re.compile(r'class=["\'][^"\']*\bmermaid\b')
 TABLE_WRAPPER_RE = re.compile(r'(<div\s+class="table-wrapper")(?![^>]*\btabindex=)([^>]*>)')
+MENU_BAR_RE = re.compile(r'(<div\s+id="mdbook-menu-bar")(?![^>]*\brole=)([^>]*>)')
+PRE_CODE_RE = re.compile(r'(<pre><code)(?![^>]*\btabindex=)')
+MERMAID_GET_EL_RE = re.compile(r"(document\.getElementById\([^)]+\))\.addEventListener\(")
 FONTS_CSS_RE = re.compile(r'\s*<link\s+rel="stylesheet"\s+href="[^"]*fonts/fonts[^"]*\.css"[^>]*>')
 
 LEGACY_REDIRECTS = {
@@ -56,6 +59,13 @@ def postprocess_docs(docs_dir: pathlib.Path) -> tuple[int, int, int]:
             js_file.write_text(updated, encoding="utf-8")
             js_updated += 1
 
+    for js_file in docs_dir.rglob("mermaid-init*.js"):
+        original = js_file.read_text(encoding="utf-8")
+        updated = MERMAID_GET_EL_RE.sub(r"\1?.addEventListener(", original)
+        if updated != original:
+            js_file.write_text(updated, encoding="utf-8")
+            js_updated += 1
+
     html_updated = 0
     mermaid_stripped = 0
     for html_file in docs_dir.rglob("*.html"):
@@ -66,11 +76,24 @@ def postprocess_docs(docs_dir: pathlib.Path) -> tuple[int, int, int]:
             r'<button\1 type="button"\2>\3</button>',
             updated,
         )
+        updated = MENU_BAR_RE.sub(r'\1 role="banner"\2', updated)
         updated = MENU_TITLE_RE.sub(r"<div\1>\2</div>", updated)
-        updated = TABLE_WRAPPER_RE.sub(
-            r'\1 tabindex="0" role="region" aria-label="Scrollable table"\2',
-            updated,
-        )
+        table_count = len(TABLE_WRAPPER_RE.findall(updated))
+        if table_count == 1:
+            updated = TABLE_WRAPPER_RE.sub(
+                r'\1 tabindex="0" role="region" aria-label="Scrollable table"\2',
+                updated,
+            )
+        elif table_count > 1:
+            idx = 0
+
+            def _label_table(match: re.Match[str]) -> str:
+                nonlocal idx
+                idx += 1
+                return f'{match.group(1)} tabindex="0" role="region" aria-label="Scrollable table {idx}"{match.group(2)}'
+
+            updated = TABLE_WRAPPER_RE.sub(_label_table, updated)
+        updated = PRE_CODE_RE.sub(r'\1 tabindex="0"', updated)
         updated = FONTS_CSS_RE.sub("", updated)
         if html_file.name == "roadmap.html":
             updated = updated.replace('href="CHANGELOG.html"', 'href="../reference/releases.html"')
