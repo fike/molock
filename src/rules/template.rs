@@ -4,13 +4,13 @@
 use crate::config::Endpoint;
 use crate::rules::ExecutionContext;
 use anyhow::Context;
-use chrono::{Duration, Utc};
 use minijinja::value::{Enumerator, Object, ObjectRepr};
 use minijinja::{escape_formatter, Environment, Error, ErrorKind, State, Value};
 use rand::RngExt;
 use std::collections::{BTreeMap, HashMap};
 use std::fmt;
 use std::sync::{Arc, OnceLock};
+use time::{format_description::well_known::Rfc3339, Duration, OffsetDateTime};
 use uuid::Uuid;
 
 const MAX_RANDOM_STRING_LEN: usize = 4096;
@@ -442,6 +442,27 @@ fn callback_template_key(
     format!("c\0{endpoint_idx}\0{resp_idx}\0{callback_idx}\0{field}")
 }
 
+fn utc_with_offset(offset_secs: i64) -> Result<OffsetDateTime, Error> {
+    OffsetDateTime::now_utc()
+        .checked_add(Duration::seconds(offset_secs))
+        .ok_or_else(|| {
+            Error::new(
+                ErrorKind::InvalidOperation,
+                format!("timestamp offset ({offset_secs}s) is out of range"),
+            )
+        })
+}
+
+fn format_utc_rfc3339(offset_secs: i64) -> Result<String, Error> {
+    let ts = utc_with_offset(offset_secs)?;
+    ts.format(&Rfc3339).map_err(|err| {
+        Error::new(
+            ErrorKind::InvalidOperation,
+            format!("failed to format RFC 3339 timestamp: {err}"),
+        )
+    })
+}
+
 fn build_base_environment() -> Environment<'static> {
     let mut env = Environment::new();
     env.set_formatter(|out, state, value| {
@@ -466,14 +487,15 @@ fn build_base_environment() -> Environment<'static> {
         Value::from_object(TimestampObject { offset_secs: 60 }),
     );
 
-    env.add_function("now", |offset_secs: Option<i64>| -> String {
-        let ts = Utc::now() + Duration::seconds(offset_secs.unwrap_or(0));
-        ts.to_rfc3339()
+    env.add_function("now", |offset_secs: Option<i64>| -> Result<String, Error> {
+        format_utc_rfc3339(offset_secs.unwrap_or(0))
     });
-    env.add_function("unix_timestamp", |offset_secs: Option<i64>| -> i64 {
-        let ts = Utc::now() + Duration::seconds(offset_secs.unwrap_or(0));
-        ts.timestamp()
-    });
+    env.add_function(
+        "unix_timestamp",
+        |offset_secs: Option<i64>| -> Result<i64, Error> {
+            Ok(utc_with_offset(offset_secs.unwrap_or(0))?.unix_timestamp())
+        },
+    );
     env.add_function(
         "random_int",
         |min: Option<i64>, max: Option<i64>| -> Result<i64, Error> {
@@ -552,13 +574,16 @@ impl Object for TimestampObject {
                 ))
             }
         };
-        let ts = Utc::now() + Duration::seconds(self.offset_secs + extra);
-        Ok(Value::from(ts.to_rfc3339()))
+        let total_offset = self
+            .offset_secs
+            .checked_add(extra)
+            .ok_or_else(|| Error::new(ErrorKind::InvalidOperation, "timestamp offset overflow"))?;
+        Ok(Value::from(format_utc_rfc3339(total_offset)?))
     }
 
     fn render(self: &Arc<Self>, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let ts = Utc::now() + Duration::seconds(self.offset_secs);
-        write!(f, "{}", ts.to_rfc3339())
+        let formatted = format_utc_rfc3339(self.offset_secs).map_err(|_| fmt::Error)?;
+        f.write_str(&formatted)
     }
 }
 
@@ -849,8 +874,8 @@ mod tests {
             .unwrap();
         let parts: Vec<&str> = helpers_out.split('|').collect();
         assert_eq!(parts.len(), 5);
-        assert!(chrono::DateTime::parse_from_rfc3339(parts[0]).is_ok());
-        assert!(chrono::DateTime::parse_from_rfc3339(parts[1]).is_ok());
+        assert!(OffsetDateTime::parse(parts[0], &Rfc3339).is_ok());
+        assert!(OffsetDateTime::parse(parts[1], &Rfc3339).is_ok());
         assert!(parts[2].parse::<i64>().is_ok());
         let ri: i64 = parts[3].parse().unwrap();
         assert!((10..=20).contains(&ri));
@@ -899,9 +924,9 @@ mod tests {
         assert_eq!(parts[8], "1.5");
         assert_eq!(parts[9], "alpha");
         assert_eq!(parts[10], "v");
-        assert!(chrono::DateTime::parse_from_rfc3339(parts[11]).is_ok());
-        assert!(chrono::DateTime::parse_from_rfc3339(parts[12]).is_ok());
-        assert!(chrono::DateTime::parse_from_rfc3339(parts[13]).is_ok());
+        assert!(OffsetDateTime::parse(parts[11], &Rfc3339).is_ok());
+        assert!(OffsetDateTime::parse(parts[12], &Rfc3339).is_ok());
+        assert!(OffsetDateTime::parse(parts[13], &Rfc3339).is_ok());
         assert!(parts[14].parse::<i64>().is_ok());
         assert_eq!(parts[15].len(), 16);
         assert!(parts[16].contains("\"ratio\":1.5"));
@@ -978,5 +1003,47 @@ mod tests {
             .headers
             .insert("X-Test".to_string(), "{% if %}".to_string());
         assert!(TemplateEngine::try_new(std::slice::from_ref(&bad_hdr_ep)).is_err());
+    }
+
+    #[test]
+    fn test_timestamp_offset_ordering_and_overflow() {
+        let engine = TemplateEngine::default();
+        let ctx = sample_ctx();
+        let ctx_val = RequestTemplateContext::into_value(&ctx, 1, "req-ts".to_string(), None);
+
+        let rendered = engine
+            .render_str(
+                "{{now()}}|{{now(60)}}|{{unix_timestamp()}}|{{unix_timestamp(60)}}",
+                &ctx_val,
+            )
+            .unwrap();
+        let parts: Vec<&str> = rendered.split('|').collect();
+        assert_eq!(parts.len(), 4);
+
+        let unix_now: i64 = parts[2].parse().unwrap();
+        let unix_plus_60: i64 = parts[3].parse().unwrap();
+        assert!(
+            (59..=61).contains(&(unix_plus_60 - unix_now)),
+            "expected ~60s delta between unix_timestamp(60) and unix_timestamp(), got {}",
+            unix_plus_60 - unix_now
+        );
+
+        let rfc_now = OffsetDateTime::parse(parts[0], &Rfc3339).unwrap();
+        let rfc_plus_60 = OffsetDateTime::parse(parts[1], &Rfc3339).unwrap();
+        let rfc_delta = (rfc_plus_60 - rfc_now).whole_seconds();
+        assert!(
+            (59..=61).contains(&rfc_delta),
+            "expected ~60s delta between now(60) and now(), got {rfc_delta}"
+        );
+
+        assert!(engine
+            .render_str("{{now(999999999999999)}}", &ctx_val)
+            .is_err());
+        assert!(engine
+            .render_str("{{unix_timestamp(999999999999999)}}", &ctx_val)
+            .is_err());
+        assert!(engine
+            .render_str("{{timestamp(999999999999999)}}", &ctx_val)
+            .is_err());
     }
 }
