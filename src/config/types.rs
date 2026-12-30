@@ -94,6 +94,62 @@ impl ProxyConfig {
     }
 }
 
+/// Optional Cross-Origin Resource Sharing (`CORS`) policy for browser clients and E2E suites.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CorsConfig {
+    /// Allowed origin values (`"*"` or explicit `http://` / `https://` origins without paths).
+    #[serde(default = "default_cors_allow_origins")]
+    pub allow_origins: Vec<String>,
+    /// Allowed HTTP methods (`"*"` or valid HTTP method tokens).
+    #[serde(default = "default_cors_allow_methods")]
+    pub allow_methods: Vec<String>,
+    /// Allowed request header names (`"*"` or valid HTTP header names).
+    #[serde(default = "default_cors_allow_headers")]
+    pub allow_headers: Vec<String>,
+    /// Response header names exposed to browser scripts (`"*"` forbidden with credentials).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub expose_headers: Vec<String>,
+    /// Whether to emit `Access-Control-Allow-Credentials: true`.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub allow_credentials: bool,
+    /// Optional preflight cache lifetime in seconds (`Access-Control-Max-Age`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_age: Option<u64>,
+}
+
+fn default_cors_allow_origins() -> Vec<String> {
+    vec!["*".to_string()]
+}
+
+fn default_cors_allow_methods() -> Vec<String> {
+    vec![
+        "GET".to_string(),
+        "POST".to_string(),
+        "PUT".to_string(),
+        "PATCH".to_string(),
+        "DELETE".to_string(),
+        "HEAD".to_string(),
+        "OPTIONS".to_string(),
+    ]
+}
+
+fn default_cors_allow_headers() -> Vec<String> {
+    vec!["*".to_string()]
+}
+
+impl Default for CorsConfig {
+    fn default() -> Self {
+        Self {
+            allow_origins: default_cors_allow_origins(),
+            allow_methods: default_cors_allow_methods(),
+            allow_headers: default_cors_allow_headers(),
+            expose_headers: Vec::new(),
+            allow_credentials: false,
+            max_age: None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ServerConfig {
     #[serde(default = "default_port")]
@@ -110,6 +166,8 @@ pub struct ServerConfig {
     pub admin_port: Option<u16>,
     #[serde(default = "default_max_journal_entries")]
     pub max_journal_entries: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cors: Option<CorsConfig>,
 }
 
 const fn default_max_journal_entries() -> usize {
@@ -502,6 +560,7 @@ impl Default for ServerConfig {
             admin_prefix: default_admin_prefix(),
             admin_port: None,
             max_journal_entries: default_max_journal_entries(),
+            cors: None,
         }
     }
 }

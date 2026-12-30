@@ -15,7 +15,16 @@ server:
   admin_prefix: "/__molock"
   # admin_port: 9091        # Optional isolated port for admin/OpenAPI routes
   max_journal_entries: 1000   # 0 disables request journaling
+  # cors:                     # Optional CORS policy (disabled by default)
+  #   allow_origins: ["https://app.example.com"]
+  #   allow_methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]
+  #   allow_headers: ["Content-Type", "Authorization"]
+  #   expose_headers: ["X-Request-ID"]
+  #   allow_credentials: true
+  #   max_age: 600
 ```
+
+When `server.cors` is configured, browser preflight `OPTIONS` requests (containing `Access-Control-Request-Method`) are answered directly by Molock's CORS middleware (`204 No Content` when allowed, `403 Forbidden` when denied) without creating false `404`s or polluting `RequestJournal`. Combining `allow_origins: ["*"]` (or `expose_headers: ["*"]`) with `allow_credentials: true` is rejected during config validation.
 
 ## Telemetry Configuration
 

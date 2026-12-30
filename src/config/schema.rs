@@ -11,6 +11,7 @@ pub fn config_json_schema() -> Value {
     defs.insert("Delay".to_string(), delay_schema());
     defs.insert("ProxyMode".to_string(), proxy_mode_schema());
     defs.insert("ProxyConfig".to_string(), proxy_config_schema());
+    defs.insert("CorsConfig".to_string(), cors_config_schema());
     defs.insert("ServerConfig".to_string(), server_config_schema());
     defs.insert("TelemetryConfig".to_string(), telemetry_config_schema());
     defs.insert("Endpoint".to_string(), endpoint_schema());
@@ -107,6 +108,50 @@ fn proxy_config_schema() -> Value {
     })
 }
 
+fn cors_config_schema() -> Value {
+    json!({
+        "type": "object",
+        "description": "Optional Cross-Origin Resource Sharing (CORS) policy for browser clients and E2E suites.",
+        "additionalProperties": false,
+        "properties": {
+            "allow_origins": {
+                "type": "array",
+                "description": "Allowed origins ('*' or explicit http(s) origins without paths).",
+                "minItems": 1,
+                "items": { "type": "string", "minLength": 1 },
+                "default": ["*"]
+            },
+            "allow_methods": {
+                "type": "array",
+                "description": "Allowed HTTP methods ('*' or valid HTTP method names).",
+                "minItems": 1,
+                "items": { "type": "string", "minLength": 1 },
+                "default": ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]
+            },
+            "allow_headers": {
+                "type": "array",
+                "description": "Allowed request header names ('*' or valid HTTP header names).",
+                "items": { "type": "string", "minLength": 1 },
+                "default": ["*"]
+            },
+            "expose_headers": {
+                "type": "array",
+                "description": "Response header names exposed to browser scripts ('*' disallowed with credentials).",
+                "items": { "type": "string", "minLength": 1 },
+                "default": []
+            },
+            "allow_credentials": {
+                "type": "boolean",
+                "default": false
+            },
+            "max_age": {
+                "type": ["integer", "null"],
+                "minimum": 0
+            }
+        }
+    })
+}
+
 fn server_config_schema() -> Value {
     json!({
         "type": "object",
@@ -119,7 +164,13 @@ fn server_config_schema() -> Value {
             "max_request_size": { "type": "integer", "minimum": 0, "default": 10_485_760 },
             "admin_prefix": { "type": "string", "pattern": "^/.+", "default": "/__molock" },
             "admin_port": { "type": ["integer", "null"], "minimum": 1, "maximum": 65535 },
-            "max_journal_entries": { "type": "integer", "minimum": 0, "default": 1000 }
+            "max_journal_entries": { "type": "integer", "minimum": 0, "default": 1000 },
+            "cors": {
+                "anyOf": [
+                    { "$ref": "#/$defs/CorsConfig" },
+                    { "type": "null" }
+                ]
+            }
         }
     })
 }
@@ -355,8 +406,8 @@ pub fn config_json_schema_pretty() -> anyhow::Result<String> {
 mod tests {
     use super::*;
     use crate::config::types::{
-        CallbackConfig, Config, Delay, Endpoint, FaultConfig, ProxyConfig, ProxyMode, Response,
-        ServerConfig, SseEvent, TelemetryConfig,
+        CallbackConfig, Config, CorsConfig, Delay, Endpoint, FaultConfig, ProxyConfig, ProxyMode,
+        Response, ServerConfig, SseEvent, TelemetryConfig,
     };
     use std::collections::HashMap;
 
@@ -379,6 +430,18 @@ mod tests {
         let full_config = Config {
             server: ServerConfig {
                 admin_port: Some(9091),
+                cors: Some(CorsConfig {
+                    allow_origins: vec!["https://app.example.com".to_string()],
+                    allow_methods: vec![
+                        "GET".to_string(),
+                        "POST".to_string(),
+                        "OPTIONS".to_string(),
+                    ],
+                    allow_headers: vec!["Content-Type".to_string(), "Authorization".to_string()],
+                    expose_headers: vec!["X-Request-ID".to_string()],
+                    allow_credentials: true,
+                    max_age: Some(600),
+                }),
                 ..ServerConfig::default()
             },
             telemetry: TelemetryConfig::default(),
@@ -456,6 +519,11 @@ mod tests {
             &val["server"],
             &defs["ServerConfig"]["properties"],
             "ServerConfig",
+        );
+        assert_all_keys_in_schema(
+            &val["server"]["cors"],
+            &defs["CorsConfig"]["properties"],
+            "CorsConfig",
         );
         assert_all_keys_in_schema(
             &val["telemetry"],

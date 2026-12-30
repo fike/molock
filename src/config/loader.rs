@@ -296,6 +296,10 @@ impl ConfigLoader {
             }
         }
 
+        if let Some(ref cors) = config.server.cors {
+            Self::validate_cors_config(cors)?;
+        }
+
         if !(0.0..=1.0).contains(&config.telemetry.sampling_rate) {
             anyhow::bail!("Sampling rate must be between 0.0 and 1.0");
         }
@@ -314,6 +318,90 @@ impl ConfigLoader {
             Self::validate_endpoint(endpoint)?;
             if !seen_names.insert(endpoint.name.as_str()) {
                 anyhow::bail!("Duplicate endpoint name '{}'", endpoint.name);
+            }
+        }
+
+        Ok(())
+    }
+
+    fn validate_cors_config(cors: &crate::config::types::CorsConfig) -> anyhow::Result<()> {
+        if cors.allow_origins.is_empty() {
+            anyhow::bail!("server.cors.allow_origins cannot be empty");
+        }
+
+        let mut has_wildcard_origin = false;
+        for origin in &cors.allow_origins {
+            let trimmed = origin.trim();
+            if trimmed.is_empty() {
+                anyhow::bail!("server.cors.allow_origins entries cannot be empty");
+            }
+            if trimmed == "*" {
+                has_wildcard_origin = true;
+                continue;
+            }
+            let parsed = reqwest::Url::parse(trimmed)
+                .with_context(|| format!("Invalid server.cors origin URL '{trimmed}'"))?;
+            let scheme = parsed.scheme();
+            if scheme != "http" && scheme != "https" {
+                anyhow::bail!("server.cors origin '{trimmed}' must use http:// or https:// scheme");
+            }
+            if parsed.host().is_none() {
+                anyhow::bail!("server.cors origin '{trimmed}' must have a host");
+            }
+            if (parsed.path() != "/" && !parsed.path().is_empty())
+                || parsed.query().is_some()
+                || parsed.fragment().is_some()
+            {
+                anyhow::bail!(
+                    "server.cors origin '{trimmed}' must not include a path, query, or fragment"
+                );
+            }
+        }
+
+        if has_wildcard_origin && cors.allow_credentials {
+            anyhow::bail!(
+                "server.cors cannot combine allow_origins: [\"*\"] with allow_credentials: true"
+            );
+        }
+
+        if cors.allow_methods.is_empty() {
+            anyhow::bail!("server.cors.allow_methods cannot be empty");
+        }
+        for method in &cors.allow_methods {
+            let trimmed = method.trim();
+            if trimmed.is_empty() {
+                anyhow::bail!("server.cors.allow_methods entries cannot be empty");
+            }
+            if trimmed != "*" && trimmed.parse::<http::Method>().is_err() {
+                anyhow::bail!("Invalid HTTP method '{trimmed}' in server.cors.allow_methods");
+            }
+        }
+
+        for header_name in &cors.allow_headers {
+            let trimmed = header_name.trim();
+            if trimmed.is_empty() {
+                anyhow::bail!("server.cors.allow_headers entries cannot be empty");
+            }
+            if trimmed != "*" && trimmed.parse::<http::header::HeaderName>().is_err() {
+                anyhow::bail!("Invalid header name '{trimmed}' in server.cors.allow_headers");
+            }
+        }
+
+        for header_name in &cors.expose_headers {
+            let trimmed = header_name.trim();
+            if trimmed.is_empty() {
+                anyhow::bail!("server.cors.expose_headers entries cannot be empty");
+            }
+            if trimmed == "*" {
+                if cors.allow_credentials {
+                    anyhow::bail!(
+                        "server.cors cannot combine expose_headers: [\"*\"] with allow_credentials: true"
+                    );
+                }
+                continue;
+            }
+            if trimmed.parse::<http::header::HeaderName>().is_err() {
+                anyhow::bail!("Invalid header name '{trimmed}' in server.cors.expose_headers");
             }
         }
 
@@ -1930,5 +2018,73 @@ endpoints: []
         );
         assert!(valid_inline.valid);
         assert_eq!(valid_inline.endpoint_count, 1);
+    }
+
+    #[test]
+    fn test_cors_config_validation() {
+        let valid_default = ConfigLoader::parse_str("server:\n  cors: {}\nendpoints: []\n");
+        assert!(valid_default.is_ok());
+
+        let valid_explicit = ConfigLoader::parse_str(
+            r#"
+server:
+  cors:
+    allow_origins:
+      - "https://app.example.com"
+      - "http://localhost:5173"
+    allow_methods: ["GET", "POST", "OPTIONS"]
+    allow_headers: ["Content-Type", "Authorization"]
+    expose_headers: ["X-Request-ID"]
+    allow_credentials: true
+    max_age: 600
+endpoints: []
+"#,
+        );
+        assert!(valid_explicit.is_ok());
+
+        // Wildcard origin + credentials must fail
+        let wildcard_creds = ConfigLoader::parse_str(
+            r#"
+server:
+  cors:
+    allow_origins: ["*"]
+    allow_credentials: true
+endpoints: []
+"#,
+        );
+        assert!(wildcard_creds
+            .unwrap_err()
+            .to_string()
+            .contains("allow_credentials"));
+
+        // Wildcard expose_headers + credentials must fail
+        let wildcard_expose = ConfigLoader::parse_str(
+            r#"
+server:
+  cors:
+    allow_origins: ["https://app.example.com"]
+    expose_headers: ["*"]
+    allow_credentials: true
+endpoints: []
+"#,
+        );
+        assert!(wildcard_expose.is_err());
+
+        // Empty origins / methods / bad origin URL / path / method / header
+        for bad_yaml in [
+            "server:\n  cors:\n    allow_origins: []\nendpoints: []\n",
+            "server:\n  cors:\n    allow_origins: [\"\"]\nendpoints: []\n",
+            "server:\n  cors:\n    allow_origins: [\"ftp://example.com\"]\nendpoints: []\n",
+            "server:\n  cors:\n    allow_origins: [\"https://example.com/path\"]\nendpoints: []\n",
+            "server:\n  cors:\n    allow_methods: []\nendpoints: []\n",
+            "server:\n  cors:\n    allow_methods: [\"BAD METHOD\"]\nendpoints: []\n",
+            "server:\n  cors:\n    allow_headers: [\"bad header\"]\nendpoints: []\n",
+            "server:\n  cors:\n    expose_headers: [\"bad header\"]\nendpoints: []\n",
+        ] {
+            assert!(
+                ConfigLoader::parse_str(bad_yaml).is_err(),
+                "expected validation failure for:\n{bad_yaml}"
+            );
+        }
     }
 }
