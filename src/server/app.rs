@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use crate::config::{Config, ProxyConfig};
-use crate::rules::RuleEngine;
+use crate::rules::{DynamicStubStore, RuleEngine};
 use crate::server::callback::CallbackDispatcher;
 use crate::server::journal::RequestJournal;
 use crate::server::openapi::build_openapi_spec;
@@ -57,6 +57,16 @@ pub fn configure_admin_routes(cfg: &mut web::ServiceConfig, prefix: &str, includ
             web::resource(format!("{prefix}/state/reset"))
                 .route(web::post().to(crate::server::reset_state_handler)),
         )
+        .service(
+            web::resource(format!("{prefix}/endpoints"))
+                .route(web::get().to(crate::server::list_endpoints_handler))
+                .route(web::post().to(crate::server::create_endpoint_handler)),
+        )
+        .service(
+            web::resource(format!("{prefix}/endpoints/{{name}}"))
+                .route(web::put().to(crate::server::upsert_endpoint_handler))
+                .route(web::delete().to(crate::server::delete_endpoint_handler)),
+        )
         .service(web::resource(openapi_path.clone()).to(openapi_json_handler))
         .service(SwaggerUi::new(swagger_path).url(openapi_path, prefixed_openapi));
 
@@ -76,6 +86,16 @@ pub fn configure_admin_routes(cfg: &mut web::ServiceConfig, prefix: &str, includ
             .service(
                 web::resource("/state/reset")
                     .route(web::post().to(crate::server::reset_state_handler)),
+            )
+            .service(
+                web::resource("/endpoints")
+                    .route(web::get().to(crate::server::list_endpoints_handler))
+                    .route(web::post().to(crate::server::create_endpoint_handler)),
+            )
+            .service(
+                web::resource("/endpoints/{name}")
+                    .route(web::put().to(crate::server::upsert_endpoint_handler))
+                    .route(web::delete().to(crate::server::delete_endpoint_handler)),
             )
             .service(web::resource("/api-docs/openapi.json").to(openapi_json_handler))
             .service(
@@ -126,10 +146,13 @@ pub fn bind_admin_server_with_state(
     app_state: web::Data<AppState>,
 ) -> anyhow::Result<Server> {
     let prefix = normalize_admin_prefix(admin_prefix);
+    let max_request_size = app_state.config.server.max_request_size;
     let server = HttpServer::new(move || {
         let p = prefix.clone();
         App::new()
             .app_data(app_state.clone())
+            .app_data(web::JsonConfig::default().limit(max_request_size))
+            .app_data(web::PayloadConfig::default().limit(max_request_size))
             .configure(move |cfg| configure_admin_routes(cfg, &p, true))
     })
     .workers(1)
@@ -228,6 +251,23 @@ pub async fn run_servers_with_swaps(
     proxy_swap: Arc<ArcSwap<Option<ProxyConfig>>>,
     recorder: Option<Arc<TrafficRecorder>>,
 ) -> anyhow::Result<RunningServers> {
+    let stub_store = Arc::new(DynamicStubStore::new(config.endpoints.clone()));
+    run_servers_with_swaps_and_stubs(config, rule_engine, proxy_swap, stub_store, recorder).await
+}
+
+/// Starts the primary mock HTTP server and optional dedicated admin server with shared
+/// hot-reloadable [`RuleEngine`], global [`ProxyConfig`], and [`DynamicStubStore`] handles.
+///
+/// # Errors
+///
+/// Returns an error if binding either TCP listener or starting Actix workers fails.
+pub async fn run_servers_with_swaps_and_stubs(
+    config: Config,
+    rule_engine: Arc<ArcSwap<RuleEngine>>,
+    proxy_swap: Arc<ArcSwap<Option<ProxyConfig>>>,
+    stub_store: Arc<DynamicStubStore>,
+    recorder: Option<Arc<TrafficRecorder>>,
+) -> anyhow::Result<RunningServers> {
     let server_config = config.server.clone();
     let addr = format!("{}:{}", server_config.host, server_config.port);
     let admin_prefix = normalize_admin_prefix(&server_config.admin_prefix);
@@ -238,7 +278,9 @@ pub async fn run_servers_with_swaps(
     info!("Admin endpoints prefix: {admin_prefix}");
 
     let shared_state = web::Data::new(
-        AppState::with_swaps(config.clone(), rule_engine, proxy_swap).with_recorder(recorder),
+        AppState::with_swaps(config.clone(), rule_engine, proxy_swap)
+            .with_stub_store(stub_store)
+            .with_recorder(recorder),
     );
 
     let (admin_server, admin_addr) = if let Some(admin_port) = server_config.admin_port {
@@ -385,6 +427,7 @@ pub struct AppState {
     pub config: Config,
     pub rule_engine: Arc<ArcSwap<RuleEngine>>,
     pub proxy_swap: Arc<ArcSwap<Option<ProxyConfig>>>,
+    pub stub_store: Arc<DynamicStubStore>,
     pub journal: Arc<RequestJournal>,
     pub proxy_engine: Arc<ProxyEngine>,
     pub recorder: Option<Arc<TrafficRecorder>>,
@@ -413,10 +456,12 @@ impl AppState {
         proxy_swap: Arc<ArcSwap<Option<ProxyConfig>>>,
     ) -> Self {
         let journal = Arc::new(RequestJournal::new(config.server.max_journal_entries));
+        let stub_store = Arc::new(DynamicStubStore::new(config.endpoints.clone()));
         Self {
             config,
             rule_engine,
             proxy_swap,
+            stub_store,
             journal,
             proxy_engine: Arc::new(ProxyEngine::new()),
             recorder: None,
@@ -432,15 +477,24 @@ impl AppState {
         journal: Arc<RequestJournal>,
     ) -> Self {
         let proxy_swap = Arc::new(ArcSwap::from_pointee(config.proxy.clone()));
+        let stub_store = Arc::new(DynamicStubStore::new(config.endpoints.clone()));
         Self {
             config,
             rule_engine,
             proxy_swap,
+            stub_store,
             journal,
             proxy_engine: Arc::new(ProxyEngine::new()),
             recorder: None,
             callback_dispatcher: Arc::new(CallbackDispatcher::new()),
         }
+    }
+
+    /// Attaches an explicit shared [`DynamicStubStore`].
+    #[must_use]
+    pub fn with_stub_store(mut self, stub_store: Arc<DynamicStubStore>) -> Self {
+        self.stub_store = stub_store;
+        self
     }
 
     /// Attaches an optional [`TrafficRecorder`] for recording proxied HTTP exchanges.

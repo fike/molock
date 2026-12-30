@@ -22,7 +22,11 @@ use utoipa::ToSchema;
         crate::server::handlers::list_requests_handler,
         crate::server::handlers::clear_requests_handler,
         crate::server::handlers::verify_requests_handler,
-        crate::server::handlers::reset_state_handler
+        crate::server::handlers::reset_state_handler,
+        crate::server::handlers::list_endpoints_handler,
+        crate::server::handlers::create_endpoint_handler,
+        crate::server::handlers::upsert_endpoint_handler,
+        crate::server::handlers::delete_endpoint_handler
     ),
     components(schemas(
         HealthResponse,
@@ -34,7 +38,11 @@ use utoipa::ToSchema;
         VerifyRequest,
         VerifyResponse,
         StateResetRequest,
-        StateResetResponse
+        StateResetResponse,
+        ManagedEndpointInfo,
+        EndpointListResponse,
+        DynamicStubResponse,
+        DynamicStubDeleteResponse
     ))
 )]
 pub struct ApiDoc;
@@ -128,6 +136,54 @@ pub struct StateResetResponse {
     pub cleared_keys: usize,
 }
 
+/// Summary of an active mock endpoint exposed by `GET /__molock/endpoints`.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct ManagedEndpointInfo {
+    pub precedence: usize,
+    pub name: String,
+    pub method: String,
+    pub path: String,
+    /// Origin layer (`"dynamic"` or `"base"`).
+    pub source: String,
+    pub stateful: bool,
+    pub has_schema: bool,
+    pub response_count: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path_regex: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub header_constraints: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub query_constraints: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proxy_mode: Option<String>,
+}
+
+/// Effective routing table returned by `GET /__molock/endpoints`.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct EndpointListResponse {
+    pub total: usize,
+    pub base_count: usize,
+    pub dynamic_count: usize,
+    pub endpoints: Vec<ManagedEndpointInfo>,
+}
+
+/// Response returned after creating or replacing a dynamic runtime stub.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct DynamicStubResponse {
+    pub name: String,
+    pub method: String,
+    pub path: String,
+    pub source: String,
+    pub created: bool,
+}
+
+/// Response returned after deleting a dynamic runtime stub.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct DynamicStubDeleteResponse {
+    pub deleted: bool,
+    pub name: String,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -140,6 +196,8 @@ mod tests {
         assert!(spec.paths.paths.contains_key("/_ctrl/requests"));
         assert!(spec.paths.paths.contains_key("/_ctrl/requests/verify"));
         assert!(spec.paths.paths.contains_key("/_ctrl/state/reset"));
+        assert!(spec.paths.paths.contains_key("/_ctrl/endpoints"));
+        assert!(spec.paths.paths.contains_key("/_ctrl/endpoints/{name}"));
         assert!(spec.paths.paths.contains_key("/{any:.*}"));
         assert!(spec.paths.paths.keys().all(|k| !k.starts_with("/__molock")));
     }
@@ -152,6 +210,8 @@ mod tests {
         assert!(spec.paths.paths.contains_key("/requests"));
         assert!(spec.paths.paths.contains_key("/requests/verify"));
         assert!(spec.paths.paths.contains_key("/state/reset"));
+        assert!(spec.paths.paths.contains_key("/endpoints"));
+        assert!(spec.paths.paths.contains_key("/endpoints/{name}"));
         assert!(spec.paths.paths.contains_key("/{any:.*}"));
         assert!(spec
             .paths

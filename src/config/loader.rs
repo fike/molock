@@ -407,7 +407,13 @@ impl ConfigLoader {
         Ok(())
     }
 
-    fn validate_endpoint(endpoint: &crate::config::types::Endpoint) -> anyhow::Result<()> {
+    /// Validates a single endpoint definition (required fields, proxy config, regexes,
+    /// inline JSON schema, conditions, templates, delays, SSE events, and callbacks).
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if any field on `endpoint` fails validation.
+    pub fn validate_endpoint(endpoint: &crate::config::types::Endpoint) -> anyhow::Result<()> {
         if endpoint.name.is_empty() {
             anyhow::bail!("Endpoint name cannot be empty");
         }
