@@ -15,7 +15,7 @@ body:
     attributes:
       label: Molock Version & Environment
       description: Output of `molock --version`, OS, CPU architecture, and deployment mode (binary, Docker, Helm).
-      placeholder: "molock 0.3.0 (Linux x86_64)"
+      placeholder: "molock 0.4.0 (Linux x86_64)"
     validations:
       required: true
   - type: dropdown

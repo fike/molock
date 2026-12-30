@@ -2,9 +2,15 @@
 
 This document outlines the shipped capabilities and upcoming enhancements for Molock, focusing on closing the gap with industry-standard mock servers while maintaining extreme performance, deterministic testing ergonomics, and native OpenTelemetry observability.
 
-## Shipped Features (through v0.3.0)
+## Shipped Features (through v0.4.0)
 
 See [CHANGELOG.md](CHANGELOG.md) for detailed release notes.
+
+### Agent-Native MCP, Dynamic Stubs & Distroless Runtime (v0.4.0)
+- [x] **Native MCP Server ([#148](https://github.com/fike/molock/issues/148), [#92](https://github.com/fike/molock/issues/92))**: Zero-dependency JSON-RPC 2.0 server (`molock mcp` stdio + `/__molock/mcp` Streamable HTTP/SSE) with 8 bounded tools, `CWE-22` guards, and header redaction.
+- [x] **Agent Pack & Harness Sync ([#149](https://github.com/fike/molock/issues/149), [#150](https://github.com/fike/molock/issues/150))**: Embedded Apache-2.0 Agent Pack (`molock init --agents`), pure-Bash `scripts/sync-agents.sh --check` projection, and Uirapia `v0.4.0` AppSec skills pack.
+- [x] **Session Isolation, Dynamic Stubs, Seed & CORS ([#89](https://github.com/fike/molock/issues/89), [#141](https://github.com/fike/molock/issues/141), [#143](https://github.com/fike/molock/issues/143), [#145](https://github.com/fike/molock/issues/145), [#146](https://github.com/fike/molock/issues/146), [#147](https://github.com/fike/molock/issues/147))**: `X-Molock-Session` isolation, `POST`/`PUT`/`DELETE /__molock/endpoints` with `ArcSwap` hot-reload layering, `--seed <u64>`, `server.cors`, `chrono` → `time` (`RUSTSEC-2026-0543`), and native Linux `aarch64` release tarballs + `install.sh`.
+- [x] **CLI Diagnostics & Performance ([#126](https://github.com/fike/molock/issues/126), [#160](https://github.com/fike/molock/issues/160), [#162](https://github.com/fike/molock/issues/162), [#164](https://github.com/fike/molock/issues/164))**: `molock validate`, `molock routes`, `molock schema`, `molock healthcheck`, single `INFO` completion log per request (`−72%` log bytes), `gcr.io/distroless/cc-debian13:nonroot` runtime image (`73.3 MiB`, `−57.2%`), and comparative Docker benchmarks with Mermaid charts.
 
 ### Advanced Request Matching & Validation
 - [x] **Regex Matching**: Regular expressions in path definitions (`path_regex`), headers (`headers_regex`), and query parameters (`query_regex`).
@@ -73,9 +79,9 @@ High-leverage capabilities that close core gaps with industry mock servers while
 
 ### OSS Governance, Edition 2024, Hybrid CI & Diátaxis Portal ([#93](https://github.com/fike/molock/issues/93))
 - [ ] **Rust Edition 2024 & Safety Lints**: Migrate `Cargo.toml` to `edition = "2024"` with explicit `rust-version` (MSRV), `unsafe_code = "forbid"`, and strict Clippy safety lints.
-- [ ] **OpenSSF Scorecard, Supply-Chain Governance & Issue-First**: Add `GOVERNANCE.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md`, `NOTICE`, `deny.toml`, `.github/dependabot.yml`, `scorecard.yml`, `codeql.yml`, isolated `fuzz/` harness, YAML Issue Forms, PR template, and 40-char SHA-pinned GitHub Actions while retiring `.beads/` tracking.
-- [ ] **Coverage & Sumex Hybrid CI**: Migrate CI coverage from `cargo-tarpaulin` to `cargo-llvm-cov` and adopt hybrid `.sumex/pipeline.ts` inner-loop execution alongside thin GitHub OIDC attestation workflows.
-- [ ] **Distribution & Diátaxis Portal**: Add POSIX `install.sh` (`SHA256SUMS` + Cosign Rekor v2), `cargo-binstall` metadata, and static `site/` + `/docs/` Diátaxis documentation portal parity.
+- [x] **OpenSSF Scorecard, Supply-Chain Governance & Issue-First**: Add `GOVERNANCE.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md`, `NOTICE`, `deny.toml`, `.github/dependabot.yml`, `scorecard.yml`, `codeql.yml`, YAML Issue Forms, PR template, and 40-char SHA-pinned GitHub Actions while retiring `.beads/` tracking. *(Isolated `fuzz/` harness remains tracked under `#93`.)*
+- [x] **Coverage & Sumex Hybrid CI**: Migrate CI coverage from `cargo-tarpaulin` to `cargo-llvm-cov` and adopt hybrid `.sumex/pipeline.ts` inner-loop execution alongside thin GitHub OIDC attestation workflows.
+- [ ] **Distribution & Diátaxis Portal**: Add `cargo-binstall` metadata and static `site/` + `/docs/` Diátaxis documentation portal parity *(POSIX `install.sh` with `SHA256SUMS` shipped in `v0.4.0`)*.
 
 ### Long-Term Exploration
 - [ ] **Inbound TLS / mTLS**: Native HTTPS termination (including ephemeral self-signed certs for local/browser E2E) and mutual TLS client certificate verification for mock listeners.
