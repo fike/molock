@@ -2,7 +2,7 @@
 
 This document outlines the shipped capabilities and upcoming enhancements for Molock, focusing on closing the gap with industry-standard mock servers while maintaining extreme performance, deterministic testing ergonomics, and native OpenTelemetry observability.
 
-## Shipped Features (through v0.4.0)
+## Shipped Features (through v0.4.1)
 
 See [CHANGELOG.md](CHANGELOG.md) for detailed release notes.
 

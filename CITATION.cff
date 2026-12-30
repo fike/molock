@@ -11,7 +11,7 @@ authors:
 repository-code: "https://github.com/fike/molock"
 url: "https://fike.github.io/molock/"
 license: Apache-2.0
-version: "0.4.0"
+version: "0.4.1"
 date-released: "2026-12-30"
 keywords:
   - mock-server

@@ -7,7 +7,7 @@ Run Molock in under a minute with Docker, Cargo, or pre-built SLSA-verified bina
 The official multi-arch **distroless** image (`linux/amd64`, `linux/arm64`, `~73 MiB`, non-root `65532:65532`, no shell or `curl`) bundles default mock routes so you can test immediately:
 
 ```bash
-docker run --rm -p 8080:8080 ghcr.io/fike/molock:0.4.0
+docker run --rm -p 8080:8080 ghcr.io/fike/molock:0.4.1
 ```
 
 To use your own configuration file without shadowing the rest of `/etc/molock/config`, mount a single file and pass `--config`:
@@ -15,7 +15,7 @@ To use your own configuration file without shadowing the rest of `/etc/molock/co
 ```bash
 docker run --rm -p 8080:8080 \
   -v "$(pwd)/molock.yaml:/etc/molock/molock.yaml:ro" \
-  ghcr.io/fike/molock:0.4.0 --config /etc/molock/molock.yaml
+  ghcr.io/fike/molock:0.4.1 --config /etc/molock/molock.yaml
 ```
 
 ## Install with Cargo or Binary Release
@@ -23,7 +23,7 @@ docker run --rm -p 8080:8080 \
 Install the latest release from [crates.io](https://crates.io/crates/molock):
 
 ```bash
-cargo install molock --version 0.4.0
+cargo install molock --version 0.4.1
 ```
 
 Pre-built Linux `x86_64` and `aarch64` (`arm64`) binaries with SLSA Level 3 provenance are available via `install.sh` and attached on [Release Notes](../reference/releases.md).

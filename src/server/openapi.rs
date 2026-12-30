@@ -12,7 +12,7 @@ use utoipa::ToSchema;
 #[openapi(
     info(
         title = "Molock API",
-        version = "0.4.0",
+        version = "0.4.1",
         description = "High-performance mock server for CI/CD pipelines and testing"
     ),
     paths(

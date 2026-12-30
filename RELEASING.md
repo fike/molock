@@ -34,6 +34,7 @@ Update all version references in a release-preparation Pull Request (`chore/rele
 - [ ] [`deployment/molock/Chart.yaml`](./deployment/molock/Chart.yaml) (`appVersion` and chart `version` when Helm manifests changed)
 - [ ] [`CHANGELOG.md`](./CHANGELOG.md): promote items from `## [Unreleased]` into `## X.Y.Z - YYYY-MM-DD` inside `<!-- ANCHOR: entries -->`, add the compare link at the bottom, and reset `## [Unreleased]`
 - [ ] [`docs/reference/releases.md`](./docs/reference/releases.md): add `vX.Y.Z` to the Released Versions table and update SLSA verification example if needed
+- [ ] [`site/index.html`](./site/index.html) & [`site/404.html`](./site/404.html): update version badge, install commands, and latest release row
 - [ ] [`ROADMAP.md`](./ROADMAP.md) & [`SECURITY.md`](./SECURITY.md): mark shipped milestones and update Supported Versions if a new `minor` line was released
 
 ## 3. Creating & Pushing the Signed Tag
@@ -56,7 +57,7 @@ Pushing `vX.Y.Z` triggers the automated release workflows:
 
 | Workflow | Trigger | Published Outputs |
 | :--- | :--- | :--- |
-| [`.github/workflows/release.yml`](./.github/workflows/release.yml) | Tag `v*` | Release tarballs (`molock-vX.Y.Z-x86_64-unknown-linux-gnu.tar.gz`, `molock-vX.Y.Z-aarch64-unknown-linux-gnu.tar.gz`), SPDX & CycloneDX SBOMs (`*.spdx.json`, `*.cdx.json`), combined `SHA256SUMS` + Cosign bundle (`SHA256SUMS.sigstore.json`), multi-subject SLSA Level 3 provenance (`*.intoto.jsonl`), and `crates.io` publication (OIDC Trusted Publishing with `CARGO_REGISTRY_TOKEN` fallback) |
+| [`.github/workflows/release.yml`](./.github/workflows/release.yml) | Tag `v*` | Prepares tarballs (`x86_64` and `aarch64`), SPDX/CycloneDX SBOMs, `SHA256SUMS`, Cosign bundle (`SHA256SUMS.sigstore.json`), and SLSA Level 3 provenance (`*.intoto.jsonl`), then creates a draft GitHub Release, uploads all verified assets (`sha256sum -c`), publishes atomically for GitHub Immutable Releases, and publishes to `crates.io` (OIDC Trusted Publishing with `CARGO_REGISTRY_TOKEN` fallback) |
 | [`.github/workflows/docker-publish.yml`](./.github/workflows/docker-publish.yml) | Tag `v*.*.*` | Multi-arch OCI images (`linux/amd64`, `linux/arm64`) at `ghcr.io/fike/molock` with BuildKit `provenance: mode=max`, `sbom: true`, and keyless Cosign signatures |
 | [`.github/workflows/slsa-verify.yml`](./.github/workflows/slsa-verify.yml) | After `Release` succeeds | Verifies both release tarballs (`x86_64` and `aarch64`) against their SLSA Level 3 `.intoto.jsonl` provenance |
 | [`.github/workflows/docs.yml`](./.github/workflows/docs.yml) | PR / push to `main` or tag `v*` touching `site/**`, `docs/**`, `CHANGELOG.md`, `BENCHMARKING.md`, or `ROADMAP.md` | Validates and publishes the Technical Dossier portal and Diátaxis documentation to GitHub Pages |
