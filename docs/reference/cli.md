@@ -12,7 +12,7 @@ Complete reference for the `molock` binary CLI, subcommands, and runtime environ
 | `--hot-reload` | `false` | Watch config, `body_file`, `schema_file`, and `openapi_specs` for live atomic reloads |
 | `--record <PATH>` | — | Record proxied upstream HTTP exchanges into a redacted replay YAML file |
 | `--seed <u64>` | — | Deterministic PRNG seed for probabilistic responses, delay ranges, and random templates |
-| `-V, --version` | — | Print Molock version (`molock 0.4.0`) |
+| `-V, --version` | — | Print Molock version (`molock 0.4.1`) |
 | `-h, --help` | — | Show CLI help |
 
 ## Subcommands

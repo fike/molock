@@ -34,7 +34,7 @@ Configure OpenTelemetry trace/metric/log export in the `telemetry` block:
 telemetry:
   enabled: true
   service_name: "molock"
-  service_version: "0.4.0"    # Defaults to crate version if omitted
+  service_version: "0.4.1"    # Defaults to crate version if omitted
   endpoint: "http://localhost:4317"
   protocol: "grpc"            # grpc | http
   sampling_rate: 1.0

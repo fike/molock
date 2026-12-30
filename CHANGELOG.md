@@ -8,6 +8,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 <!-- ANCHOR: entries -->
+## 0.4.1 - 2026-12-30
+
+Diff: [Compare v0.4.0...v0.4.1][0.4.1]
+
+### Added
+- **Technical Dossier landing page & Diátaxis documentation portal (`site/`, `docs/`)**: replaced the standalone `docs/book/` landing experience with a unified static portal featuring self-hosted OFL WOFF2 fonts, synchronized light/dark themes, native `<dialog>` zoom lightbox, accessible responsive navigation/tabs/tables, legacy URL redirects, and updated Diátaxis guides (#168, #93).
+
+### Fixed
+- **GitHub Immutable Releases workflow compatibility**: refactored `.github/workflows/release.yml` (`build` → `prepare-release` → `provenance` with `upload-assets: false` → `publish-release` draft-upload-publish with `sha256sum -c` → `publish-crate` with `--locked`), resolving the `HTTP 422: Cannot upload assets to an immutable release` failure that blocked `v0.4.0` release asset uploads and `crates.io` publication (#172).
+- **WCAG 2.1/2.2 AA accessibility & Mermaid theme fixes**: fixed tab ARIA roles and arrow-key navigation, `320px`/`390px` mobile reflow, focusable scrollable code blocks, dark-mode Mermaid and syntax-highlighting contrast, touch targets, mobile popover `aria-expanded` sync, landmarks, `404.html` metadata, and `mermaid-init.js` null-listener errors (#170).
+
 ## 0.4.0 - 2026-12-30
 
 Diff: [Compare v0.3.0...v0.4.0][0.4.0]
@@ -97,6 +108,7 @@ Release: [GitHub Release v0.1.0][0.1.0]
 ### Added
 - Initial release of Molock HTTP mock server with dynamic routing, stateful counters, delays, OpenTelemetry tracing/metrics, and SLSA Level 3 provenance workflows.
 
+[0.4.1]: https://github.com/fike/molock/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/fike/molock/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/fike/molock/compare/v0.2.2...v0.3.0
 [0.2.2]: https://github.com/fike/molock/compare/v0.2.1...v0.2.2
@@ -105,4 +117,4 @@ Release: [GitHub Release v0.1.0][0.1.0]
 [0.1.0]: https://github.com/fike/molock/releases/tag/v0.1.0
 <!-- ANCHOR_END: entries -->
 
-[Unreleased]: https://github.com/fike/molock/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/fike/molock/compare/v0.4.1...HEAD
