@@ -1,12 +1,6 @@
 # Build stage
 FROM rust:1.100-trixie@sha256:d8efef4176c256ac3b3a94cb964ce570e37906df5a818b4e8a0993a886b5932f AS builder
 
-# Install required system dependencies
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    pkg-config=1.8.1-4 \
-    libssl-dev=3.5.10-1~deb13u1 \
-    && rm -rf /var/lib/apt/lists/*
-
 WORKDIR /app
 
 # Copy manifests and pre-compile dependencies for layer caching
@@ -25,44 +19,29 @@ COPY config ./config
 COPY tests ./tests
 COPY integrations ./integrations
 RUN touch src/lib.rs src/main.rs \
-    && cargo build --release --features otel \
-    && strip /app/target/release/molock
+    && cargo build --release --features otel
 
-# Runtime stage
-FROM debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
+# Runtime stage (distroless glibc + libgcc + ca-certificates, no shell/curl)
+FROM gcr.io/distroless/cc-debian13:nonroot@sha256:147226966a55b5d45e282d5c504872f2b0abcc2ef2a3a7eba44f8e175f872bdd
 
-# Install runtime dependencies
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    ca-certificates=20250419+deb13u1 \
-    curl=8.14.1-2+deb13u7 \
-    && rm -rf /var/lib/apt/lists/*
+# Copy stripped binary and default configuration (world-readable for any non-root UID, e.g. 65532 or K8s 1000)
+COPY --from=builder --chown=65532:65532 --chmod=0555 /app/target/release/molock /usr/local/bin/molock
+COPY --chown=65532:65532 config /etc/molock/config
 
-# Create non-root user
-RUN groupadd -r -g 1000 molock && useradd -r -u 1000 -g molock -m -d /app molock
+# Non-root distroless user (65532:65532)
+USER 65532:65532
 
-# Create configuration directory
-RUN mkdir -p /etc/molock/config && chown -R molock:molock /etc/molock
-
-# Copy binary from builder
-COPY --from=builder --chown=molock:molock /app/target/release/molock /usr/local/bin/molock
-
-# Copy configuration
-COPY --chown=molock:molock config /etc/molock/config
-
-# Switch to non-root user
-USER 1000:1000
-
-# Health check
+# Built-in health check (no curl or shell required)
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
-    CMD ["curl", "-f", "http://localhost:8080/__molock/health"]
+    CMD ["/usr/local/bin/molock", "healthcheck"]
 
 # Expose port
 EXPOSE 8080
 
 # Set environment variables
-ENV RUST_LOG=info
+# Leave RUST_LOG unset so telemetry.log_level from YAML config is respected
 ENV MOLOCK_CONFIG_PATH=/etc/molock/config/molock-config.yaml
 
 # Run the application
-ENTRYPOINT ["molock"]
+ENTRYPOINT ["/usr/local/bin/molock"]
 CMD ["--config", "/etc/molock/config/molock-config.yaml"]

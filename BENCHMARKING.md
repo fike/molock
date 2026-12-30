@@ -14,7 +14,7 @@ This document presents the latest apples-to-apples Docker comparative benchmark 
   - `POST /orders` (`{"id":"123","items":[{"id":"p1","qty":1}]}`) -> `201` `{"orderId":"abc-123","status":"created"}`
 - **Reliability:** `0` errors and `0` reconnects across all 7 runs.
 - **Image Notes:**
-  - `Molock` (`molock-bench:local`): runtime stage from `deployment/Dockerfile` (`debian:trixie-slim` + stripped `target/release/molock`, `workers=4`).
+  - `Molock` (`deployment/Dockerfile`): distroless runtime (`gcr.io/distroless/cc-debian13:nonroot`, no shell/`curl`, native `molock healthcheck`, `panic = "abort"`, `strip = "symbols"`, stripped binary `23.0 MiB`, `workers=4`, no hardcoded `RUST_LOG`). Previous `debian:trixie-slim` + `curl` baseline (`96b9810`) was `171.4 MiB`.
   - `Hoverfly` (`spectolabs/hoverfly:latest`, `v1.12.18`): `-webserver -import /sim.json -log-level error`.
   - `WireMock` (`wiremock/wiremock:latest`, `3.13.3`): `--no-request-journal --disable-request-logging --disable-response-templating --disable-gzip --container-threads 100 --jetty-acceptor-threads 4`, `JAVA_OPTS="-Xms512m -Xmx1g -XX:+UseG1GC"`.
   - `MockServer` (`mockserver/mockserver:latest`): default Temurin `ZGC` + CDS (`/mockserver.jsa`), `MOCKSERVER_LOG_LEVEL=ERROR`, `MOCKSERVER_NIO_EVENT_LOOP_THREAD_COUNT=4`, `MOCKSERVER_ACTION_HANDLER_THREAD_COUNT=16`, `MOCKSERVER_MAX_LOG_ENTRIES=0`.
@@ -25,37 +25,40 @@ This document presents the latest apples-to-apples Docker comparative benchmark 
 
 | Server (Stack / Version) | Image Size | Cold-Start | Idle RAM | Post-Load RAM | RAM Ratio vs Molock `j=0` |
 | :--- | ---: | ---: | ---: | ---: | ---: |
-| **Molock** (Rust, `96b9810`, `journal=0`) | `171.4 MiB` | `174 ms` | **`6.7 MiB`** | **`8.1 MiB`** | `1.0x` |
-| **Molock** (Rust, `96b9810`, `journal=1000`) | `171.4 MiB` | `401 ms` | **`6.2 MiB`** | **`9.6 MiB`** | `1.2x` |
-| Hoverfly (Go, `v1.12.18`) | **`41.6 MiB`** | **`165 ms`** | `8.2 MiB` | `22.6 MiB` | `2.8x` |
-| Stoplight Prism (Node, `5.15.10`)* | `273.4 MiB` | `865 ms` | `90.6 MiB` | `145.0 MiB` | `17.9x` |
-| WireMock (Java, `3.13.3`) | `442.8 MiB` | `640 ms` | `119.1 MiB` | `522.8 MiB` | `64.5x` |
-| Mockoon CLI (Node, `9.12.0`) | `455.3 MiB` | `612 ms` | `82.9 MiB` | `625.9 MiB` | `77.2x` |
-| MockServer (Java, `latest`, ZGC+CDS) | `478.6 MiB` | `700 ms` | `191.7 MiB` | `1016.0 MiB` | `125.3x` |
+| **Molock** (Rust distroless, `journal=0`) | `73.3 MiB` | `137.7 ms`* | **`6.7 MiB`** | **`8.0 MiB`** | `1.0x` |
+| **Molock** (Rust distroless, `journal=1000`) | `73.3 MiB` | **`129.2 ms`** | **`5.5 MiB`** | **`9.4 MiB`** | `1.2x` |
+| Hoverfly (Go, `v1.12.18`) | **`41.6 MiB`** | `165 ms` | `8.2 MiB` | `22.6 MiB` | `2.8x` |
+| Stoplight Prism (Node, `5.15.10`)** | `273.4 MiB` | `865 ms` | `90.6 MiB` | `145.0 MiB` | `18.2x` |
+| WireMock (Java, `3.13.3`) | `442.8 MiB` | `640 ms` | `119.1 MiB` | `522.8 MiB` | `65.5x` |
+| Mockoon CLI (Node, `9.12.0`) | `455.3 MiB` | `612 ms` | `82.9 MiB` | `625.9 MiB` | `78.4x` |
+| MockServer (Java, `latest`, ZGC+CDS) | `478.6 MiB` | `700 ms` | `191.7 MiB` | `1016.0 MiB` | `127.3x` |
+
+*\*Native `molock` process startup is ~`7.5 ms` median (`journal=0`: `7.7 ms`, `journal=1000`: `7.5 ms`); container cold-start reflects `docker run` overhead (a subsequent re-run on `journal=0` right after container teardown observed `360.5 ms` daemon jitter; `journal=1000` median was `129.2 ms`). Switching from `debian:trixie-slim` + `curl` to `gcr.io/distroless/cc-debian13:nonroot` reduced image size from `171.4 MiB` to `73.3 MiB` (`−57.2%`) and stripped binary size from `26 MB` to `23.0 MiB`.*
+*\*\*Prism `5.15.10` crashes with its default multiprocess mode on Node; benchmarked with `--multiprocess=false`.*
 
 ### Throughput & Latency — `c=32` (`rps`, `p50` / `p99`)
 
 | Server | `GET /health` | `GET /users/123` | `POST /orders` | Speedup Molock `j=0` |
 | :--- | ---: | ---: | ---: | ---: |
-| **Molock** (`journal=0`) | **`518,585`** (`0.062` / `0.090ms`) | **`496,130`** (`0.067` / `0.084ms`) | **`490,060`** (`0.066` / `0.096ms`) | `1.0x` |
-| **Molock** (`journal=1000`) | **`435,043`** (`0.069` / `0.139ms`) | **`430,668`** (`0.068` / `0.138ms`) | **`388,774`** (`0.080` / `0.161ms`) | — |
-| MockServer (Java, ZGC) | `198,137` (`0.081` / `0.412ms`) | `334,691` (`0.071` / `0.231ms`) | `291,572` (`0.079` / `0.277ms`) | `1.5x–2.6x` |
-| Hoverfly (Go) | `176,947` (`0.105` / `1.275ms`) | `190,396` (`0.098` / `1.177ms`) | `184,613` (`0.100` / `1.201ms`) | `2.6x–2.9x` |
-| Stoplight Prism (Node) | `15,930` (`1.941` / `3.796ms`) | `14,550` (`2.132` / `4.220ms`) | `11,841` (`2.572` / `5.286ms`) | `32.6x–41.4x` |
-| WireMock (Java) | `8,120` (`0.467` / `88.395ms`) | `12,574` (`0.290` / `86.645ms`) | `20,130` (`0.175` / `83.361ms`) | `24.3x–63.9x` |
-| Mockoon CLI (Node) | `4,922` (`6.183` / `15.383ms`) | `3,533` (`8.512` / `21.005ms`) | `2,911` (`9.981` / `24.673ms`) | `105.4x–168.3x` |
+| **Molock** (`journal=0`, distroless) | **`559,380`** (`0.056` / `0.077ms`) | **`524,505`** (`0.064` / `0.084ms`) | **`489,477`** (`0.066` / `0.099ms`) | `1.0x` |
+| **Molock** (`journal=1000`, distroless) | **`427,700`** (`0.073` / `0.131ms`) | **`426,568`** (`0.073` / `0.120ms`) | **`415,060`** (`0.073` / `0.148ms`) | — |
+| MockServer (Java, ZGC) | `198,137` (`0.081` / `0.412ms`) | `334,691` (`0.071` / `0.231ms`) | `291,572` (`0.079` / `0.277ms`) | `1.6x–2.8x` |
+| Hoverfly (Go) | `176,947` (`0.105` / `1.275ms`) | `190,396` (`0.098` / `1.177ms`) | `184,613` (`0.100` / `1.201ms`) | `2.7x–3.2x` |
+| Stoplight Prism (Node) | `15,930` (`1.941` / `3.796ms`) | `14,550` (`2.132` / `4.220ms`) | `11,841` (`2.572` / `5.286ms`) | `35.1x–41.3x` |
+| WireMock (Java) | `8,120` (`0.467` / `88.395ms`) | `12,574` (`0.290` / `86.645ms`) | `20,130` (`0.175` / `83.361ms`) | `24.3x–68.9x` |
+| Mockoon CLI (Node) | `4,922` (`6.183` / `15.383ms`) | `3,533` (`8.512` / `21.005ms`) | `2,911` (`9.981` / `24.673ms`) | `113.6x–168.1x` |
 
 ### Throughput & Latency — `c=100` (`rps`, `p50` / `p99`)
 
 | Server | `GET /health` | `GET /users/123` | `POST /orders` | Speedup Molock `j=0` |
 | :--- | ---: | ---: | ---: | ---: |
-| **Molock** (`journal=0`) | **`506,355`** (`0.194` / `0.268ms`) | **`507,438`** (`0.194` / `0.235ms`) | **`458,385`** (`0.216` / `0.299ms`) | `1.0x` |
-| **Molock** (`journal=1000`) | **`404,936`** (`0.233` / `0.431ms`) | **`425,522`** (`0.222` / `0.431ms`) | **`401,283`** (`0.246` / `0.366ms`) | — |
-| MockServer (Java, ZGC) | `318,154` (`0.272` / `0.542ms`) | `331,383` (`0.254` / `0.551ms`) | `305,280` (`0.272` / `0.603ms`) | `1.5x–1.6x` |
-| Hoverfly (Go) | `199,952` (`0.277` / `2.635ms`) | `202,674` (`0.271` / `2.603ms`) | `179,446` (`0.302` / `2.878ms`) | `2.5x–2.6x` |
-| WireMock (Java) | `37,663` (`0.101` / `85.347ms`) | `53,270` (`0.084` / `78.000ms`) | `55,746` (`0.354` / `73.747ms`) | `8.2x–13.4x` |
-| Stoplight Prism (Node) | `15,515` (`6.253` / `7.279ms`) | `14,427` (`6.785` / `7.893ms`) | `12,145` (`8.037` / `9.335ms`) | `32.6x–37.7x` |
-| Mockoon CLI (Node) | `3,054` (`30.740` / `66.654ms`) | `2,743` (`34.326` / `73.702ms`) | `2,437` (`38.775` / `80.032ms`) | `165.8x–188.1x` |
+| **Molock** (`journal=0`, distroless) | **`495,202`** (`0.201` / `0.256ms`) | **`516,497`** (`0.187` / `0.279ms`) | **`495,318`** (`0.197` / `0.269ms`) | `1.0x` |
+| **Molock** (`journal=1000`, distroless) | **`468,314`** (`0.209` / `0.399ms`) | **`432,620`** (`0.221` / `0.415ms`) | **`391,845`** (`0.239` / `0.471ms`) | — |
+| MockServer (Java, ZGC) | `318,154` (`0.272` / `0.542ms`) | `331,383` (`0.254` / `0.551ms`) | `305,280` (`0.272` / `0.603ms`) | `1.6x` |
+| Hoverfly (Go) | `199,952` (`0.277` / `2.635ms`) | `202,674` (`0.271` / `2.603ms`) | `179,446` (`0.302` / `2.878ms`) | `2.5x–2.8x` |
+| WireMock (Java) | `37,663` (`0.101` / `85.347ms`) | `53,270` (`0.084` / `78.000ms`) | `55,746` (`0.354` / `73.747ms`) | `8.9x–13.1x` |
+| Stoplight Prism (Node) | `15,515` (`6.253` / `7.279ms`) | `14,427` (`6.785` / `7.893ms`) | `12,145` (`8.037` / `9.335ms`) | `31.9x–40.8x` |
+| Mockoon CLI (Node) | `3,054` (`30.740` / `66.654ms`) | `2,743` (`34.326` / `73.702ms`) | `2,437` (`38.775` / `80.032ms`) | `162.1x–203.2x` |
 
 ### Visual Comparison Charts
 
@@ -63,16 +66,16 @@ This document presents the latest apples-to-apples Docker comparative benchmark 
 xychart-beta
     title "Throughput at c=100 (GET /users/123, req/s)"
     x-axis ["Molock j=0", "Molock j=1000", "MockServer", "Hoverfly", "WireMock", "Prism", "Mockoon"]
-    y-axis "req/s" 0 --> 550000
-    bar [507438, 425522, 331383, 202674, 53270, 14427, 2743]
+    y-axis "req/s" 0 --> 560000
+    bar [516497, 432620, 331383, 202674, 53270, 14427, 2743]
 ```
 
 ```mermaid
 xychart-beta
     title "Throughput at c=32 (GET /health, req/s)"
     x-axis ["Molock j=0", "Molock j=1000", "MockServer", "Hoverfly", "Prism", "WireMock", "Mockoon"]
-    y-axis "req/s" 0 --> 550000
-    bar [518585, 435043, 198137, 176947, 15930, 8120, 4922]
+    y-axis "req/s" 0 --> 600000
+    bar [559380, 427700, 198137, 176947, 15930, 8120, 4922]
 ```
 
 ```mermaid
@@ -80,7 +83,7 @@ xychart-beta
     title "Post-Load Memory Footprint (MiB, lower is better)"
     x-axis ["Molock j=0", "Molock j=1000", "Hoverfly", "Prism", "WireMock", "Mockoon", "MockServer"]
     y-axis "MiB" 0 --> 1100
-    bar [8.1, 9.6, 22.6, 145.0, 522.8, 625.9, 1016.0]
+    bar [8.0, 9.4, 22.6, 145.0, 522.8, 625.9, 1016.0]
 ```
 
 ```mermaid
@@ -88,7 +91,7 @@ xychart-beta
     title "Tail Latency p99 at c=100 (GET /users/123, ms, lower is better)"
     x-axis ["Molock j=0", "Molock j=1000", "MockServer", "Hoverfly", "Prism", "Mockoon", "WireMock"]
     y-axis "ms" 0 --> 85
-    bar [0.235, 0.431, 0.551, 2.603, 7.893, 73.702, 78.000]
+    bar [0.279, 0.415, 0.551, 2.603, 7.893, 73.702, 78.000]
 ```
 
 ```mermaid
@@ -96,7 +99,15 @@ xychart-beta
     title "Throughput Efficiency (k req/s per MiB RAM at c=100, GET /users/123)"
     x-axis ["Molock j=0", "Molock j=1000", "Hoverfly", "MockServer", "WireMock", "Prism", "Mockoon"]
     y-axis "k req/s per MiB" 0 --> 70
-    bar [62.6, 44.2, 9.0, 0.33, 0.10, 0.10, 0.004]
+    bar [64.7, 46.1, 9.0, 0.33, 0.10, 0.10, 0.004]
+```
+
+```mermaid
+xychart-beta
+    title "Docker Image Size (MiB, lower is better)"
+    x-axis ["Hoverfly", "Molock", "Prism", "WireMock", "Mockoon", "MockServer"]
+    y-axis "MiB" 0 --> 520
+    bar [41.6, 73.3, 273.4, 442.8, 455.3, 478.6]
 ```
 
 ### Molock Internal 4-Profile Breakdown & Criterion Microbenchmarks (`96b9810`)

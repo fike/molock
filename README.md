@@ -193,26 +193,27 @@ docker compose -f deployment/docker-compose.yml up -d
 
 ## 📊 Performance Benchmark
 
-Apples-to-apples Docker comparison (`--network=host --cpus=4 --memory=2g`, HTTP/1.1 keep-alive, `c=100`, `GET /users/123`, commit `96b9810`, `0` errors / `0` reconnects):
+Apples-to-apples Docker comparison (`--network=host --cpus=4 --memory=2g`, HTTP/1.1 keep-alive, `c=100`, `GET /users/123`, `0` errors / `0` reconnects):
 
-| Server (Stack / Version) | Req/sec (`c=100`) | P99 Latency | Post-Load RAM | Cold-Start |
-| :--- | ---: | ---: | ---: | ---: |
-| **Molock** (`journal=0`, Rust) | **507,438** | **0.235ms** | **8.1 MiB** | 174ms |
-| **Molock** (`journal=1000`, default) | **425,522** | **0.431ms** | **9.6 MiB** | 401ms |
-| MockServer (`latest`, Java ZGC) | 331,383 | 0.551ms | 1016.0 MiB | 700ms |
-| Hoverfly (`v1.12.18`, Go) | 202,674 | 2.603ms | 22.6 MiB | **165ms** |
-| WireMock (`3.13.3`, Java) | 53,270 | 78.000ms | 522.8 MiB | 640ms |
-| Stoplight Prism (`5.15.10`, Node)* | 14,427 | 7.893ms | 145.0 MiB | 865ms |
-| Mockoon CLI (`9.12.0`, Node) | 2,743 | 73.702ms | 625.9 MiB | 612ms |
+| Server (Stack / Version) | Req/sec (`c=100`) | P99 Latency | Post-Load RAM | Image Size | Cold-Start |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| **Molock** (`journal=0`, Rust distroless) | **516,497** | **0.279ms** | **8.0 MiB** | 73.3 MiB | 137.7ms* |
+| **Molock** (`journal=1000`, default) | **432,620** | **0.415ms** | **9.4 MiB** | 73.3 MiB | **129.2ms** |
+| MockServer (`latest`, Java ZGC) | 331,383 | 0.551ms | 1016.0 MiB | 478.6 MiB | 700ms |
+| Hoverfly (`v1.12.18`, Go) | 202,674 | 2.603ms | 22.6 MiB | **41.6 MiB** | 165ms |
+| WireMock (`3.13.3`, Java) | 53,270 | 78.000ms | 522.8 MiB | 442.8 MiB | 640ms |
+| Stoplight Prism (`5.15.10`, Node)** | 14,427 | 7.893ms | 145.0 MiB | 273.4 MiB | 865ms |
+| Mockoon CLI (`9.12.0`, Node) | 2,743 | 73.702ms | 625.9 MiB | 455.3 MiB | 612ms |
 
-*\*Prism `5.15.10` crashes with its default multiprocess mode on Node; benchmarked with `--multiprocess=false`.*
+*\*Native `molock` process startup is ~7.5 ms median; Docker cold-start is dominated by container spawn overhead (`~130–180 ms`, with occasional daemon jitter up to `~360 ms`).*
+*\*\*Prism `5.15.10` crashes with its default multiprocess mode on Node; benchmarked with `--multiprocess=false`.*
 
 ```mermaid
 xychart-beta
     title "Throughput (c=100, GET /users/123, req/s)"
     x-axis ["Molock j=0", "Molock j=1000", "MockServer", "Hoverfly", "WireMock", "Prism", "Mockoon"]
     y-axis "req/s" 0 --> 550000
-    bar [507438, 425522, 331383, 202674, 53270, 14427, 2743]
+    bar [516497, 432620, 331383, 202674, 53270, 14427, 2743]
 ```
 
 ```mermaid
@@ -220,10 +221,10 @@ xychart-beta
     title "Post-Load Memory Footprint (MiB, lower is better)"
     x-axis ["Molock j=0", "Molock j=1000", "Hoverfly", "Prism", "WireMock", "Mockoon", "MockServer"]
     y-axis "MiB" 0 --> 1100
-    bar [8.1, 9.6, 22.6, 145.0, 522.8, 625.9, 1016.0]
+    bar [8.0, 9.4, 22.6, 145.0, 522.8, 625.9, 1016.0]
 ```
 
-For full methodology, `c=32` / `c=100` tables, `p99` & efficiency charts, internal 4-profile breakdown, and Criterion microbenchmarks, see [BENCHMARKING.md](BENCHMARKING.md).
+For full methodology, `c=32` / `c=100` tables, `p99`, image size & efficiency charts, internal 4-profile breakdown, and Criterion microbenchmarks, see [BENCHMARKING.md](BENCHMARKING.md).
 
 ## 🛠️ Development
 

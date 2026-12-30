@@ -4,7 +4,7 @@ Run Molock in under a minute with Docker, Cargo, or pre-built SLSA-verified bina
 
 ## Run with Docker (Zero Config)
 
-The official multi-arch image (`linux/amd64`, `linux/arm64`) bundles default mock routes so you can test immediately:
+The official multi-arch **distroless** image (`linux/amd64`, `linux/arm64`, `~73 MiB`, non-root `65532:65532`, no shell or `curl`) bundles default mock routes so you can test immediately:
 
 ```bash
 docker run --rm -p 8080:8080 ghcr.io/fike/molock:0.3.0
@@ -50,6 +50,9 @@ Always distinguish between Molock's built-in admin routes (`/__molock/*`) and yo
 ```bash
 # Built-in unshadowed health check (Admin API)
 curl http://localhost:8080/__molock/health
+
+# Native container-friendly probe (no curl or shell needed inside distroless)
+molock healthcheck --url http://127.0.0.1:8080/__molock/health --timeout-ms 2000
 
 # Example user-defined mock endpoints from config/molock-config.yaml
 curl http://localhost:8080/health
