@@ -68,7 +68,7 @@ High-leverage capabilities that close core gaps with industry mock servers while
 
 ### Agent-Native MCP Server, Agent Pack & Harness Sync ([#92](https://github.com/fike/molock/issues/92))
 - [x] **Native MCP Server (`molock mcp` / `/__molock/mcp`)**: Expose bounded JSON-RPC 2.0 MCP tools (`molock_validate_config`, `molock_import_openapi`, `molock_list_endpoints`, `molock_query_requests`, `molock_verify_requests`, `molock_reset_state`, and dynamic stub control built on [#89](https://github.com/fike/molock/issues/89)) over stdio and/or Streamable HTTP/SSE.
-- [ ] **Distributable Agent Pack (`molock init --agents`)**: Package Apache-2.0 Molock skills (`molock-openapi-mock`, `molock-chaos-and-sse`, `molock-verify-traffic`, `molock-record-replay`) and `molock-mock-architect` subagent in `integrations/agent-pack/` with idempotent MCP config merge (`--force` override).
+- [x] **Distributable Agent Pack (`molock init --agents`)**: Package Apache-2.0 Molock skills (`molock-openapi-mock`, `molock-chaos-and-sse`, `molock-verify-traffic`, `molock-record-replay`) and `molock-mock-architect` subagent in `integrations/agent-pack/` with idempotent MCP config merge (`--force` override).
 - [ ] **Multi-Agent Harness Sync**: Add a `sync-agents` (`--check` CI gate) script projecting `.agents/` and `AGENTS.md` to `.claude/`, `.cursor/`, `.vscode/mcp.json`, and `.github/`, and upgrade the local Uirapia AppSec pack to `v0.2.1` parity.
 
 ### OSS Governance, Edition 2024, Hybrid CI & Diátaxis Portal ([#93](https://github.com/fike/molock/issues/93))

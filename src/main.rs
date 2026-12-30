@@ -95,6 +95,24 @@ enum Commands {
         #[arg(long)]
         admin_url: Option<String>,
     },
+    /// Initialize Molock workspace assets (such as the embedded Apache-2.0 Agent Pack).
+    Init {
+        /// Install the embedded Molock Agent Pack (4 skills, specialist subagent, and MCP configs).
+        #[arg(long, default_value_t = false)]
+        agents: bool,
+
+        /// Overwrite existing Molock skill/agent files and replace an existing 'molock' MCP server entry.
+        #[arg(long, default_value_t = false)]
+        force: bool,
+
+        /// Optional Molock Admin API base URL to embed in the installed 'molock' MCP server args.
+        #[arg(long)]
+        admin_url: Option<String>,
+
+        /// Target workspace directory (defaults to the current working directory).
+        #[arg(short, long)]
+        dir: Option<PathBuf>,
+    },
 }
 
 /// High-performance HTTP mock server for CI/CD pipelines and testing.
@@ -361,6 +379,32 @@ fn execute_schema(output: Option<&Path>, out: &mut dyn Write) -> anyhow::Result<
     Ok(())
 }
 
+fn execute_init_agents(
+    dir: Option<&Path>,
+    force: bool,
+    admin_url: Option<String>,
+    out: &mut dyn Write,
+) -> anyhow::Result<()> {
+    let target_dir = match dir {
+        Some(path) => path.to_path_buf(),
+        None => std::env::current_dir().context("Failed to determine current directory")?,
+    };
+    let report = molock::mcp::agent_pack::install_agent_pack(
+        &target_dir,
+        &molock::mcp::agent_pack::InstallOptions { force, admin_url },
+    )?;
+    for status in &report.files {
+        writeln!(out, "{}: {}", status.action.label(), status.path)?;
+    }
+    writeln!(
+        out,
+        "Installed Molock Agent Pack in {} ({} file(s) processed)",
+        report.target_dir.display(),
+        report.files.len()
+    )?;
+    Ok(())
+}
+
 async fn run(args: Args) -> anyhow::Result<()> {
     run_with_shutdown(args, shutdown_signal()).await
 }
@@ -415,6 +459,21 @@ where
             });
             let server = molock::mcp::McpServer::stdio(effective_admin_url.as_deref())?;
             molock::mcp::stdio::run_stdio(server).await?;
+            return Ok(());
+        }
+        Some(Commands::Init {
+            agents,
+            force,
+            admin_url,
+            dir,
+        }) => {
+            if !agents {
+                anyhow::bail!(
+                    "Nothing to initialize; pass '--agents' to install the Molock Agent Pack (e.g. 'molock init --agents')"
+                );
+            }
+            let mut stdout = std::io::stdout().lock();
+            execute_init_agents(dir.as_deref(), force, admin_url, &mut stdout)?;
             return Ok(());
         }
         None => {}
@@ -1514,6 +1573,43 @@ endpoints:
                 assert_eq!(admin_url.as_deref(), Some("http://127.0.0.1:8080/__molock"));
             }
             _ => panic!("expected Mcp subcommand"),
+        }
+
+        let init_basic = Args::try_parse_with_env_from(["molock", "init", "--agents"]).unwrap();
+        assert!(matches!(
+            init_basic.command,
+            Some(Commands::Init {
+                agents: true,
+                force: false,
+                admin_url: None,
+                dir: None,
+            })
+        ));
+
+        let init_full = Args::try_parse_with_env_from([
+            "molock",
+            "init",
+            "--agents",
+            "--force",
+            "--admin-url",
+            "http://127.0.0.1:9091",
+            "--dir",
+            "/tmp/ws",
+        ])
+        .unwrap();
+        match init_full.command {
+            Some(Commands::Init {
+                agents,
+                force,
+                admin_url,
+                dir,
+            }) => {
+                assert!(agents);
+                assert!(force);
+                assert_eq!(admin_url.as_deref(), Some("http://127.0.0.1:9091"));
+                assert_eq!(dir, Some(PathBuf::from("/tmp/ws")));
+            }
+            _ => panic!("expected Init subcommand"),
         }
     }
 }
