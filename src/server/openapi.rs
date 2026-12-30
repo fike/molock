@@ -26,7 +26,10 @@ use utoipa::ToSchema;
         crate::server::handlers::list_endpoints_handler,
         crate::server::handlers::create_endpoint_handler,
         crate::server::handlers::upsert_endpoint_handler,
-        crate::server::handlers::delete_endpoint_handler
+        crate::server::handlers::delete_endpoint_handler,
+        crate::mcp::http::mcp_post_handler,
+        crate::mcp::http::mcp_get_handler,
+        crate::mcp::http::mcp_delete_handler
     ),
     components(schemas(
         HealthResponse,
@@ -198,6 +201,7 @@ mod tests {
         assert!(spec.paths.paths.contains_key("/_ctrl/state/reset"));
         assert!(spec.paths.paths.contains_key("/_ctrl/endpoints"));
         assert!(spec.paths.paths.contains_key("/_ctrl/endpoints/{name}"));
+        assert!(spec.paths.paths.contains_key("/_ctrl/mcp"));
         assert!(spec.paths.paths.contains_key("/{any:.*}"));
         assert!(spec.paths.paths.keys().all(|k| !k.starts_with("/__molock")));
     }
@@ -212,6 +216,7 @@ mod tests {
         assert!(spec.paths.paths.contains_key("/state/reset"));
         assert!(spec.paths.paths.contains_key("/endpoints"));
         assert!(spec.paths.paths.contains_key("/endpoints/{name}"));
+        assert!(spec.paths.paths.contains_key("/mcp"));
         assert!(spec.paths.paths.contains_key("/{any:.*}"));
         assert!(spec
             .paths
