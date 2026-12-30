@@ -35,7 +35,7 @@
             const path_to_root = "";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-f64861de.js";
+            window.path_to_searchindex_js = "searchindex-beb132e9.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="toc-9051d833.js"></script>
@@ -198,7 +198,8 @@
 </table>
 </div>
 <h2 id="verify-slsa-level-3-release-binaries"><a class="header" href="#verify-slsa-level-3-release-binaries">Verify SLSA Level 3 Release Binaries</a></h2>
-<p>Download a pre-built Linux <code>x86_64</code> tarball and verify its SLSA provenance:</p>
+<p>Upcoming <code>v0.4.0+</code> releases publish both <code>x86_64-unknown-linux-gnu</code> and <code>aarch64-unknown-linux-gnu</code> tarballs verified against a multi-subject <code>multiple.intoto.jsonl</code> provenance file.</p>
+<p>For <code>v0.3.0</code>, download the pre-built Linux <code>x86_64</code> tarball and verify its SLSA provenance:</p>
 <pre><code class="language-bash">curl -LO https://github.com/fike/molock/releases/download/v0.3.0/molock-v0.3.0-x86_64-unknown-linux-gnu.tar.gz
 curl -LO https://github.com/fike/molock/releases/download/v0.3.0/molock-v0.3.0-x86_64-unknown-linux-gnu.tar.gz.intoto.jsonl
 slsa-verifier verify-artifact molock-v0.3.0-x86_64-unknown-linux-gnu.tar.gz \
