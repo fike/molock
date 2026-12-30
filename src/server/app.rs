@@ -4,6 +4,7 @@
 use crate::config::{Config, ProxyConfig};
 use crate::rules::{DynamicStubStore, RuleEngine};
 use crate::server::callback::CallbackDispatcher;
+use crate::server::cors::CorsMiddleware;
 use crate::server::journal::RequestJournal;
 use crate::server::openapi::build_openapi_spec;
 use crate::server::proxy::{ProxyEngine, TrafficRecorder};
@@ -147,12 +148,14 @@ pub fn bind_admin_server_with_state(
 ) -> anyhow::Result<Server> {
     let prefix = normalize_admin_prefix(admin_prefix);
     let max_request_size = app_state.config.server.max_request_size;
+    let cors_config = app_state.config.server.cors.clone();
     let server = HttpServer::new(move || {
         let p = prefix.clone();
         App::new()
             .app_data(app_state.clone())
             .app_data(web::JsonConfig::default().limit(max_request_size))
             .app_data(web::PayloadConfig::default().limit(max_request_size))
+            .wrap(CorsMiddleware::new(cors_config.clone()))
             .configure(move |cfg| configure_admin_routes(cfg, &p, true))
     })
     .workers(1)
@@ -297,12 +300,14 @@ pub async fn run_servers_with_swaps_and_stubs(
 
     let callback_dispatcher = shared_state.callback_dispatcher.clone();
 
+    let cors_config = config.server.cors.clone();
     let bound_server = HttpServer::new(move || {
         let app_state = shared_state.clone();
         let prefix = admin_prefix.clone();
         let max_size = config.server.max_request_size;
 
         App::new()
+            .wrap(CorsMiddleware::new(cors_config.clone()))
             .wrap(tracing_middleware())
             .configure(move |cfg| configure_mock_app(cfg, app_state, &prefix, max_size))
     })
