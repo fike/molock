@@ -1,0 +1,464 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <script src="./scripts/theme-init.js"></script>
+  <title>Molock — High-Performance Rust HTTP Mock Server &amp; MCP Sidecar</title>
+  <meta name="description" content="Molock is a single-binary, 73.3 MiB distroless HTTP mock server in Rust delivering 500k+ req/s with 8 MiB RAM, OpenAPI 3.x mocking, chaos faults, SSE, OpenTelemetry, and native MCP.">
+  <link rel="canonical" href="https://fike.github.io/molock/">
+  <meta property="og:title" content="Molock — High-Performance Rust HTTP Mock Server &amp; MCP Sidecar">
+  <meta property="og:description" content="516k req/s @ c=100, 8.0 MiB post-load RAM, 73.3 MiB distroless image, OpenAPI 3.x, chaos faults, SSE, OpenTelemetry, and native MCP for CI/CD and AI agents.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://fike.github.io/molock/">
+  <link rel="icon" type="image/svg+xml" href="./assets/favicon.svg">
+  <link rel="preload" href="./assets/fonts/bricolage-grotesque-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="./assets/fonts/work-sans-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="./assets/fonts/jetbrains-mono-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="./styles/main.css">
+  <script type="module" src="./scripts/main.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to main content</a>
+  <div id="copy-status" class="visually-hidden" aria-live="polite"></div>
+
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="site-logo" href="./" aria-current="page">
+        <img src="./assets/favicon.svg" alt="" width="28" height="28">
+        <span>Molock</span>
+        <span class="logo-version">v0.4.0</span>
+      </a>
+      <div class="header-controls">
+        <nav class="site-nav" aria-label="Primary">
+          <button
+            class="menu-button"
+            type="button"
+            popovertarget="site-menu"
+            popovertargetaction="toggle"
+            aria-controls="site-menu"
+            aria-expanded="false"
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" aria-hidden="true">
+              <path d="M4 7h16M4 12h16M4 17h16"/>
+            </svg>
+            <span>Menu</span>
+          </button>
+
+          <ul id="site-menu" class="site-menu" popover="auto">
+            <li><a href="#workflows">Workflows</a></li>
+            <li><a href="#benchmarks">Benchmarks</a></li>
+            <li><a href="#architecture">Architecture</a></li>
+            <li><a href="#releases">Releases</a></li>
+            <li><a href="./docs/">Docs</a></li>
+            <li><a href="https://github.com/fike/molock">GitHub</a></li>
+          </ul>
+        </nav>
+
+        <button id="theme-toggle" class="theme-toggle" type="button">
+          <span class="icon-to-dark">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>
+            </svg>
+            <span class="visually-hidden">Switch to dark color scheme</span>
+          </span>
+          <span class="icon-to-light">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="4"/>
+              <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l1.41-1.41M19.07 4.93l1.41 1.41"/>
+            </svg>
+            <span class="visually-hidden">Switch to light color scheme</span>
+          </span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main id="main-content">
+    <section class="dossier-hero" aria-labelledby="hero-heading">
+      <div class="container">
+        <div class="hero-grid">
+          <div class="hero-thesis">
+            <p class="hero-eyebrow">Apache-2.0 · Rust + Actix-web · Distroless · SLSA Level 3</p>
+            <h1 id="hero-heading">500k+ req/s HTTP mocking in one 73 MiB distroless Rust binary.</h1>
+            <p class="hero-lead">
+              Built for deterministic CI/CD pipelines, chaos engineering, and AI coding-agent test loops.
+              Zero-copy radix routing, dynamic runtime stubs, OpenAPI 3.x import, SSE, fault injection,
+              native OpenTelemetry, and built-in MCP — using less than 10 MiB of RAM.
+            </p>
+            <div class="hero-actions">
+              <a class="btn-primary" href="./docs/tutorials/quickstart.html">Read Quickstart</a>
+              <a class="btn-secondary" href="#benchmarks">Explore Benchmarks</a>
+            </div>
+          </div>
+
+          <div class="tabs" aria-label="Install Molock">
+            <div class="tablist" focusgroup="tablist nomemory" aria-label="Installation method">
+              <button type="button" id="tab-install-sh" aria-selected="true" focusgroupstart>install.sh</button>
+              <button type="button" id="tab-install-docker">Docker</button>
+              <button type="button" id="tab-install-cargo">Cargo</button>
+            </div>
+            <div role="tabpanel" id="panel-install-sh" aria-labelledby="tab-install-sh" tabindex="0">
+              <div class="panel-inner">
+                <div class="code-bar">
+                  <span>Linux x86_64 &amp; aarch64 (SHA-256 verified)</span>
+                  <button type="button" class="copy-btn" data-copy-target="cmd-install-sh"><span class="copy-label">Copy</span></button>
+                </div>
+                <pre><code id="cmd-install-sh">curl -fsSL https://raw.githubusercontent.com/fike/molock/main/install.sh | sh</code></pre>
+              </div>
+            </div>
+            <div role="tabpanel" id="panel-install-docker" aria-labelledby="tab-install-docker" hidden="until-found">
+              <div class="panel-inner">
+                <div class="code-bar">
+                  <span>Multi-arch distroless (non-root 65532)</span>
+                  <button type="button" class="copy-btn" data-copy-target="cmd-install-docker"><span class="copy-label">Copy</span></button>
+                </div>
+                <pre><code id="cmd-install-docker">docker run --rm -p 8080:8080 ghcr.io/fike/molock:0.4.0</code></pre>
+              </div>
+            </div>
+            <div role="tabpanel" id="panel-install-cargo" aria-labelledby="tab-install-cargo" hidden="until-found">
+              <div class="panel-inner">
+                <div class="code-bar">
+                  <span>crates.io</span>
+                  <button type="button" class="copy-btn" data-copy-target="cmd-install-cargo"><span class="copy-label">Copy</span></button>
+                </div>
+                <pre><code id="cmd-install-cargo">cargo install molock --version 0.4.0</code></pre>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="metric-strip" aria-label="Verified v0.4.0 release telemetry">
+          <div class="metric-card">
+            <div class="metric-value metric-accent">516,497</div>
+            <div class="metric-label">req/s @ c=100 (GET /users/123)</div>
+          </div>
+          <div class="metric-card">
+            <div class="metric-value metric-accent">8.0 MiB</div>
+            <div class="metric-label">post-load RAM (9.4 MiB w/ journal)</div>
+          </div>
+          <div class="metric-card">
+            <div class="metric-value">73.3 MiB</div>
+            <div class="metric-label">distroless image (−57.2% vs slim)</div>
+          </div>
+          <div class="metric-card">
+            <div class="metric-value">7.5 ms</div>
+            <div class="metric-label">native process startup (median)</div>
+          </div>
+          <div class="metric-card">
+            <div class="metric-value">0 errors</div>
+            <div class="metric-label">25M+ keep-alive reqs verified</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="workflows" class="dossier-section" aria-labelledby="workflows-heading">
+      <div class="container">
+        <div class="section-header">
+          <p class="section-kicker">Workflows</p>
+          <h2 id="workflows-heading">Built for contract mocks, chaos drills, and AI agent CI loops</h2>
+          <p>Switch between declarative YAML, OpenAPI imports, isolated runtime stubs, TCP fault injection, and native MCP tooling without leaving one binary.</p>
+        </div>
+
+        <div class="tabs">
+          <div class="tablist" focusgroup="tablist nomemory" aria-label="Molock workflows">
+            <button type="button" id="tab-wf-openapi" aria-selected="true" focusgroupstart>YAML &amp; OpenAPI</button>
+            <button type="button" id="tab-wf-stubs">Dynamic Stubs &amp; Sessions</button>
+            <button type="button" id="tab-wf-chaos">Chaos Faults &amp; SSE</button>
+            <button type="button" id="tab-wf-mcp">Native MCP &amp; AI Agents</button>
+          </div>
+
+          <div role="tabpanel" id="panel-wf-openapi" aria-labelledby="tab-wf-openapi" tabindex="0">
+            <div class="panel-inner">
+              <div class="code-bar">
+                <span>Import, validate, inspect precedence, and run</span>
+                <button type="button" class="copy-btn" data-copy-target="code-wf-openapi"><span class="copy-label">Copy</span></button>
+              </div>
+              <pre><code id="code-wf-openapi"><span class="code-comment"># Generate mocks from OpenAPI 3.0/3.1 and validate offline in CI</span>
+molock import --openapi ./openapi.yaml --output ./molock.yaml
+molock validate --config ./molock.yaml --format json
+molock routes --config ./molock.yaml
+molock --config ./molock.yaml --hot-reload --seed 42</code></pre>
+            </div>
+          </div>
+
+          <div role="tabpanel" id="panel-wf-stubs" aria-labelledby="tab-wf-stubs" hidden="until-found">
+            <div class="panel-inner">
+              <div class="code-bar">
+                <span>Lock-free ArcSwap runtime overrides &amp; parallel session isolation</span>
+                <button type="button" class="copy-btn" data-copy-target="code-wf-stubs"><span class="copy-label">Copy</span></button>
+              </div>
+              <pre><code id="code-wf-stubs"><span class="code-comment"># Push a live stub that survives --hot-reload</span>
+curl -X PUT http://127.0.0.1:8080/__molock/endpoints/Health \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"Health","method":"GET","path":"/health","responses":[{"status":200,"body":"{\"ok\":true}","default":true}]}'
+
+<span class="code-comment"># Namespace journal and stateful counters per test worker</span>
+curl -H 'X-Molock-Session: worker-7' http://127.0.0.1:8080/health
+curl -X POST http://127.0.0.1:8080/__molock/state/reset \
+  -H 'Content-Type: application/json' -d '{"session":"worker-7"}'</code></pre>
+            </div>
+          </div>
+
+          <div role="tabpanel" id="panel-wf-chaos" aria-labelledby="tab-wf-chaos" hidden="until-found">
+            <div class="panel-inner">
+              <div class="code-bar">
+                <span>Low-level TCP faults &amp; incremental Server-Sent Events</span>
+                <button type="button" class="copy-btn" data-copy-target="code-wf-chaos"><span class="copy-label">Copy</span></button>
+              </div>
+              <pre><code id="code-wf-chaos">endpoints:
+  - name: "Truncated Upstream"
+    method: GET
+    path: "/unstable"
+    responses:
+      - status: 200
+        fault:
+          type: slow_drip
+          chunk_bytes: 16
+          chunk_delay: 100ms
+        default: true
+  - name: "Event Stream"
+    method: GET
+    path: "/events"
+    responses:
+      - status: 200
+        sse:
+          - { event: "tick", data: "one", delay: "50ms" }
+          - { event: "tick", data: "two", delay: "50ms" }</code></pre>
+            </div>
+          </div>
+
+          <div role="tabpanel" id="panel-wf-mcp" aria-labelledby="tab-wf-mcp" hidden="until-found">
+            <div class="panel-inner">
+              <div class="code-bar">
+                <span>Install Apache-2.0 Agent Pack &amp; run stdio or HTTP/SSE MCP</span>
+                <button type="button" class="copy-btn" data-copy-target="code-wf-mcp"><span class="copy-label">Copy</span></button>
+              </div>
+              <pre><code id="code-wf-mcp"><span class="code-comment"># Install 4 Molock skills, specialist subagent, and idempotent .mcp.json</span>
+molock init --agents --admin-url http://127.0.0.1:8080/__molock
+
+<span class="code-comment"># Zero-dep stdio JSON-RPC 2.0 server (or use POST /__molock/mcp)</span>
+molock mcp --admin-url http://127.0.0.1:8080/__molock</code></pre>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="benchmarks" class="dossier-section" aria-labelledby="benchmarks-heading">
+      <div class="container">
+        <div class="section-header">
+          <p class="section-kicker">Empirical Benchmarks</p>
+          <h2 id="benchmarks-heading">Apples-to-apples Docker comparison across 6 HTTP mock servers</h2>
+          <p>Identical limits (<code>--network=host --cpus=4 --memory=2g</code>), logs set to <code>error</code>, HTTP/1.1 keep-alive (<code>1s</code> warmup @ <code>c=32</code>, <code>3s</code>/endpoint), zero errors and zero reconnects across all 7 runs on AMD RYZEN AI MAX+ 395.</p>
+        </div>
+
+        <div class="chart-grid">
+          <figure id="chart-rps-c100" class="calibration-plate chart-plate">
+            <div class="plate-header">
+              <span class="plate-title">THROUGHPUT · c=100 · GET /users/123</span>
+              <div class="plate-header-actions">
+                <span class="plate-status">516,497 req/s</span>
+                <button type="button" class="chart-zoom-btn" data-zoom-target="chart-rps-c100" aria-label="Zoom chart: Throughput at c=100">Zoom</button>
+              </div>
+            </div>
+            <ol class="chart-list">
+              <li class="chart-row"><span class="chart-row-label">Molock (j=0)</span><span class="chart-track"><svg class="chart-bar-svg" viewBox="0 0 100 18" preserveAspectRatio="none" aria-hidden="true"><rect class="bar-fill-accent" x="0" y="0" width="100" height="18"/></svg></span><span class="chart-row-val delta-good">516,497</span></li>
+              <li class="chart-row"><span class="chart-row-label">Molock (j=1000)</span><span class="chart-track"><svg class="chart-bar-svg" viewBox="0 0 100 18" preserveAspectRatio="none" aria-hidden="true"><rect class="bar-fill-accent" x="0" y="0" width="83.76" height="18"/></svg></span><span class="chart-row-val delta-good">432,620</span></li>
+              <li class="chart-row"><span class="chart-row-label">MockServer (ZGC)</span><span class="chart-track"><svg class="chart-bar-svg" viewBox="0 0 100 18" preserveAspectRatio="none" aria-hidden="true"><rect class="bar-fill-muted" x="0" y="0" width="64.16" height="18"/></svg></span><span class="chart-row-val">331,383</span></li>
+              <li class="chart-row"><span class="chart-row-label">Hoverfly (Go)</span><span class="chart-track"><svg class="chart-bar-svg" viewBox="0 0 100 18" preserveAspectRatio="none" aria-hidden="true"><rect class="bar-fill-muted" x="0" y="0" width="39.24" height="18"/></svg></span><span class="chart-row-val">202,674</span></li>
+              <li class="chart-row"><span class="chart-row-label">WireMock (Java)</span><span class="chart-track"><svg class="chart-bar-svg" viewBox="0 0 100 18" preserveAspectRatio="none" aria-hidden="true"><rect class="bar-fill-muted" x="0" y="0" width="10.31" height="18"/></svg></span><span class="chart-row-val">53,270</span></li>
+              <li class="chart-row"><span class="chart-row-label">Prism (Node)*</span><span class="chart-track"><svg class="chart-bar-svg" viewBox="0 0 100 18" preserveAspectRatio="none" aria-hidden="true"><rect class="bar-fill-muted" x="0" y="0" width="2.79" height="18"/></svg></span><span class="chart-row-val">14,427</span></li>
+              <li class="chart-row"><span class="chart-row-label">Mockoon (Node)</span><span class="chart-track"><svg class="chart-bar-svg" viewBox="0 0 100 18" preserveAspectRatio="none" aria-hidden="true"><rect class="bar-fill-muted" x="0" y="0" width="0.53" height="18"/></svg></span><span class="chart-row-val">2,743</span></li>
+            </ol>
+            <p class="plate-note">Higher is better (req/s). Molock distroless delivers 1.6x–188x throughput vs. competitors.</p>
+          </figure>
+
+          <figure id="chart-ram" class="calibration-plate chart-plate">
+            <div class="plate-header">
+              <span class="plate-title">POST-LOAD RAM FOOTPRINT (MiB)</span>
+              <div class="plate-header-actions">
+                <span class="plate-status">8.0 MiB</span>
+                <button type="button" class="chart-zoom-btn" data-zoom-target="chart-ram" aria-label="Zoom chart: Post-load RAM footprint">Zoom</button>
+              </div>
+            </div>
+            <ol class="chart-list">
+              <li class="chart-row"><span class="chart-row-label">Molock (j=0)</span><span class="chart-track"><svg class="chart-bar-svg" viewBox="0 0 100 18" preserveAspectRatio="none" aria-hidden="true"><rect class="bar-fill-accent" x="0" y="0" width="0.79" height="18"/></svg></span><span class="chart-row-val delta-good">8.0 MiB</span></li>
+              <li class="chart-row"><span class="chart-row-label">Molock (j=1000)</span><span class="chart-track"><svg class="chart-bar-svg" viewBox="0 0 100 18" preserveAspectRatio="none" aria-hidden="true"><rect class="bar-fill-accent" x="0" y="0" width="0.93" height="18"/></svg></span><span class="chart-row-val delta-good">9.4 MiB</span></li>
+              <li class="chart-row"><span class="chart-row-label">Hoverfly (Go)</span><span class="chart-track"><svg class="chart-bar-svg" viewBox="0 0 100 18" preserveAspectRatio="none" aria-hidden="true"><rect class="bar-fill-muted" x="0" y="0" width="2.22" height="18"/></svg></span><span class="chart-row-val">22.6 MiB</span></li>
+              <li class="chart-row"><span class="chart-row-label">Prism (Node)*</span><span class="chart-track"><svg class="chart-bar-svg" viewBox="0 0 100 18" preserveAspectRatio="none" aria-hidden="true"><rect class="bar-fill-muted" x="0" y="0" width="14.27" height="18"/></svg></span><span class="chart-row-val">145.0 MiB</span></li>
+              <li class="chart-row"><span class="chart-row-label">WireMock (Java)</span><span class="chart-track"><svg class="chart-bar-svg" viewBox="0 0 100 18" preserveAspectRatio="none" aria-hidden="true"><rect class="bar-fill-signal" x="0" y="0" width="51.46" height="18"/></svg></span><span class="chart-row-val">522.8 MiB</span></li>
+              <li class="chart-row"><span class="chart-row-label">Mockoon (Node)</span><span class="chart-track"><svg class="chart-bar-svg" viewBox="0 0 100 18" preserveAspectRatio="none" aria-hidden="true"><rect class="bar-fill-signal" x="0" y="0" width="61.60" height="18"/></svg></span><span class="chart-row-val">625.9 MiB</span></li>
+              <li class="chart-row"><span class="chart-row-label">MockServer (ZGC)</span><span class="chart-track"><svg class="chart-bar-svg" viewBox="0 0 100 18" preserveAspectRatio="none" aria-hidden="true"><rect class="bar-fill-signal" x="0" y="0" width="100" height="18"/></svg></span><span class="chart-row-val">1016.0 MiB</span></li>
+            </ol>
+            <p class="plate-note">Lower is better. MockServer uses 127.3x more RAM than Molock (journal=0).</p>
+          </figure>
+
+          <figure id="chart-p99" class="calibration-plate chart-plate">
+            <div class="plate-header">
+              <span class="plate-title">TAIL LATENCY p99 · c=100 · GET /users/123</span>
+              <div class="plate-header-actions">
+                <span class="plate-status">0.279 ms</span>
+                <button type="button" class="chart-zoom-btn" data-zoom-target="chart-p99" aria-label="Zoom chart: Tail latency p99 at c=100">Zoom</button>
+              </div>
+            </div>
+            <ol class="chart-list">
+              <li class="chart-row"><span class="chart-row-label">Molock (j=0)</span><span class="chart-track"><svg class="chart-bar-svg" viewBox="0 0 100 18" preserveAspectRatio="none" aria-hidden="true"><rect class="bar-fill-accent" x="0" y="0" width="0.36" height="18"/></svg></span><span class="chart-row-val delta-good">0.279 ms</span></li>
+              <li class="chart-row"><span class="chart-row-label">Molock (j=1000)</span><span class="chart-track"><svg class="chart-bar-svg" viewBox="0 0 100 18" preserveAspectRatio="none" aria-hidden="true"><rect class="bar-fill-accent" x="0" y="0" width="0.53" height="18"/></svg></span><span class="chart-row-val delta-good">0.415 ms</span></li>
+              <li class="chart-row"><span class="chart-row-label">MockServer (ZGC)</span><span class="chart-track"><svg class="chart-bar-svg" viewBox="0 0 100 18" preserveAspectRatio="none" aria-hidden="true"><rect class="bar-fill-muted" x="0" y="0" width="0.71" height="18"/></svg></span><span class="chart-row-val">0.551 ms</span></li>
+              <li class="chart-row"><span class="chart-row-label">Hoverfly (Go)</span><span class="chart-track"><svg class="chart-bar-svg" viewBox="0 0 100 18" preserveAspectRatio="none" aria-hidden="true"><rect class="bar-fill-muted" x="0" y="0" width="3.34" height="18"/></svg></span><span class="chart-row-val">2.603 ms</span></li>
+              <li class="chart-row"><span class="chart-row-label">Prism (Node)*</span><span class="chart-track"><svg class="chart-bar-svg" viewBox="0 0 100 18" preserveAspectRatio="none" aria-hidden="true"><rect class="bar-fill-muted" x="0" y="0" width="10.12" height="18"/></svg></span><span class="chart-row-val">7.893 ms</span></li>
+              <li class="chart-row"><span class="chart-row-label">Mockoon (Node)</span><span class="chart-track"><svg class="chart-bar-svg" viewBox="0 0 100 18" preserveAspectRatio="none" aria-hidden="true"><rect class="bar-fill-signal" x="0" y="0" width="94.49" height="18"/></svg></span><span class="chart-row-val">73.702 ms</span></li>
+              <li class="chart-row"><span class="chart-row-label">WireMock (Java)</span><span class="chart-track"><svg class="chart-bar-svg" viewBox="0 0 100 18" preserveAspectRatio="none" aria-hidden="true"><rect class="bar-fill-signal" x="0" y="0" width="100" height="18"/></svg></span><span class="chart-row-val">78.000 ms</span></li>
+            </ol>
+            <p class="plate-note">Lower is better (ms). MockServer p999 spikes to ~10.9 ms vs. 0.349 ms on Molock (j=0).</p>
+          </figure>
+
+          <figure id="chart-image" class="calibration-plate chart-plate">
+            <div class="plate-header">
+              <span class="plate-title">DOCKER IMAGE SIZE (MiB)</span>
+              <div class="plate-header-actions">
+                <span class="plate-status plate-status-signal">−57.2% SLIM → DISTROLESS</span>
+                <button type="button" class="chart-zoom-btn" data-zoom-target="chart-image" aria-label="Zoom chart: Docker image size">Zoom</button>
+              </div>
+            </div>
+            <ol class="chart-list">
+              <li class="chart-row"><span class="chart-row-label">Hoverfly (Go)</span><span class="chart-track"><svg class="chart-bar-svg" viewBox="0 0 100 18" preserveAspectRatio="none" aria-hidden="true"><rect class="bar-fill-muted" x="0" y="0" width="8.69" height="18"/></svg></span><span class="chart-row-val">41.6 MiB</span></li>
+              <li class="chart-row"><span class="chart-row-label">Molock (distroless)</span><span class="chart-track"><svg class="chart-bar-svg" viewBox="0 0 100 18" preserveAspectRatio="none" aria-hidden="true"><rect class="bar-fill-accent" x="0" y="0" width="15.32" height="18"/></svg></span><span class="chart-row-val delta-good">73.3 MiB</span></li>
+              <li class="chart-row"><span class="chart-row-label">Prism (Node)</span><span class="chart-track"><svg class="chart-bar-svg" viewBox="0 0 100 18" preserveAspectRatio="none" aria-hidden="true"><rect class="bar-fill-muted" x="0" y="0" width="57.13" height="18"/></svg></span><span class="chart-row-val">273.4 MiB</span></li>
+              <li class="chart-row"><span class="chart-row-label">WireMock (Java)</span><span class="chart-track"><svg class="chart-bar-svg" viewBox="0 0 100 18" preserveAspectRatio="none" aria-hidden="true"><rect class="bar-fill-signal" x="0" y="0" width="92.52" height="18"/></svg></span><span class="chart-row-val">442.8 MiB</span></li>
+              <li class="chart-row"><span class="chart-row-label">Mockoon (Node)</span><span class="chart-track"><svg class="chart-bar-svg" viewBox="0 0 100 18" preserveAspectRatio="none" aria-hidden="true"><rect class="bar-fill-signal" x="0" y="0" width="95.13" height="18"/></svg></span><span class="chart-row-val">455.3 MiB</span></li>
+              <li class="chart-row"><span class="chart-row-label">MockServer (Java)</span><span class="chart-track"><svg class="chart-bar-svg" viewBox="0 0 100 18" preserveAspectRatio="none" aria-hidden="true"><rect class="bar-fill-signal" x="0" y="0" width="100" height="18"/></svg></span><span class="chart-row-val">478.6 MiB</span></li>
+            </ol>
+            <p class="plate-note">Lower is better. No shell, no curl — probes via native <code>molock healthcheck</code>.</p>
+          </figure>
+        </div>
+
+        <div tabindex="0" role="region" aria-labelledby="bench-summary-caption" class="table-wrapper">
+          <table class="data-table">
+            <caption id="bench-summary-caption" class="table-caption">Comparative Docker benchmark summary (c=100, GET /users/123). *Prism 5.15.10 ran with --multiprocess=false to avoid an upstream Node crash.</caption>
+            <thead>
+              <tr>
+                <th>Server</th>
+                <th class="num">Req/s (c=100)</th>
+                <th class="num">p99 (ms)</th>
+                <th class="num">RAM (MiB)</th>
+                <th class="num">Image (MiB)</th>
+                <th class="num">k req/s / MiB</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr class="is-highlight"><th>Molock (journal=0)</th><td class="num">516,497</td><td class="num">0.279</td><td class="num">8.0</td><td class="num">73.3</td><td class="num">64.7</td></tr>
+              <tr class="is-highlight"><th>Molock (journal=1000)</th><td class="num">432,620</td><td class="num">0.415</td><td class="num">9.4</td><td class="num">73.3</td><td class="num">46.1</td></tr>
+              <tr><th>MockServer (ZGC)</th><td class="num">331,383</td><td class="num">0.551</td><td class="num">1016.0</td><td class="num">478.6</td><td class="num">0.33</td></tr>
+              <tr><th>Hoverfly (Go)</th><td class="num">202,674</td><td class="num">2.603</td><td class="num">22.6</td><td class="num">41.6</td><td class="num">9.0</td></tr>
+              <tr><th>WireMock (Java)</th><td class="num">53,270</td><td class="num">78.000</td><td class="num">522.8</td><td class="num">442.8</td><td class="num">0.10</td></tr>
+              <tr><th>Stoplight Prism (Node)*</th><td class="num">14,427</td><td class="num">7.893</td><td class="num">145.0</td><td class="num">273.4</td><td class="num">0.10</td></tr>
+              <tr><th>Mockoon CLI (Node)</th><td class="num">2,743</td><td class="num">73.702</td><td class="num">625.9</td><td class="num">455.3</td><td class="num">0.004</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="inline-cta-row">
+          <a class="btn-secondary" href="./docs/reference/benchmarks.html">Full Methodology &amp; Criterion Results</a>
+        </div>
+      </div>
+    </section>
+
+    <section id="architecture" class="dossier-section" aria-labelledby="architecture-heading">
+      <div class="container">
+        <div class="section-header">
+          <p class="section-kicker">Architecture &amp; Security</p>
+          <h2 id="architecture-heading">Clean isolation between mock traffic, control plane, and supply chain</h2>
+          <p>Every feature is designed around predictable latency, bounded memory, and verifiable provenance.</p>
+        </div>
+
+        <div class="arch-grid">
+          <article class="arch-card">
+            <h3>Radix-Tree Routing &amp; ArcSwap</h3>
+            <p><code>matchit</code> lookup in ~43–53 ns across 10–1,000 routes, with lock-free <code>ArcSwap</code> updates for <code>--hot-reload</code> and dynamic stubs.</p>
+          </article>
+          <article class="arch-card">
+            <h3>Isolated Control Plane</h3>
+            <p>Admin API (<code>/__molock/*</code>), Swagger UI, bounded request journal, and optional dedicated <code>admin_port</code> with <code>X-Molock-Session</code> scoping.</p>
+          </article>
+          <article class="arch-card">
+            <h3>Native OpenTelemetry</h3>
+            <p>Bounded-cardinality OTLP traces, metrics, and structured JSON logs (1 self-contained <code>INFO</code> event / request) with W3C <code>traceparent</code> propagation.</p>
+          </article>
+          <article class="arch-card">
+            <h3>Hardened Delivery</h3>
+            <p>Distroless non-root image, <code>molock healthcheck</code>, SLSA Level 3 provenance (<code>x86_64</code> + <code>aarch64</code>), Cosign signatures, SPDX &amp; CycloneDX SBOMs.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="releases" class="dossier-section" aria-labelledby="releases-heading">
+      <div class="container">
+        <div class="section-header">
+          <p class="section-kicker">Releases</p>
+          <h2 id="releases-heading">Signed multi-arch releases &amp; Di&aacute;taxis documentation</h2>
+          <p>Every release ships with verifiable checksums, Cosign bundles, SBOMs, and crates.io packages.</p>
+        </div>
+
+        <div class="release-list">
+          <div class="release-row">
+            <div class="release-meta">
+              <strong>v0.4.0 (Latest)</strong>
+              <span>2026-12-30 · Native MCP, Agent Pack, Dynamic Stubs, Sessions, Seed, CORS, Distroless 73.3 MiB, ARM64</span>
+            </div>
+            <div class="release-links">
+              <a href="https://github.com/fike/molock/releases/tag/v0.4.0">GitHub Release</a>
+              <a href="https://crates.io/crates/molock/0.4.0">crates.io</a>
+              <a href="./docs/reference/releases.html">Release Notes</a>
+            </div>
+          </div>
+          <div class="release-row">
+            <div class="release-meta">
+              <strong>v0.3.0</strong>
+              <span>2026-12-08 · Radix-tree router, OpenAPI 3.x, MiniJinja, Fault Injection, SSE, Proxy Recorder</span>
+            </div>
+            <div class="release-links">
+              <a href="https://github.com/fike/molock/releases/tag/v0.3.0">GitHub Release</a>
+              <a href="https://crates.io/crates/molock/0.3.0">crates.io</a>
+              <a href="./docs/reference/releases.html">Notes</a>
+            </div>
+          </div>
+        </div>
+
+        <div class="inline-cta-row">
+          <a class="btn-primary" href="./docs/">Open Di&aacute;taxis Documentation Hub</a>
+          <a class="btn-secondary" href="./docs/security/threat-model.html">Security Threat Model</a>
+          <a class="btn-secondary" href="./docs/adr/">Architecture Decisions (ADRs)</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="chart-lightbox" class="chart-lightbox" closedby="any" aria-labelledby="chart-lightbox-title">
+    <div class="lightbox-header">
+      <h2 id="chart-lightbox-title">Benchmark Chart</h2>
+      <form method="dialog">
+        <button type="submit" class="lightbox-close" autofocus>Close</button>
+      </form>
+    </div>
+    <div id="chart-lightbox-stage" class="lightbox-stage"></div>
+  </dialog>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <p>Molock — Open-source under <a href="https://github.com/fike/molock/blob/main/LICENSE">Apache License 2.0</a>.</p>
+      <ul class="footer-links">
+        <li><a href="./docs/">Docs</a></li>
+        <li><a href="./docs/security/threat-model.html">Security</a></li>
+        <li><a href="./docs/adr/">ADRs</a></li>
+        <li><a href="https://github.com/fike/molock">GitHub</a></li>
+      </ul>
+    </div>
+  </footer>
+</body>
+</html>

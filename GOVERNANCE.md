@@ -50,7 +50,7 @@ Molock makes decisions transparently in public GitHub Issues and Pull Requests u
 To ensure issue triage, PR merges, and new releases can resume within **7 days** if a primary maintainer becomes unavailable:
 - **Escrowed Administrative Continuity:** GitHub repository administrative recovery credentials (`2FA` hardware key backup) and `crates.io` / GHCR succession instructions are maintained in offline encrypted escrow for designated successor access within 7 days.
 - **Keyless OIDC Release Attestation:** Official releases generate SLSA Level 3 provenance and container/artifact signatures using ephemeral GitHub OIDC identities ([`.github/workflows/release.yml`](./.github/workflows/release.yml) and [`.github/workflows/docker-publish.yml`](./.github/workflows/docker-publish.yml)), avoiding long-lived private signing keys tied to a single workstation.
-- **Complete Public Technical Documentation:** Architectural decisions are recorded in [`docs/adr/`](./docs/adr/), user documentation is built from [`docs/book/`](./docs/book/), and local/CI verification steps are encoded in [`Makefile`](./Makefile), [`.sumex/pipeline.ts`](./.sumex/pipeline.ts), and [`.github/workflows/`](.github/workflows/).
+- **Complete Public Technical Documentation:** Architectural decisions are recorded in [`docs/adr/`](./docs/adr/), user documentation is built from [`docs/`](./docs/) and [`site/`](./site/), and local/CI verification steps are encoded in [`Makefile`](./Makefile), [`.sumex/pipeline.ts`](./.sumex/pipeline.ts), and [`.github/workflows/`](.github/workflows/).
 
 ## 3. Issue-First Engineering & ADR Workflow
 
@@ -80,7 +80,7 @@ Molock adheres to [Semantic Versioning 2.0.0](https://semver.org/):
 ## 6. Support & Community Channels
 
 - GitHub Discussions is intentionally disabled to keep project history consolidated.
-- Usage guidance, support scope, and question intake are governed by [`SUPPORT.md`](./SUPPORT.md), the [Molock User Guide](https://fike.github.io/molock/) ([`docs/book/`](./docs/book/)), and the [`Question / Usage Help`](./.github/ISSUE_TEMPLATE/question.yml) Issue Form.
+- Usage guidance, support scope, and question intake are governed by [`SUPPORT.md`](./SUPPORT.md), the [Molock Documentation Portal](https://fike.github.io/molock/) ([`site/`](./site/) & [`docs/`](./docs/)), and the [`Question / Usage Help`](./.github/ISSUE_TEMPLATE/question.yml) Issue Form.
 - Community conduct across all issues, PRs, and repository interactions is governed by [`CODE_OF_CONDUCT.md`](./CODE_OF_CONDUCT.md).
 
 ## 7. Trademark & Naming Policy
@@ -92,6 +92,6 @@ In accordance with Section 6 of the [Apache License, Version 2.0](./LICENSE), th
 
 ## 8. Release Management & Security Disclosure
 
-- **Release Runbook & Changelog:** Release steps, version synchronization, SLSA/Cosign signing, SBOM publishing, and crate/container release procedures are defined in [`RELEASING.md`](./RELEASING.md) and recorded in [`CHANGELOG.md`](./CHANGELOG.md), [`docs/book/src/releases.md`](./docs/book/src/releases.md), and [`ROADMAP.md`](./ROADMAP.md).
+- **Release Runbook & Changelog:** Release steps, version synchronization, SLSA/Cosign signing, SBOM publishing, and crate/container release procedures are defined in [`RELEASING.md`](./RELEASING.md) and recorded in [`CHANGELOG.md`](./CHANGELOG.md), [`docs/reference/releases.md`](./docs/reference/releases.md), and [`ROADMAP.md`](./ROADMAP.md).
 - **Security Policy:** Vulnerability reports and Coordinated Vulnerability Disclosure (CVD) targets are governed by [`SECURITY.md`](./SECURITY.md), [`docs/security/assurance-case.md`](./docs/security/assurance-case.md), and [`docs/security/threat-model.md`](./docs/security/threat-model.md).
 - **Contributor Workflow:** Day-to-day setup, TDD expectations, and Pull Request checklists live in [`CONTRIBUTING.md`](./CONTRIBUTING.md).

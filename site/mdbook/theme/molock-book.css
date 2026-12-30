@@ -1,0 +1,322 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* Unified Molock Technical Dossier theme for mdBook (/docs/) */
+
+@font-face {
+  font-family: "Bricolage Grotesque";
+  font-style: normal;
+  font-weight: 600 800;
+  font-display: swap;
+  src: url("../../assets/fonts/bricolage-grotesque-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+@font-face {
+  font-family: "Bricolage Grotesque";
+  font-style: normal;
+  font-weight: 600 800;
+  font-display: swap;
+  src: url("../../assets/fonts/bricolage-grotesque-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "Work Sans";
+  font-style: normal;
+  font-weight: 400 600;
+  font-display: swap;
+  src: url("../../assets/fonts/work-sans-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+@font-face {
+  font-family: "Work Sans";
+  font-style: normal;
+  font-weight: 400 600;
+  font-display: swap;
+  src: url("../../assets/fonts/work-sans-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-weight: 400 600;
+  font-display: swap;
+  src: url("../../assets/fonts/jetbrains-mono-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-weight: 400 600;
+  font-display: swap;
+  src: url("../../assets/fonts/jetbrains-mono-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+:root {
+  --content-max-width: 72ch;
+  --font-display: "Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif;
+  --font-body: "Work Sans", ui-sans-serif, system-ui, sans-serif;
+  --mono-font: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+html.light {
+  --bg: #f6f4f0;
+  --fg: #161412;
+  --sidebar-bg: #fcfbf9;
+  --sidebar-fg: #161412;
+  --sidebar-active: #0f6b64;
+  --links: #0f6b64;
+  --icons: #47413c;
+  --icons-hover: #0f6b64;
+  --inline-code-color: #1c1916;
+  --quote-border: #cbc4b8;
+  --table-border-color: #cbc4b8;
+  --table-header-bg: #eae6de;
+  --table-alternate-bg: #f2efe9;
+}
+
+html.coal {
+  --bg: #0c0d10;
+  --fg: #f0eee9;
+  --sidebar-bg: #14161b;
+  --sidebar-fg: #f0eee9;
+  --sidebar-active: #2dd4bf;
+  --links: #2dd4bf;
+  --icons: #a8a49c;
+  --icons-hover: #2dd4bf;
+  --inline-code-color: #f0eee9;
+  --quote-border: #282e39;
+  --table-border-color: #282e39;
+  --table-header-bg: #1b1f27;
+  --table-alternate-bg: #14161b;
+}
+
+body {
+  font-family: var(--font-body);
+  line-height: 1.65;
+  overflow-wrap: break-word;
+}
+
+h1, h2, h3, h4, .menu-title {
+  font-family: var(--font-display);
+  text-wrap: balance;
+}
+
+code, pre, .hljs {
+  font-family: var(--mono-font);
+}
+
+html {
+  scroll-padding-top: calc(var(--menu-bar-height, 50px) + 12px);
+}
+
+.content main {
+  max-width: var(--content-max-width);
+}
+
+.content main a:not(.header) {
+  text-decoration: underline;
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 3px;
+}
+
+.content :where(a, code) {
+  overflow-wrap: anywhere;
+}
+
+:focus-visible {
+  outline: 2px solid var(--links);
+  outline-offset: 2px;
+}
+
+#mdbook-menu-bar .left-buttons,
+#mdbook-menu-bar .right-buttons {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+#mdbook-menu-bar .icon-button,
+#mdbook-menu-bar .right-buttons a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 36px;
+  min-height: 36px;
+  padding: 6px;
+  border-radius: 6px;
+  box-sizing: border-box;
+  line-height: 1;
+}
+
+.molock-home-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  margin-inline-end: 6px;
+  border: 1px solid var(--quote-border);
+  border-radius: 6px;
+  font-family: var(--mono-font);
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--fg);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.molock-home-link:hover {
+  border-color: var(--links);
+  color: var(--links);
+}
+
+.content .table-wrapper {
+  overflow-x: auto;
+  max-width: 100%;
+  border: 1px solid var(--table-border-color);
+  border-radius: 8px;
+  margin-block: 1.25rem;
+}
+
+.content table {
+  width: 100%;
+  margin: 0;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.content table th,
+.content table td {
+  padding: 10px 14px;
+  line-height: 1.5;
+  vertical-align: top;
+}
+
+.content pre {
+  border-radius: 8px;
+}
+
+/* Mermaid click-to-zoom card & native modal lightbox */
+.mermaid .labelBkg {
+  padding: 4px 8px !important;
+  border-radius: 4px;
+}
+
+.mermaid-card {
+  border: 1px solid var(--table-border-color);
+  border-radius: 8px;
+  padding: 12px 16px 16px;
+  margin-block: 1.25rem;
+  background: var(--bg);
+}
+
+.mermaid-card-toolbar {
+  display: flex;
+  justify-content: flex-end;
+  margin-block-end: 8px;
+}
+
+.mermaid-card pre.mermaid {
+  cursor: zoom-in;
+  margin: 0;
+  text-align: center;
+}
+
+.mermaid-zoom-btn,
+.mermaid-lightbox-close {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  min-width: 36px;
+  padding: 6px 12px;
+  border-radius: 6px;
+  border: 1px solid var(--quote-border);
+  background: var(--bg);
+  color: var(--fg);
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 500;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.mermaid-zoom-btn:hover,
+.mermaid-lightbox-close:hover {
+  border-color: var(--links);
+  color: var(--links);
+}
+
+dialog.mermaid-lightbox[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+dialog.mermaid-lightbox {
+  box-sizing: border-box;
+  width: min(94vw, 1360px);
+  max-width: 94vw;
+  max-height: 92vh;
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--table-border-color);
+  border-radius: 12px;
+  background: var(--bg);
+  color: var(--fg);
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.35);
+}
+
+dialog.mermaid-lightbox:modal {
+  overscroll-behavior: contain;
+}
+
+dialog.mermaid-lightbox::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+  background-color: rgba(12, 13, 16, 0.74);
+  backdrop-filter: blur(2px);
+}
+
+.mermaid-lightbox-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  border-block-end: 1px solid var(--table-border-color);
+  background: var(--bg);
+  flex-shrink: 0;
+}
+
+.mermaid-lightbox-title {
+  font-weight: 600;
+  font-size: 0.95rem;
+}
+
+.mermaid-lightbox-form {
+  margin: 0;
+}
+
+.mermaid-lightbox-stage {
+  overflow: auto;
+  padding: 20px;
+  flex: 1 1 auto;
+}
+
+.mermaid-lightbox-stage svg {
+  display: block;
+  margin-inline: auto;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

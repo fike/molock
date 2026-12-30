@@ -81,7 +81,16 @@ export default definePipeline({
     step("docs-build", {
       priority: "fast",
       command: ["./scripts/build-docs.sh"],
-      inputs: ["docs/book/**/*", "CHANGELOG.md", "scripts/build-docs.sh"],
+      inputs: [
+        "site/**/*",
+        "docs/**/*",
+        "CHANGELOG.md",
+        "BENCHMARKING.md",
+        "ROADMAP.md",
+        "scripts/build-docs.sh",
+        "scripts/postprocess-site.py",
+        "scripts/validate-site.py",
+      ],
       resources: { vcpus: 2, memory_mb: 1024, timeout_ms: 120000 },
     }),
     step("deny-check", {
@@ -115,6 +124,7 @@ export default definePipeline({
         "benches/**/*.rs",
         "scripts/**/*",
         "deployment/**/*",
+        "site/**/*",
         "docs/**/*",
         "install.sh",
         "AGENTS.md",
@@ -269,6 +279,7 @@ export default definePipeline({
         "benches/**/*.rs",
         "scripts/**/*",
         "deployment/**/*",
+        "site/**/*",
         "docs/**/*",
         "install.sh",
         "AGENTS.md",

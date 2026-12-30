@@ -26,7 +26,7 @@ Install the latest release from [crates.io](https://crates.io/crates/molock):
 cargo install molock --version 0.4.0
 ```
 
-Pre-built Linux `x86_64` and `aarch64` (`arm64`) binaries with SLSA Level 3 provenance are available via `install.sh` and attached on [Release Notes](releases.md).
+Pre-built Linux `x86_64` and `aarch64` (`arm64`) binaries with SLSA Level 3 provenance are available via `install.sh` and attached on [Release Notes](../reference/releases.md).
 
 ## Quickstart with OpenAPI & Hot Reload
 
@@ -60,7 +60,7 @@ curl http://localhost:8080/users/123
 curl -i http://localhost:8080/users/unknown
 ```
 
-See [Admin API & Test Assertions](admin-api.md) for `/__molock/requests/verify`, `/__molock/state/reset`, and Swagger UI.
+See [Admin API & Test Assertions](../how-to/admin-api.md) for `/__molock/requests/verify`, `/__molock/state/reset`, and Swagger UI.
 
 ## Kubernetes Deployment (Helm)
 

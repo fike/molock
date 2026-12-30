@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: Apache-2.0
+
+[book]
+authors = ["Molock Team"]
+description = "Official Diátaxis documentation for Molock — high-performance Rust HTTP mock server with OpenAPI 3.x mocking, chaos faults, SSE, OpenTelemetry, and native MCP."
+language = "en"
+src = "../../docs"
+title = "Molock Documentation"
+
+[build]
+build-dir = "../../.site-dist/docs"
+create-missing = false
+
+[preprocessor.mermaid]
+command = "mdbook-mermaid"
+
+[output.html]
+default-theme = "light"
+preferred-dark-theme = "coal"
+site-url = "/molock/docs/"
+git-repository-url = "https://github.com/fike/molock"
+edit-url-template = "https://github.com/fike/molock/edit/main/docs/{path}"
+additional-css = ["theme/molock-book.css"]
+additional-js = ["theme/molock-book.js"]

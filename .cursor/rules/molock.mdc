@@ -46,7 +46,8 @@ src/
 tests/                # integration tests (#[actix_web::test]) + validate_observability.sh
 config/               # example and benchmark configs (molock-config.yaml is the default)
 deployment/           # Dockerfiles, docker-compose stack, Helm chart (deployment/molock)
-docs/                 # docs/book (mdBook), docs/adr, docs/agents (deep dives for agents)
+docs/                 # Diátaxis mdBook (tutorials, how-to, reference, explanation, security, adr)
+site/                 # Technical Dossier landing page, assets, theme, and .well-known/security.txt
 .agents/skills/       # workspace agent skills (SKILL.md + scripts); .claude/skills links here
 ```
 
@@ -72,7 +73,7 @@ docs/                 # docs/book (mdBook), docs/adr, docs/agents (deep dives fo
 - Skip hooks or checks (`--no-verify`, silencing clippy with `#[allow(...)]`, `#[ignore]` on failing tests).
 - Alter test assertions just to pass, or delete tests to inflate coverage.
 - Commit secrets (tokens, keys, credentials); local values belong in `.env`.
-- Edit generated output (`target/`, `coverage/`, `docs/book/book/`).
+- Edit generated output (`target/`, `coverage/`, `.site-dist/`).
 
 ## Code Conventions
 
@@ -133,7 +134,7 @@ After editing `AGENTS.md` or `.agents/`, run `./scripts/sync-agents.sh` to regen
 **MANDATORY WORKFLOW:**
 
 1. **File GitHub Issues for remaining work** — Track follow-up scope in GitHub Issues (`.github/ISSUE_TEMPLATE/`)
-2. **Run quality gates** — Formatting, Clippy, tests, coverage (`cargo llvm-cov`), `cargo deny check`, `uirapia scan .`, and `mdbook build docs/book` (when docs changed)
+2. **Run quality gates** — Formatting, Clippy, tests, coverage (`cargo llvm-cov`), `cargo deny check`, `uirapia scan .`, and `./scripts/build-docs.sh` (when docs or site changed)
 3. **Link Issue in PR** — Reference the tracking GitHub Issue (`Closes #<id>` or `Refs #<id>`)
 4. **PUSH FEATURE BRANCH TO REMOTE** — Never push to `main`:
    ```bash

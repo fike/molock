@@ -139,4 +139,4 @@ server:
   port: 8080
 ```
 
-Continue to [Advanced Mocking](advanced-mocking.md) for chaos fault injection, stateful retries, SSE streaming, OpenAPI import, upstream proxying, and async webhook callbacks.
+Continue to [Advanced Mocking](../how-to/advanced-mocking.md) for chaos fault injection, stateful retries, SSE streaming, OpenAPI import, upstream proxying, and async webhook callbacks.
