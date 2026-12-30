@@ -95,6 +95,16 @@ enum Commands {
         #[arg(long)]
         admin_url: Option<String>,
     },
+    /// Probe a running Molock server health endpoint and exit 0 if healthy.
+    Healthcheck {
+        /// Health endpoint URL to probe (must use http:// or https://).
+        #[arg(long, default_value = "http://127.0.0.1:8080/__molock/health")]
+        url: String,
+
+        /// Request timeout in milliseconds.
+        #[arg(long, default_value_t = 2000)]
+        timeout_ms: u64,
+    },
     /// Initialize Molock workspace assets (such as the embedded Apache-2.0 Agent Pack).
     Init {
         /// Install the embedded Molock Agent Pack (4 skills, specialist subagent, and MCP configs).
@@ -405,6 +415,39 @@ fn execute_init_agents(
     Ok(())
 }
 
+async fn execute_healthcheck(url: &str, timeout_ms: u64) -> anyhow::Result<()> {
+    anyhow::ensure!(
+        timeout_ms > 0,
+        "healthcheck timeout_ms must be greater than 0"
+    );
+    let parsed =
+        url::Url::parse(url).with_context(|| format!("Invalid healthcheck URL '{url}'"))?;
+    anyhow::ensure!(
+        matches!(parsed.scheme(), "http" | "https"),
+        "Healthcheck URL scheme must be http or https (got '{}')",
+        parsed.scheme()
+    );
+
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_millis(timeout_ms))
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .context("Failed to build healthcheck HTTP client")?;
+    let resp = client
+        .get(parsed)
+        .send()
+        .await
+        .with_context(|| format!("Healthcheck request failed for {url}"))?;
+    if !resp.status().is_success() {
+        anyhow::bail!(
+            "Healthcheck failed: HTTP {} from {}",
+            resp.status().as_u16(),
+            url
+        );
+    }
+    Ok(())
+}
+
 async fn run(args: Args) -> anyhow::Result<()> {
     run_with_shutdown(args, shutdown_signal()).await
 }
@@ -459,6 +502,10 @@ where
             });
             let server = molock::mcp::McpServer::stdio(effective_admin_url.as_deref())?;
             molock::mcp::stdio::run_stdio(server).await?;
+            return Ok(());
+        }
+        Some(Commands::Healthcheck { url, timeout_ms }) => {
+            execute_healthcheck(&url, timeout_ms).await?;
             return Ok(());
         }
         Some(Commands::Init {
@@ -1611,5 +1658,49 @@ endpoints:
             }
             _ => panic!("expected Init subcommand"),
         }
+
+        let hc_default = Args::try_parse_with_env_from(["molock", "healthcheck"]).unwrap();
+        match hc_default.command {
+            Some(Commands::Healthcheck { url, timeout_ms }) => {
+                assert_eq!(url, "http://127.0.0.1:8080/__molock/health");
+                assert_eq!(timeout_ms, 2000);
+            }
+            _ => panic!("expected Healthcheck subcommand"),
+        }
+
+        let hc_custom = Args::try_parse_with_env_from([
+            "molock",
+            "healthcheck",
+            "--url",
+            "https://127.0.0.1:9090/health",
+            "--timeout-ms",
+            "750",
+        ])
+        .unwrap();
+        match hc_custom.command {
+            Some(Commands::Healthcheck { url, timeout_ms }) => {
+                assert_eq!(url, "https://127.0.0.1:9090/health");
+                assert_eq!(timeout_ms, 750);
+            }
+            _ => panic!("expected Healthcheck subcommand"),
+        }
+    }
+
+    #[tokio::test]
+    async fn test_execute_healthcheck_validation() {
+        let zero_err = execute_healthcheck("http://127.0.0.1:8080/__molock/health", 0)
+            .await
+            .unwrap_err();
+        assert!(zero_err.to_string().contains("greater than 0"));
+
+        let scheme_err = execute_healthcheck("file:///etc/passwd", 1000)
+            .await
+            .unwrap_err();
+        assert!(
+            scheme_err.to_string().contains("http") && scheme_err.to_string().contains("https")
+        );
+
+        let url_err = execute_healthcheck("not a url", 1000).await.unwrap_err();
+        assert!(url_err.to_string().contains("Invalid healthcheck URL"));
     }
 }

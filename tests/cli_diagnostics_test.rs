@@ -200,3 +200,85 @@ fn test_cli_schema_stdout_and_output_file() {
         serde_json::from_str(&std::fs::read_to_string(&schema_file).unwrap()).unwrap();
     assert_eq!(written, schema);
 }
+
+#[test]
+fn test_cli_healthcheck_success_failure_and_invalid_scheme() {
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind local health server");
+    let addr = listener.local_addr().unwrap();
+    let handle = std::thread::spawn(move || {
+        // Serve exactly two requests: /__molock/health (200) and /unhealthy (503)
+        for _ in 0..2 {
+            let (mut stream, _) = listener.accept().expect("accept health request");
+            let mut buf = [0u8; 1024];
+            let n = stream.read(&mut buf).unwrap_or(0);
+            let req = String::from_utf8_lossy(&buf[..n]);
+            let resp = if req.starts_with("GET /__molock/health ") {
+                "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok"
+            } else {
+                "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 4\r\nConnection: close\r\n\r\ndown"
+            };
+            let _ = stream.write_all(resp.as_bytes());
+        }
+    });
+
+    let healthy_url = format!("http://{addr}/__molock/health");
+    let ok_out = molock_bin()
+        .args(["healthcheck", "--url", &healthy_url, "--timeout-ms", "2000"])
+        .output()
+        .expect("run molock healthcheck healthy");
+    assert!(
+        ok_out.status.success(),
+        "expected exit 0 on 200 OK; stdout={} stderr={}",
+        String::from_utf8_lossy(&ok_out.stdout),
+        String::from_utf8_lossy(&ok_out.stderr)
+    );
+
+    let unhealthy_url = format!("http://{addr}/unhealthy");
+    let bad_out = molock_bin()
+        .args([
+            "healthcheck",
+            "--url",
+            &unhealthy_url,
+            "--timeout-ms",
+            "2000",
+        ])
+        .output()
+        .expect("run molock healthcheck unhealthy");
+    assert!(!bad_out.status.success());
+    let bad_stderr = String::from_utf8_lossy(&bad_out.stderr);
+    assert!(
+        bad_stderr.contains("503"),
+        "expected stderr to mention 503; got: {bad_stderr}"
+    );
+
+    handle.join().expect("health server thread");
+
+    let closed_listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let closed_addr = closed_listener.local_addr().unwrap();
+    drop(closed_listener);
+    let closed_out = molock_bin()
+        .args([
+            "healthcheck",
+            "--url",
+            &format!("http://{closed_addr}/__molock/health"),
+            "--timeout-ms",
+            "500",
+        ])
+        .output()
+        .expect("run molock healthcheck closed port");
+    assert!(!closed_out.status.success());
+
+    let invalid_scheme = molock_bin()
+        .args(["healthcheck", "--url", "file:///etc/passwd"])
+        .output()
+        .expect("run molock healthcheck invalid scheme");
+    assert!(!invalid_scheme.status.success());
+    let invalid_stderr = String::from_utf8_lossy(&invalid_scheme.stderr);
+    assert!(
+        invalid_stderr.contains("http") && invalid_stderr.contains("https"),
+        "expected stderr to mention http/https; got: {invalid_stderr}"
+    );
+}

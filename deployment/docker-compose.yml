@@ -19,7 +19,7 @@ services:
       otel-collector:
         condition: service_started
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8080/__molock/health"]
+      test: ["CMD", "/usr/local/bin/molock", "healthcheck"]
       interval: 30s
       timeout: 10s
       retries: 3
