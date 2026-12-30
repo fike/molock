@@ -36,10 +36,10 @@
             const path_to_root = "";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-beb132e9.js";
+            window.path_to_searchindex_js = "searchindex-673a878b.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="toc-9051d833.js"></script>
+        <script src="toc-7426585f.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -546,6 +546,7 @@ server:
 <tr><td style="text-align: left"><code>POST /__molock/endpoints</code></td><td style="text-align: left">Register a new dynamic runtime stub (<code>201</code> created / <code>409</code> duplicate)</td></tr>
 <tr><td style="text-align: left"><code>PUT /__molock/endpoints/{name}</code></td><td style="text-align: left">Create (<code>201</code>) or replace (<code>200</code>) a dynamic runtime stub</td></tr>
 <tr><td style="text-align: left"><code>DELETE /__molock/endpoints/{name}</code></td><td style="text-align: left">Delete a dynamic stub and restore any shadowed base route</td></tr>
+<tr><td style="text-align: left"><code>POST / GET / DELETE /__molock/mcp</code></td><td style="text-align: left">Native Streamable HTTP/SSE MCP server endpoint (<a href="#mcp-server--ai-agents">MCP Server &amp; AI Agents</a>)</td></tr>
 <tr><td style="text-align: left"><code>GET /__molock/api-docs/openapi.json</code></td><td style="text-align: left">Generated OpenAPI 3.0 spec for the Molock API</td></tr>
 <tr><td style="text-align: left"><code>GET /__molock/swagger-ui/</code></td><td style="text-align: left">Interactive Swagger UI</td></tr>
 </tbody>
@@ -623,6 +624,96 @@ curl -X DELETE http://localhost:8080/__molock/endpoints/TempOverride
 <ul>
 <li><strong>Hot-reload layering</strong>: Dynamic stubs are stored separately from YAML base endpoints (<code>DynamicStubStore</code>). Disk reloads preserve dynamic stubs, <code>StateManager</code> counters, and the active <code>--seed</code>.</li>
 <li><strong>Security boundary (<code>CWE-22</code>)</strong>: HTTP-submitted stubs reject <code>schema_file</code>, response <code>body_file</code>, and callback <code>body_file</code> with <code>400 Bad Request</code> (use inline <code>schema</code> and <code>body</code>). Configure <code>server.admin_port</code> to isolate control-plane mutations from mock data-plane clients.</li>
+</ul>
+<div style="break-before: page; page-break-before: always;"></div>
+<h1 id="mcp-server--ai-agents"><a class="header" href="#mcp-server--ai-agents">MCP Server &amp; AI Agents</a></h1>
+<p>Molock ships a native, zero-dependency <strong>Model Context Protocol (MCP)</strong> JSON-RPC 2.0 server supporting both <strong>stdio</strong> and <strong>Streamable HTTP/SSE</strong> transports.</p>
+<h2 id="transports"><a class="header" href="#transports">Transports</a></h2>
+<h3 id="1-stdio-molock-mcp"><a class="header" href="#1-stdio-molock-mcp">1. Stdio (<code>molock mcp</code>)</a></h3>
+<p>Use stdio mode for local AI coding agents (Claude Code, Cursor, VS Code, etc.):</p>
+<pre><code class="language-bash"># Offline tools only (validate YAML, import OpenAPI, list endpoints from file/inline YAML)
+molock mcp
+
+# Offline + live runtime tools proxied to a running Molock Admin API
+molock mcp --admin-url http://127.0.0.1:8080/__molock
+</code></pre>
+<p>You can also pass the URL via the <code>MOLOCK_ADMIN_URL</code> environment variable. Telemetry initialization is skipped in <code>mcp</code> mode so <code>stdout</code> carries exclusively newline-delimited JSON-RPC 2.0 frames.</p>
+<p>Example <code>.mcp.json</code> entry:</p>
+<pre><code class="language-json">{
+  "mcpServers": {
+    "molock": {
+      "command": "molock",
+      "args": ["mcp", "--admin-url", "http://127.0.0.1:8080/__molock"]
+    }
+  }
+}
+</code></pre>
+<h3 id="2-streamable-httpsse-__molockmcp"><a class="header" href="#2-streamable-httpsse-__molockmcp">2. Streamable HTTP/SSE (<code>/__molock/mcp</code>)</a></h3>
+<p>Every running Molock instance exposes an embedded MCP endpoint under <code>server.admin_prefix</code> (default: <code>/__molock/mcp</code>), and at <code>/mcp</code> when <code>server.admin_port</code> is configured:</p>
+<ul>
+<li><code>POST /__molock/mcp</code>: executes JSON-RPC 2.0 requests (<code>200 OK</code> with <code>application/json</code>, or <code>text/event-stream</code> <code>event: message</code> when <code>Accept: text/event-stream</code> is sent without <code>application/json</code>; <code>202 Accepted</code> for notifications). Emits <code>Mcp-Session-Id</code> on <code>initialize</code>.</li>
+<li><code>GET /__molock/mcp</code>: returns a lightweight SSE readiness probe when <code>Accept: text/event-stream</code> is sent (<code>405 Method Not Allowed</code> otherwise).</li>
+<li><code>DELETE /__molock/mcp</code>: closes a stateless session (<code>204 No Content</code>).</li>
+</ul>
+<h2 id="available-tools"><a class="header" href="#available-tools">Available Tools</a></h2>
+<div class="table-wrapper" tabindex="0" role="region" aria-label="Scrollable table">
+<table>
+<thead>
+<tr><th style="text-align: left">Tool</th><th style="text-align: left">Mode</th><th style="text-align: left">Purpose</th></tr>
+</thead>
+<tbody>
+<tr><td style="text-align: left"><code>molock_validate_config</code></td><td style="text-align: left">Offline (inline <code>yaml</code> or stdio <code>config_path</code>)</td><td style="text-align: left">Validate YAML and compile rules without binding sockets</td></tr>
+<tr><td style="text-align: left"><code>molock_import_openapi</code></td><td style="text-align: left">Offline (inline <code>spec</code> or stdio <code>openapi_path</code>/<code>output_path</code>)</td><td style="text-align: left">Convert OpenAPI 3.0/3.1 YAML or JSON into validated Molock YAML</td></tr>
+<tr><td style="text-align: left"><code>molock_list_endpoints</code></td><td style="text-align: left">Offline or Live</td><td style="text-align: left">Inspect base and dynamic endpoints ordered by <code>RuleMatcher</code> precedence</td></tr>
+<tr><td style="text-align: left"><code>molock_query_requests</code></td><td style="text-align: left">Live</td><td style="text-align: left">Query captured requests from <code>RequestJournal</code> (optional <code>session</code>, <code>limit</code> 1–200)</td></tr>
+<tr><td style="text-align: left"><code>molock_verify_requests</code></td><td style="text-align: left">Live</td><td style="text-align: left">Assert call counts and request predicates (optional <code>session</code>)</td></tr>
+<tr><td style="text-align: left"><code>molock_reset_state</code></td><td style="text-align: left">Live</td><td style="text-align: left">Reset stateful counters globally, by <code>key</code>, or by <code>session</code></td></tr>
+<tr><td style="text-align: left"><code>molock_upsert_stub</code></td><td style="text-align: left">Live</td><td style="text-align: left">Create or replace an ephemeral dynamic stub (no <code>schema_file</code>/<code>body_file</code>)</td></tr>
+<tr><td style="text-align: left"><code>molock_delete_stub</code></td><td style="text-align: left">Live</td><td style="text-align: left">Delete a dynamic stub and restore any shadowed base YAML route</td></tr>
+</tbody>
+</table>
+</div>
+<h3 id="example-toolscall-requests"><a class="header" href="#example-toolscall-requests">Example <code>tools/call</code> Requests</a></h3>
+<pre><code class="language-json">{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "method": "tools/call",
+  "params": {
+    "name": "molock_upsert_stub",
+    "arguments": {
+      "endpoint": {
+        "name": "UsersOverride",
+        "method": "GET",
+        "path": "/users/42",
+        "responses": [
+          { "status": 200, "body": "{\"id\":\"42\",\"role\":\"admin\"}", "default": true }
+        ]
+      }
+    }
+  }
+}
+</code></pre>
+<pre><code class="language-json">{
+  "jsonrpc": "2.0",
+  "id": 2,
+  "method": "tools/call",
+  "params": {
+    "name": "molock_verify_requests",
+    "arguments": {
+      "method": "GET",
+      "path": "/users/42",
+      "session": "worker-1",
+      "exact": 1
+    }
+  }
+}
+</code></pre>
+<h2 id="security-boundaries"><a class="header" href="#security-boundaries">Security Boundaries</a></h2>
+<ul>
+<li><strong>Filesystem prohibition over HTTP (<code>CWE-22</code>)</strong>: HTTP MCP rejects <code>config_path</code>, <code>openapi_path</code>, and <code>output_path</code>, and pre-checks inline YAML to reject <code>openapi_specs</code>, <code>schema_file</code>, and <code>body_file</code>. <code>molock_upsert_stub</code> rejects external file references on every transport.</li>
+<li><strong>Sensitive header redaction</strong>: <code>molock_query_requests</code> and <code>molock_verify_requests</code> (including failure <code>recent_requests</code>) redact sensitive headers (<code>authorization</code>, <code>proxy-authorization</code>, <code>cookie</code>, <code>set-cookie</code>, <code>x-api-key</code>, and headers containing <code>token</code>, <code>secret</code>, <code>password</code>, <code>credential</code>, <code>api-key</code>, <code>apikey</code>, or <code>auth</code>) to <code>"&lt;REDACTED&gt;"</code>.</li>
+<li><strong>Bounded payloads</strong>: Requests are capped at <code>1 MiB</code> (<code>413</code> on HTTP; safe drain + <code>-32600</code> on stdio), inline YAML/specs at <code>512 KiB</code>, tool outputs at <code>256 KiB</code>, and journal query <code>limit</code> at <code>200</code> (default <code>50</code>).</li>
+<li><strong>Network isolation</strong>: Bind <code>server.admin_port</code> to loopback or a private network when running in shared environments, because Molock’s control plane does not terminate authentication itself. <code>molock mcp --admin-url</code> only permits <code>http</code>/<code>https</code> URLs without query/fragment, disables HTTP redirects, and percent-encodes stub names.</li>
 </ul>
 <div style="break-before: page; page-break-before: always;"></div>
 <h1 id="observability"><a class="header" href="#observability">Observability</a></h1>
