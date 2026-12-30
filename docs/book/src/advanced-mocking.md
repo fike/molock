@@ -35,6 +35,18 @@ endpoints:
 
 Reset stateful counters anytime during tests via `POST /__molock/state/reset`.
 
+### Deterministic Chaos Seed (`--seed`)
+
+Pass `--seed <u64>` when starting Molock to drive probabilistic response selection, randomized delay ranges (response, SSE event, and callback delays), and `random_int` / `random_string` template helpers from a seeded PRNG (`StdRng`):
+
+```bash
+molock --config config/molock-config.yaml --seed 42
+```
+
+- When `--hot-reload` reloads rules from disk, the active seed and `StateManager` counters are preserved.
+- With `server.workers > 1` (default `4`), concurrent requests across worker threads interleave nondeterministically on the shared PRNG. Set `server.workers: 1` when you need strict cross-request sequence reproducibility.
+- `{{uuid}}` and generated `X-Request-ID` values continue to use OS-seeded UUID v4 entropy.
+
 ## TCP & HTTP Chaos Fault Injection
 
 Simulate low-level transport and read failures on any `Response` using `fault`:

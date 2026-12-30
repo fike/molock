@@ -4,6 +4,7 @@
 pub mod condition;
 pub mod executor;
 pub mod matcher;
+pub mod rng;
 pub mod state;
 pub mod template;
 
@@ -11,12 +12,42 @@ use crate::config::Endpoint;
 use crate::rules::executor::ResponseExecutor;
 pub use crate::rules::matcher::RouteSummary;
 use crate::rules::matcher::RuleMatcher;
+pub use crate::rules::rng::ChaosRng;
 use crate::rules::state::StateManager;
 use anyhow::Context;
 use jsonschema::Validator;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::Arc;
+
+/// HTTP header name used to partition request journal entries and stateful counters per test session.
+pub const SESSION_HEADER_NAME: &str = "x-molock-session";
+
+/// Maximum allowed byte length of an `X-Molock-Session` identifier.
+pub const MAX_SESSION_ID_LEN: usize = 128;
+
+/// Returns `true` if `value` is a valid session identifier: non-empty, at most
+/// [`MAX_SESSION_ID_LEN`] bytes, and containing only ASCII alphanumerics or `-`, `_`, `.`, `:`.
+#[must_use]
+pub fn is_valid_session_id(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= MAX_SESSION_ID_LEN
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b':'))
+}
+
+/// Extracts and validates an `X-Molock-Session` identifier from a request header map
+/// using case-insensitive key lookup.
+#[must_use]
+pub fn extract_session_id(headers: &HashMap<String, String>) -> Option<String> {
+    headers
+        .iter()
+        .find(|(k, _)| k.eq_ignore_ascii_case(SESSION_HEADER_NAME))
+        .map(|(_, v)| v.trim())
+        .filter(|s| is_valid_session_id(s))
+        .map(str::to_string)
+}
 
 /// Returns `true` if `value` is a valid correlation request ID: non-empty, at most 128 bytes,
 /// and composed solely of printable ASCII characters (not whitespace-only).
@@ -156,7 +187,20 @@ impl RuleEngine {
     ///
     /// Returns an error if any endpoint regex, external `schema_file`, or JSON schema is invalid.
     pub fn try_new(endpoints: &[Endpoint]) -> anyhow::Result<Self> {
-        Self::try_new_with_state(endpoints, Arc::new(StateManager::new()))
+        Self::try_new_with_seed(endpoints, None)
+    }
+
+    /// Creates a new `RuleEngine` with an optional deterministic PRNG `seed`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if any endpoint regex, external `schema_file`, or JSON schema is invalid.
+    pub fn try_new_with_seed(endpoints: &[Endpoint], seed: Option<u64>) -> anyhow::Result<Self> {
+        Self::try_new_with_state_and_rng(
+            endpoints,
+            Arc::new(StateManager::new()),
+            ChaosRng::from_seed(seed),
+        )
     }
 
     /// Creates a new `RuleEngine` reusing an existing shared `StateManager`.
@@ -168,8 +212,21 @@ impl RuleEngine {
         endpoints: &[Endpoint],
         state_manager: Arc<StateManager>,
     ) -> anyhow::Result<Self> {
+        Self::try_new_with_state_and_rng(endpoints, state_manager, ChaosRng::unseeded())
+    }
+
+    /// Creates a new `RuleEngine` reusing an existing shared `StateManager` and [`ChaosRng`].
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if any endpoint regex, external `schema_file`, or JSON schema is invalid.
+    pub fn try_new_with_state_and_rng(
+        endpoints: &[Endpoint],
+        state_manager: Arc<StateManager>,
+        rng: ChaosRng,
+    ) -> anyhow::Result<Self> {
         let matcher = RuleMatcher::try_new(endpoints.to_owned())?;
-        let executor_engine = ResponseExecutor::try_new(endpoints, state_manager)?;
+        let executor_engine = ResponseExecutor::try_new_with_rng(endpoints, state_manager, rng)?;
         let mut compiled_schemas = HashMap::new();
         let mut compiled_schemas_by_idx = HashMap::new();
 
@@ -215,6 +272,12 @@ impl RuleEngine {
     #[must_use]
     pub fn state_manager(&self) -> Arc<StateManager> {
         self.executor.state_manager()
+    }
+
+    /// Returns the shared [`ChaosRng`] handle used by this rule engine.
+    #[must_use]
+    pub fn chaos_rng(&self) -> ChaosRng {
+        self.executor.chaos_rng()
     }
 
     /// Returns compiled endpoints sorted in effective matching precedence order.
@@ -454,8 +517,11 @@ pub fn reload_rules_and_proxy_from_file(
     proxy_swap: Option<&arc_swap::ArcSwap<Option<crate::config::ProxyConfig>>>,
 ) -> anyhow::Result<crate::config::Config> {
     let new_config = crate::config::ConfigLoader::from_file(config_path)?;
-    let current_state = rule_engine_swap.load().state_manager();
-    let new_engine = RuleEngine::try_new_with_state(&new_config.endpoints, current_state)?;
+    let current = rule_engine_swap.load();
+    let current_state = current.state_manager();
+    let current_rng = current.chaos_rng();
+    let new_engine =
+        RuleEngine::try_new_with_state_and_rng(&new_config.endpoints, current_state, current_rng)?;
     rule_engine_swap.store(Arc::new(new_engine));
     if let Some(swap) = proxy_swap {
         swap.store(Arc::new(new_config.proxy.clone()));
@@ -827,5 +893,65 @@ mod tests {
             resp.body.as_deref(),
             Some(r#"{"id":"resolved-corr-id-99"}"#)
         );
+    }
+
+    #[test]
+    fn test_session_id_validation_and_extraction() {
+        assert!(is_valid_session_id("worker-1_a.b:99"));
+        assert!(!is_valid_session_id(""));
+        assert!(!is_valid_session_id("bad space"));
+        assert!(!is_valid_session_id("bad/slash"));
+        assert!(!is_valid_session_id(&"x".repeat(MAX_SESSION_ID_LEN + 1)));
+
+        let headers = HashMap::from([("X-Molock-Session".to_string(), "  sess-42  ".to_string())]);
+        assert_eq!(extract_session_id(&headers).as_deref(), Some("sess-42"));
+
+        let invalid = HashMap::from([("x-molock-session".to_string(), "bad\nsess".to_string())]);
+        assert_eq!(extract_session_id(&invalid), None);
+    }
+
+    #[tokio::test]
+    async fn test_seeded_rule_engine_and_hot_reload_preserve_seed() {
+        let ep = Endpoint {
+            name: "Rand".to_string(),
+            method: "GET".to_string(),
+            path: "/rand".to_string(),
+            responses: vec![Response {
+                status: 200,
+                body: Some("{{random_int(1, 100000)}}-{{random_string(12)}}".to_string()),
+                default: true,
+                ..Response::default()
+            }],
+            ..Endpoint::default()
+        };
+
+        let engine_a =
+            RuleEngine::try_new_with_seed(std::slice::from_ref(&ep), Some(1234)).unwrap();
+        let engine_b =
+            RuleEngine::try_new_with_seed(std::slice::from_ref(&ep), Some(1234)).unwrap();
+        let empty = HashMap::new();
+
+        for _ in 0..5 {
+            let ra = engine_a
+                .execute("GET", "/rand", "", &empty, None, "127.0.0.1")
+                .await
+                .unwrap();
+            let rb = engine_b
+                .execute("GET", "/rand", "", &empty, None, "127.0.0.1")
+                .await
+                .unwrap();
+            assert_eq!(ra.body, rb.body);
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let cfg_path = dir.path().join("cfg.yaml");
+        std::fs::write(
+            &cfg_path,
+            "endpoints:\n  - name: Rand\n    method: GET\n    path: /rand\n    responses:\n      - status: 200\n        body: ok\n",
+        )
+        .unwrap();
+        let swap = arc_swap::ArcSwap::from(Arc::new(engine_a));
+        let _ = reload_rules_and_proxy_from_file(&cfg_path, &swap, None).unwrap();
+        assert_eq!(swap.load().chaos_rng().seed(), Some(1234));
     }
 }

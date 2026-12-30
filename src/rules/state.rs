@@ -13,6 +13,7 @@ const CLEANUP_OP_STRIDE: u64 = 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct StateEntryKey {
+    session: Option<String>,
     scope: Option<String>,
     key: String,
 }
@@ -78,13 +79,24 @@ impl StateManager {
     /// Increments the request count for a given unscoped key.
     #[must_use]
     pub fn increment_count(&self, key: &str) -> u64 {
-        self.increment_scoped_opt(None, key)
+        self.increment_scoped_opt(None, None, key)
     }
 
     /// Increments the request count for a key scoped to a specific endpoint.
     #[must_use]
     pub fn increment_scoped_count(&self, scope: &str, key: &str) -> u64 {
-        self.increment_scoped_opt(Some(scope), key)
+        self.increment_scoped_opt(None, Some(scope), key)
+    }
+
+    /// Increments the request count for a key scoped to an optional session and endpoint.
+    #[must_use]
+    pub fn increment_session_scoped_count(
+        &self,
+        session: Option<&str>,
+        scope: &str,
+        key: &str,
+    ) -> u64 {
+        self.increment_scoped_opt(session, Some(scope), key)
     }
 
     fn maybe_cleanup_expired(&self, now: Instant) {
@@ -122,7 +134,7 @@ impl StateManager {
         }
     }
 
-    fn increment_scoped_opt(&self, scope: Option<&str>, key: &str) -> u64 {
+    fn increment_scoped_opt(&self, session: Option<&str>, scope: Option<&str>, key: &str) -> u64 {
         let now = Instant::now();
         self.maybe_cleanup_expired(now);
 
@@ -131,6 +143,7 @@ impl StateManager {
         }
 
         let entry_key = StateEntryKey {
+            session: session.map(str::to_string),
             scope: scope.map(str::to_string),
             key: key.to_string(),
         };
@@ -173,18 +186,25 @@ impl StateManager {
     /// Returns the request count for a given unscoped key without triggering a full cleanup scan.
     #[must_use]
     pub fn get_count(&self, key: &str) -> u64 {
-        self.get_scoped_opt(None, key)
+        self.get_scoped_opt(None, None, key)
     }
 
     /// Returns the request count for a key scoped to a specific endpoint without triggering a full cleanup scan.
     #[must_use]
     pub fn get_scoped_count(&self, scope: &str, key: &str) -> u64 {
-        self.get_scoped_opt(Some(scope), key)
+        self.get_scoped_opt(None, Some(scope), key)
     }
 
-    fn get_scoped_opt(&self, scope: Option<&str>, key: &str) -> u64 {
+    /// Returns the request count for a key scoped to an optional session and endpoint without triggering a full cleanup scan.
+    #[must_use]
+    pub fn get_session_scoped_count(&self, session: Option<&str>, scope: &str, key: &str) -> u64 {
+        self.get_scoped_opt(session, Some(scope), key)
+    }
+
+    fn get_scoped_opt(&self, session: Option<&str>, scope: Option<&str>, key: &str) -> u64 {
         let now = Instant::now();
         let entry_key = StateEntryKey {
+            session: session.map(str::to_string),
             scope: scope.map(str::to_string),
             key: key.to_string(),
         };
@@ -216,13 +236,34 @@ impl StateManager {
         count
     }
 
-    /// Removes all counters matching `key` across scopes, returning the number of entries removed.
+    /// Removes all counters matching `key` across scopes and sessions, returning the number of entries removed.
     #[must_use]
     pub fn reset_matching(&self, key: &str) -> usize {
+        self.remove_where(|entry_key| entry_key.key == key)
+    }
+
+    /// Removes all counters belonging to `session`, returning the number of entries removed.
+    #[must_use]
+    pub fn reset_session(&self, session: &str) -> usize {
+        self.remove_where(|entry_key| entry_key.session.as_deref() == Some(session))
+    }
+
+    /// Removes all counters matching `key` within `session`, returning the number of entries removed.
+    #[must_use]
+    pub fn reset_session_matching(&self, session: &str, key: &str) -> usize {
+        self.remove_where(|entry_key| {
+            entry_key.session.as_deref() == Some(session) && entry_key.key == key
+        })
+    }
+
+    fn remove_where<F>(&self, predicate: F) -> usize
+    where
+        F: Fn(&StateEntryKey) -> bool,
+    {
         let matching_keys: Vec<StateEntryKey> = self
             .counters
             .iter()
-            .filter(|entry| entry.key().key == key)
+            .filter(|entry| predicate(entry.key()))
             .map(|entry| entry.key().clone())
             .collect();
 
@@ -345,6 +386,7 @@ mod tests {
 
         manager.counters.insert(
             StateEntryKey {
+                session: None,
                 scope: None,
                 key: "expired".to_string(),
             },
@@ -355,6 +397,7 @@ mod tests {
         );
         manager.counters.insert(
             StateEntryKey {
+                session: None,
                 scope: Some("ep".to_string()),
                 key: "active".to_string(),
             },
@@ -493,5 +536,42 @@ mod tests {
                 manager.len()
             );
         }
+    }
+
+    #[test]
+    fn test_session_scoped_isolation_and_resets() {
+        let manager = StateManager::new();
+        assert_eq!(
+            manager.increment_session_scoped_count(Some("s1"), "ep", "k1"),
+            1
+        );
+        assert_eq!(
+            manager.increment_session_scoped_count(Some("s1"), "ep", "k1"),
+            2
+        );
+        assert_eq!(
+            manager.increment_session_scoped_count(Some("s1"), "ep", "k2"),
+            1
+        );
+        assert_eq!(
+            manager.increment_session_scoped_count(Some("s2"), "ep", "k1"),
+            1
+        );
+        assert_eq!(manager.increment_session_scoped_count(None, "ep", "k1"), 1);
+
+        assert_eq!(manager.get_session_scoped_count(Some("s1"), "ep", "k1"), 2);
+        assert_eq!(manager.get_session_scoped_count(Some("s2"), "ep", "k1"), 1);
+        assert_eq!(manager.get_session_scoped_count(None, "ep", "k1"), 1);
+
+        assert_eq!(manager.reset_session_matching("s1", "k1"), 1);
+        assert_eq!(manager.get_session_scoped_count(Some("s1"), "ep", "k1"), 0);
+        assert_eq!(manager.get_session_scoped_count(Some("s1"), "ep", "k2"), 1);
+        assert_eq!(manager.get_session_scoped_count(Some("s2"), "ep", "k1"), 1);
+        assert_eq!(manager.get_session_scoped_count(None, "ep", "k1"), 1);
+
+        assert_eq!(manager.reset_session("s1"), 1);
+        assert_eq!(manager.get_session_scoped_count(Some("s1"), "ep", "k2"), 0);
+        assert_eq!(manager.get_session_scoped_count(Some("s2"), "ep", "k1"), 1);
+        assert_eq!(manager.get_session_scoped_count(None, "ep", "k1"), 1);
     }
 }

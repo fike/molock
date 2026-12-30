@@ -3,12 +3,12 @@
 
 use crate::config::{Endpoint, Response};
 use crate::rules::condition::CompiledCondition;
+use crate::rules::rng::ChaosRng;
 use crate::rules::state::StateManager;
 use crate::rules::template::{RequestTemplateContext, TemplateEngine};
 use crate::rules::{ExecutionContext, PreparedCallback, PreparedSseEvent, RuleResponse};
 use actix_web::web::Bytes;
 use anyhow::Context;
-use rand::RngExt;
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
@@ -21,6 +21,7 @@ pub struct ResponseExecutor {
     template_engine: Arc<TemplateEngine>,
     preloaded_files: Arc<HashMap<(usize, usize), Bytes>>,
     preloaded_callback_files: Arc<HashMap<(usize, usize, usize), Bytes>>,
+    rng: ChaosRng,
 }
 
 impl ResponseExecutor {
@@ -33,6 +34,7 @@ impl ResponseExecutor {
             template_engine: Arc::new(TemplateEngine::empty()),
             preloaded_files: Arc::new(HashMap::new()),
             preloaded_callback_files: Arc::new(HashMap::new()),
+            rng: ChaosRng::unseeded(),
         }
     }
 
@@ -45,6 +47,19 @@ impl ResponseExecutor {
     pub fn try_new(
         endpoints: &[Endpoint],
         state_manager: Arc<StateManager>,
+    ) -> anyhow::Result<Self> {
+        Self::try_new_with_rng(endpoints, state_manager, ChaosRng::unseeded())
+    }
+
+    /// Creates a new `ResponseExecutor` backed by the provided [`ChaosRng`].
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if any response `condition`, template, or `body_file` fails validation or loading.
+    pub fn try_new_with_rng(
+        endpoints: &[Endpoint],
+        state_manager: Arc<StateManager>,
+        rng: ChaosRng,
     ) -> anyhow::Result<Self> {
         let mut compiled_conditions = HashMap::new();
         let mut preloaded_files = HashMap::new();
@@ -83,7 +98,7 @@ impl ResponseExecutor {
                 }
             }
         }
-        let template_engine = TemplateEngine::try_new(endpoints)?;
+        let template_engine = TemplateEngine::try_new_with_rng(endpoints, rng.clone())?;
 
         Ok(Self {
             state_manager,
@@ -91,6 +106,7 @@ impl ResponseExecutor {
             template_engine: Arc::new(template_engine),
             preloaded_files: Arc::new(preloaded_files),
             preloaded_callback_files: Arc::new(preloaded_callback_files),
+            rng,
         })
     }
 
@@ -98,6 +114,12 @@ impl ResponseExecutor {
     #[must_use]
     pub fn state_manager(&self) -> Arc<StateManager> {
         self.state_manager.clone()
+    }
+
+    /// Returns the shared [`ChaosRng`] handle.
+    #[must_use]
+    pub fn chaos_rng(&self) -> ChaosRng {
+        self.rng.clone()
     }
 
     /// Builds a deterministic per-endpoint scope identifier for [`StateManager`] isolation.
@@ -236,7 +258,12 @@ impl ResponseExecutor {
                 0
             } else {
                 let scope = Self::endpoint_state_scope(endpoint);
-                self.state_manager.increment_scoped_count(&scope, &raw_key)
+                let session = crate::rules::extract_session_id(&context.headers);
+                self.state_manager.increment_session_scoped_count(
+                    session.as_deref(),
+                    &scope,
+                    &raw_key,
+                )
             }
         } else {
             0
@@ -283,7 +310,7 @@ impl ResponseExecutor {
             .collect();
 
         let (selected_idx, selected_response) = if !conditional_matches.is_empty() {
-            Self::select_weighted_or_first_indexed(&conditional_matches)?
+            self.select_weighted_or_first_indexed(&conditional_matches)?
         } else {
             // Tier 2: unconditional non-default responses (handles probabilistic fault injection)
             let unconditional: Vec<(usize, &Response)> = endpoint
@@ -307,17 +334,17 @@ impl ResponseExecutor {
 
                 if all_probabilistic && explicit_sum < 1.0 {
                     if let Some(fallback) = default_fallback {
-                        let roll: f64 = rand::rng().random_range(0.0..1.0);
+                        let roll = self.rng.random_f64_range(0.0, 1.0);
                         if roll < explicit_sum {
-                            Self::select_weighted_or_first_indexed(&unconditional)?
+                            self.select_weighted_or_first_indexed(&unconditional)?
                         } else {
                             fallback
                         }
                     } else {
-                        Self::select_weighted_or_first_indexed(&unconditional)?
+                        self.select_weighted_or_first_indexed(&unconditional)?
                     }
                 } else {
-                    Self::select_weighted_or_first_indexed(&unconditional)?
+                    self.select_weighted_or_first_indexed(&unconditional)?
                 }
             } else {
                 // Tier 3: explicit default fallback response
@@ -335,9 +362,11 @@ impl ResponseExecutor {
             if min == max {
                 u64::try_from(min.as_millis()).unwrap_or(u64::MAX)
             } else {
-                let mut rng = rand::rng();
-                u64::try_from(rng.random_range(min.as_millis()..=max.as_millis()))
-                    .unwrap_or(u64::MAX)
+                u64::try_from(
+                    self.rng
+                        .random_u128_inclusive(min.as_millis(), max.as_millis()),
+                )
+                .unwrap_or(u64::MAX)
             }
         } else {
             0
@@ -664,10 +693,11 @@ impl ResponseExecutor {
                 if min == max {
                     Some(min)
                 } else {
-                    let mut rng = rand::rng();
-                    let sampled =
-                        u64::try_from(rng.random_range(min.as_millis()..=max.as_millis()))
-                            .unwrap_or(u64::MAX);
+                    let sampled = u64::try_from(
+                        self.rng
+                            .random_u128_inclusive(min.as_millis(), max.as_millis()),
+                    )
+                    .unwrap_or(u64::MAX);
                     Some(Duration::from_millis(sampled))
                 }
             } else {
@@ -755,10 +785,11 @@ impl ResponseExecutor {
                 if min == max {
                     Some(min)
                 } else {
-                    let mut rng = rand::rng();
-                    let sampled =
-                        u64::try_from(rng.random_range(min.as_millis()..=max.as_millis()))
-                            .unwrap_or(u64::MAX);
+                    let sampled = u64::try_from(
+                        self.rng
+                            .random_u128_inclusive(min.as_millis(), max.as_millis()),
+                    )
+                    .unwrap_or(u64::MAX);
                     Some(Duration::from_millis(sampled))
                 }
             } else {
@@ -839,6 +870,7 @@ impl ResponseExecutor {
     }
 
     fn select_weighted_or_first_indexed<'a>(
+        &self,
         responses: &[(usize, &'a Response)],
     ) -> anyhow::Result<(usize, &'a Response)> {
         if responses.len() == 1 {
@@ -861,8 +893,7 @@ impl ResponseExecutor {
             if total_probability == 0.0 {
                 anyhow::bail!("No responses with probability specified");
             }
-            let mut rng = rand::rng();
-            let random_value: f64 = rng.random_range(0.0..total_probability);
+            let random_value = self.rng.random_f64_range(0.0, total_probability);
             let mut cumulative = 0.0;
             for &(idx, response) in responses {
                 cumulative += response.probability.unwrap_or(0.0);
@@ -884,8 +915,7 @@ impl ResponseExecutor {
             return Ok(responses[0]);
         }
 
-        let mut rng = rand::rng();
-        let random_value: f64 = rng.random_range(0.0..total_weight);
+        let random_value = self.rng.random_f64_range(0.0, total_weight);
         let mut cumulative = 0.0;
         for &(idx, response) in responses {
             let weight = response.probability.unwrap_or(remaining_each);
@@ -906,8 +936,7 @@ impl ResponseExecutor {
             anyhow::bail!("No responses with probability specified");
         }
 
-        let mut rng = rand::rng();
-        let random_value: f64 = rng.random_range(0.0..total_probability);
+        let random_value = ChaosRng::unseeded().random_f64_range(0.0, total_probability);
 
         let mut cumulative = 0.0;
         for response in responses {
@@ -1625,6 +1654,124 @@ mod tests {
         assert!(
             count_200 > 150,
             "Expected ~70% default 200 responses, got {count_200}/300"
+        );
+    }
+
+    #[tokio::test]
+    async fn test_seeded_executor_reproduces_probabilistic_and_delay_sequences() {
+        use crate::config::types::{CallbackConfig, Delay, SseEvent};
+
+        let ep = Endpoint {
+            name: "SeededChaos".to_string(),
+            method: "GET".to_string(),
+            path: "/chaos".to_string(),
+            responses: vec![
+                Response {
+                    status: 503,
+                    probability: Some(0.4),
+                    sse: Some(vec![SseEvent {
+                        data: "tick".to_string(),
+                        delay: Some(Delay::Range("10ms-200ms".to_string())),
+                        ..SseEvent::default()
+                    }]),
+                    callbacks: vec![CallbackConfig {
+                        url: "http://127.0.0.1:9999/cb".to_string(),
+                        delay: Some(Delay::Range("5ms-150ms".to_string())),
+                        ..CallbackConfig::default()
+                    }],
+                    ..Response::default()
+                },
+                Response {
+                    status: 200,
+                    default: true,
+                    sse: Some(vec![SseEvent {
+                        data: "ok".to_string(),
+                        delay: Some(Delay::Range("10ms-200ms".to_string())),
+                        ..SseEvent::default()
+                    }]),
+                    callbacks: vec![CallbackConfig {
+                        url: "http://127.0.0.1:9999/cb".to_string(),
+                        delay: Some(Delay::Range("5ms-150ms".to_string())),
+                        ..CallbackConfig::default()
+                    }],
+                    ..Response::default()
+                },
+            ],
+            ..Endpoint::default()
+        };
+
+        let exec_a = ResponseExecutor::try_new_with_rng(
+            std::slice::from_ref(&ep),
+            Arc::new(StateManager::new()),
+            ChaosRng::seeded(2026),
+        )
+        .unwrap();
+        let exec_b = ResponseExecutor::try_new_with_rng(
+            std::slice::from_ref(&ep),
+            Arc::new(StateManager::new()),
+            ChaosRng::seeded(2026),
+        )
+        .unwrap();
+
+        let ctx = create_test_context();
+        let mut seq_a = Vec::new();
+        let mut seq_b = Vec::new();
+        for _ in 0..12 {
+            let ra = exec_a.execute(&ep, &ctx).await.unwrap();
+            let rb = exec_b.execute(&ep, &ctx).await.unwrap();
+            seq_a.push((
+                ra.status,
+                ra.sse_events.unwrap()[0].delay,
+                ra.callbacks[0].delay,
+            ));
+            seq_b.push((
+                rb.status,
+                rb.sse_events.unwrap()[0].delay,
+                rb.callbacks[0].delay,
+            ));
+        }
+        assert_eq!(seq_a, seq_b);
+    }
+
+    #[tokio::test]
+    async fn test_executor_isolates_stateful_counts_by_session_header() {
+        let ep = Endpoint {
+            name: "SessionRetry".to_string(),
+            method: "GET".to_string(),
+            path: "/retry".to_string(),
+            stateful: true,
+            responses: vec![Response {
+                status: 200,
+                body: Some("{{request_count}}".to_string()),
+                default: true,
+                ..Response::default()
+            }],
+            ..Endpoint::default()
+        };
+
+        let state = Arc::new(StateManager::new());
+        let executor = ResponseExecutor::try_new(std::slice::from_ref(&ep), state).unwrap();
+
+        let mut ctx_a = create_test_context();
+        ctx_a
+            .headers
+            .insert("x-molock-session".to_string(), "alpha".to_string());
+        let mut ctx_b = create_test_context();
+        ctx_b
+            .headers
+            .insert("X-Molock-Session".to_string(), "beta".to_string());
+
+        assert_eq!(
+            executor.execute(&ep, &ctx_a).await.unwrap().body.as_deref(),
+            Some("1")
+        );
+        assert_eq!(
+            executor.execute(&ep, &ctx_a).await.unwrap().body.as_deref(),
+            Some("2")
+        );
+        assert_eq!(
+            executor.execute(&ep, &ctx_b).await.unwrap().body.as_deref(),
+            Some("1")
         );
     }
 }

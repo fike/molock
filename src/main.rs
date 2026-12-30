@@ -107,6 +107,10 @@ struct Args {
     #[arg(long)]
     record: Option<PathBuf>,
 
+    /// Optional deterministic PRNG seed for reproducible probabilistic responses, delay ranges, and random templates.
+    #[arg(long)]
+    seed: Option<u64>,
+
     #[command(subcommand)]
     command: Option<Commands>,
 }
@@ -405,7 +409,10 @@ where
 
     init_telemetry(&config.telemetry).await?;
 
-    let rule_engine = Arc::new(RuleEngine::try_new(&config.endpoints)?);
+    if let Some(seed) = args.seed {
+        info!(seed, "Deterministic chaos seed enabled");
+    }
+    let rule_engine = Arc::new(RuleEngine::try_new_with_seed(&config.endpoints, args.seed)?);
     let rule_engine_swap = Arc::new(ArcSwap::from(rule_engine.clone()));
     let proxy_swap = Arc::new(ArcSwap::from_pointee(config.proxy.clone()));
 
@@ -747,6 +754,7 @@ mod tests {
             config: config_path,
             hot_reload: false,
             record: None,
+            seed: None,
             command: None,
         };
 
@@ -769,6 +777,7 @@ mod tests {
             config: PathBuf::from("unused.yaml"),
             hot_reload: false,
             record: None,
+            seed: None,
             command: Some(Commands::Import {
                 openapi: spec_path,
                 output: output_path.clone(),
@@ -792,6 +801,7 @@ mod tests {
             config: config_path,
             hot_reload: false,
             record: None,
+            seed: None,
             command: None,
         };
 
@@ -823,6 +833,7 @@ mod tests {
             config: config_path,
             hot_reload: false,
             record: None,
+            seed: None,
             command: None,
         };
 
@@ -1433,5 +1444,10 @@ endpoints:
         let disk_schema: serde_json::Value =
             serde_json::from_str(&std::fs::read_to_string(&schema_path).unwrap()).unwrap();
         assert_eq!(disk_schema, stdout_schema);
+
+        let seeded = Args::try_parse_with_env_from(["molock", "--seed", "42"]).unwrap();
+        assert_eq!(seeded.seed, Some(42));
+        let unseeded = Args::try_parse_with_env_from(["molock"]).unwrap();
+        assert_eq!(unseeded.seed, None);
     }
 }

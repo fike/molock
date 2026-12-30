@@ -118,6 +118,8 @@ pub struct JournalClearResponse {
 pub struct StateResetRequest {
     #[serde(default)]
     pub key: Option<String>,
+    #[serde(default)]
+    pub session: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]

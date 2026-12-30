@@ -9,11 +9,11 @@ If `server.admin_port` is configured (for example `9091`), Molock also starts an
 | Method & Path | Purpose |
 | :--- | :--- |
 | `GET /__molock/health` | Unshadowed server health status (`{"status":"healthy"}`) |
-| `GET /__molock/metrics` | Placeholder stub (Prometheus scraping runs on OTel Collector `:8889`; see [#88](https://github.com/fike/molock/issues/88)) |
-| `GET /__molock/requests` | Query captured requests (`method`, `path`, `endpoint`, `matched`, `limit`) |
-| `DELETE /__molock/requests` | Clear all entries in the in-memory request journal |
-| `POST /__molock/requests/verify` | Assert expected call counts and request attributes (`200` pass / `409` fail) |
-| `POST /__molock/state/reset` | Reset all stateful counters (`{}`) or one key (`{"key":"..."}`) |
+| `GET /__molock/metrics` | Metrics notice (Prometheus scraping runs on OTel Collector `:8889/metrics`) |
+| `GET /__molock/requests` | Query captured requests (`method`, `path`, `endpoint`, `matched`, `limit`, `session` / `X-Molock-Session`) |
+| `DELETE /__molock/requests` | Clear entries globally, or for one session (`?session=...` / `X-Molock-Session`) |
+| `POST /__molock/requests/verify` | Assert expected call counts and request attributes (`200` pass / `409` fail; supports `session` / `X-Molock-Session`) |
+| `POST /__molock/state/reset` | Reset stateful counters globally (`{}`), by `key`, or by `session` / `X-Molock-Session` |
 | `GET /__molock/api-docs/openapi.json` | Generated OpenAPI 3.0 spec for the Molock API |
 | `GET /__molock/swagger-ui/` | Interactive Swagger UI |
 
@@ -60,3 +60,13 @@ curl -X POST http://localhost:8080/__molock/state/reset \
   -H "Content-Type: application/json" \
   -d '{"key": "127.0.0.1"}'
 ```
+
+## Session Isolation (`X-Molock-Session`)
+
+Parallel test workers and AI-agent loops sharing a single Molock instance can pass the optional `X-Molock-Session` header (1–128 ASCII alphanumeric or `-`, `_`, `.`, `:` characters) to isolate both stateful counters and request journal entries:
+
+- `GET /__molock/requests`, `DELETE /__molock/requests`, `POST /__molock/requests/verify`, and `POST /__molock/state/reset` accept either the `X-Molock-Session` header or the `session` query/body field.
+- When omitted, `DELETE /__molock/requests` and `POST /__molock/state/reset` clear/reset globally (preserving backward compatibility).
+- Invalid session identifiers passed to Admin endpoints return `400 Bad Request` without modifying any stored state or journal entries.
+- Verification failure diffs (`recent_requests` on `409 Conflict`) are scoped to the requested session.
+- **Eviction & Observability note**: The journal uses a single bounded `VecDeque` capped by `server.max_journal_entries` (default `1000`), so a noisy session can evict older entries from other sessions. Session IDs are never emitted as OpenTelemetry metric labels.
