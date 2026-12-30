@@ -105,4 +105,29 @@ MiniJinja templates work in response `body`, `headers`, templated `body_file`, `
 | `{{uuid}}` | Fresh UUID v4 per render |
 | `{{timestamp}}` | Current UTC RFC 3339 timestamp |
 
+## CLI Diagnostics & Editor JSON Schema
+
+Use Molock's offline diagnostic subcommands in CI pipelines and local editor loops without binding sockets or initializing telemetry:
+
+```bash
+# Dry-run config validation (text or structured JSON; exits non-zero on error)
+molock validate --config config/molock-config.yaml
+molock validate --config config/molock-config.yaml --format json
+
+# Inspect compiled routes in effective RuleMatcher precedence order
+molock routes --config config/molock-config.yaml
+molock routes --config config/molock-config.yaml --format json
+
+# Export Draft 2020-12 JSON Schema for IDE autocomplete & inline validation
+molock schema --output molock-config.schema.json
+```
+
+To enable autocomplete and validation in VS Code / JetBrains with YAML Language Server, reference the exported schema at the top of your config file:
+
+```yaml
+# yaml-language-server: $schema=./molock-config.schema.json
+server:
+  port: 8080
+```
+
 Continue to [Advanced Mocking](advanced-mocking.md) for chaos fault injection, stateful retries, SSE streaming, OpenAPI import, upstream proxying, and async webhook callbacks.

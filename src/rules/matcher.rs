@@ -5,8 +5,40 @@ use crate::config::Endpoint;
 use crate::rules::RuleError;
 use anyhow::Context;
 use regex::Regex;
+use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
+
+/// Summary of a compiled mock route in effective [`RuleMatcher`] precedence order.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RouteSummary {
+    /// 1-based precedence position matching [`RuleMatcher`] evaluation order.
+    pub precedence: usize,
+    /// Configured endpoint display name.
+    pub name: String,
+    /// Normalized uppercase HTTP method.
+    pub method: String,
+    /// Configured path pattern.
+    pub path: String,
+    /// Optional custom `path_regex` constraint.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub path_regex: Option<String>,
+    /// Sorted header names matched via `headers_regex`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub header_constraints: Vec<String>,
+    /// Sorted query parameter names matched via `query_regex`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub query_constraints: Vec<String>,
+    /// Whether an inline JSON Schema or external `schema_file` is configured.
+    pub has_schema: bool,
+    /// Whether stateful request counting is enabled on this endpoint.
+    pub stateful: bool,
+    /// Optional per-endpoint upstream proxy mode.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub proxy_mode: Option<crate::config::ProxyMode>,
+    /// Number of configured responses on this endpoint.
+    pub response_count: usize,
+}
 
 #[derive(Clone)]
 pub struct RuleMatcher {
@@ -205,6 +237,50 @@ impl RuleMatcher {
     #[must_use]
     pub fn new(endpoints: Vec<Endpoint>) -> Self {
         Self::try_new(endpoints).unwrap_or_else(|e| panic!("{e}"))
+    }
+
+    /// Returns the compiled endpoints sorted in effective matching precedence order.
+    #[must_use]
+    pub fn endpoints(&self) -> &[Endpoint] {
+        &self.endpoints
+    }
+
+    /// Returns structured summaries for all compiled routes in effective matching precedence order.
+    #[must_use]
+    pub fn route_summaries(&self) -> Vec<RouteSummary> {
+        self.endpoints
+            .iter()
+            .enumerate()
+            .map(|(idx, ep)| {
+                let mut header_constraints: Vec<String> = ep
+                    .headers_regex
+                    .as_ref()
+                    .map(|m| m.keys().cloned().collect())
+                    .unwrap_or_default();
+                header_constraints.sort();
+
+                let mut query_constraints: Vec<String> = ep
+                    .query_regex
+                    .as_ref()
+                    .map(|m| m.keys().cloned().collect())
+                    .unwrap_or_default();
+                query_constraints.sort();
+
+                RouteSummary {
+                    precedence: idx + 1,
+                    name: ep.name.clone(),
+                    method: ep.method.to_ascii_uppercase(),
+                    path: ep.path.clone(),
+                    path_regex: ep.path_regex.clone(),
+                    header_constraints,
+                    query_constraints,
+                    has_schema: ep.schema.is_some() || ep.schema_file.is_some(),
+                    stateful: ep.stateful,
+                    proxy_mode: ep.proxy.as_ref().map(|p| p.mode),
+                    response_count: ep.responses.len(),
+                }
+            })
+            .collect()
     }
 
     fn constraint_count(endpoint: &Endpoint) -> usize {
@@ -1040,5 +1116,66 @@ mod tests {
             .unwrap();
         assert_eq!(idx_wild, 0);
         assert_eq!(ep_wild.name, "wild");
+    }
+
+    #[test]
+    fn test_route_summaries_reflect_precedence_and_constraints() {
+        let mut constrained = create_test_endpoint("Constrained", "/items/:id");
+        constrained.method = "post".to_string();
+        constrained.stateful = true;
+        constrained.path_regex = Some("^/items/[0-9]+$".to_string());
+        constrained.headers_regex = Some(HashMap::from([
+            ("x-trace".to_string(), ".*".to_string()),
+            ("accept".to_string(), "json".to_string()),
+        ]));
+        constrained.query_regex = Some(HashMap::from([
+            ("z".to_string(), "1".to_string()),
+            ("a".to_string(), "2".to_string()),
+        ]));
+        constrained.schema = Some(serde_json::json!({"type": "object"}));
+        constrained.proxy = Some(crate::config::ProxyConfig {
+            target_url: "http://127.0.0.1:9000".to_string(),
+            mode: crate::config::ProxyMode::Missing,
+            ..crate::config::ProxyConfig::default()
+        });
+
+        let less_constrained = create_test_endpoint("LessConstrained", "/items/:id");
+        let static_long = create_test_endpoint("StaticLong", "/items/special/sub");
+        let static_short = create_test_endpoint("StaticShort", "/items/ok");
+        let wild = create_test_endpoint("Wild", "/*");
+
+        let matcher = RuleMatcher::new(vec![
+            wild,
+            less_constrained,
+            static_short,
+            constrained,
+            static_long,
+        ]);
+
+        assert_eq!(matcher.endpoints().len(), 5);
+        let summaries = matcher.route_summaries();
+        let names: Vec<&str> = summaries.iter().map(|s| s.name.as_str()).collect();
+        assert_eq!(
+            names,
+            vec![
+                "StaticLong",
+                "StaticShort",
+                "Constrained",
+                "LessConstrained",
+                "Wild",
+            ]
+        );
+        assert_eq!(summaries[0].precedence, 1);
+        assert_eq!(summaries[4].precedence, 5);
+
+        let c = &summaries[2];
+        assert_eq!(c.method, "POST");
+        assert_eq!(c.path_regex.as_deref(), Some("^/items/[0-9]+$"));
+        assert_eq!(c.header_constraints, vec!["accept", "x-trace"]);
+        assert_eq!(c.query_constraints, vec!["a", "z"]);
+        assert!(c.has_schema);
+        assert!(c.stateful);
+        assert_eq!(c.proxy_mode, Some(crate::config::ProxyMode::Missing));
+        assert_eq!(c.response_count, 1);
     }
 }

@@ -9,6 +9,7 @@ pub mod template;
 
 use crate::config::Endpoint;
 use crate::rules::executor::ResponseExecutor;
+pub use crate::rules::matcher::RouteSummary;
 use crate::rules::matcher::RuleMatcher;
 use crate::rules::state::StateManager;
 use anyhow::Context;
@@ -214,6 +215,18 @@ impl RuleEngine {
     #[must_use]
     pub fn state_manager(&self) -> Arc<StateManager> {
         self.executor.state_manager()
+    }
+
+    /// Returns compiled endpoints sorted in effective matching precedence order.
+    #[must_use]
+    pub fn endpoints(&self) -> &[Endpoint] {
+        self.matcher.endpoints()
+    }
+
+    /// Returns structured summaries for all compiled routes in effective matching precedence order.
+    #[must_use]
+    pub fn route_summaries(&self) -> Vec<RouteSummary> {
+        self.matcher.route_summaries()
     }
 
     /// Returns the first matching `Endpoint` definition for an incoming request, if any.

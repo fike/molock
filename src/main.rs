@@ -3,18 +3,53 @@
 
 use anyhow::Context;
 use arc_swap::ArcSwap;
-use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
-use molock::config::{Config, ConfigLoader, OpenApiImporter, ProxyConfig};
-use molock::rules::RuleEngine;
+use clap::{CommandFactory, FromArgMatches, Parser, Subcommand, ValueEnum};
+use molock::config::{
+    config_json_schema_pretty, Config, ConfigLoader, OpenApiImporter, ProxyConfig, ProxyMode,
+};
+use molock::rules::{RouteSummary, RuleEngine};
 use molock::server::app::{run_servers_with_swaps, serve_until_shutdown};
 use molock::server::proxy::TrafficRecorder;
 use molock::telemetry::{init_telemetry, shutdown_telemetry};
 use molock::utils::shutdown_signal;
+use serde::Serialize;
 #[cfg(feature = "hot-reload")]
 use std::collections::HashSet;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tracing::info;
+
+#[derive(ValueEnum, Debug, Clone, Copy, PartialEq, Eq)]
+enum ValidateFormat {
+    Text,
+    Json,
+}
+
+#[derive(ValueEnum, Debug, Clone, Copy, PartialEq, Eq)]
+enum RoutesFormat {
+    Table,
+    Json,
+}
+
+#[derive(Debug)]
+struct ValidationFailed;
+
+impl std::fmt::Display for ValidationFailed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("configuration validation failed")
+    }
+}
+
+impl std::error::Error for ValidationFailed {}
+
+#[derive(Debug, Serialize)]
+struct RoutesReport {
+    config_path: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    global_proxy_mode: Option<ProxyMode>,
+    routes: Vec<RouteSummary>,
+}
 
 #[derive(Subcommand, Debug)]
 enum Commands {
@@ -27,6 +62,32 @@ enum Commands {
         /// Destination path for the generated Molock YAML configuration file.
         #[arg(short, long)]
         output: PathBuf,
+    },
+    /// Validate a Molock YAML configuration and compile rules offline without binding sockets.
+    Validate {
+        /// Path to the Molock YAML configuration file (defaults to top-level --config).
+        #[arg(short, long)]
+        config: Option<PathBuf>,
+
+        /// Output format for validation results.
+        #[arg(long, value_enum, default_value_t = ValidateFormat::Text)]
+        format: ValidateFormat,
+    },
+    /// Inspect compiled routes in effective RuleMatcher precedence order.
+    Routes {
+        /// Path to the Molock YAML configuration file (defaults to top-level --config).
+        #[arg(short, long)]
+        config: Option<PathBuf>,
+
+        /// Output format for the compiled routing table.
+        #[arg(long, value_enum, default_value_t = RoutesFormat::Table)]
+        format: RoutesFormat,
+    },
+    /// Export the Draft 2020-12 JSON Schema for Molock YAML configuration files.
+    Schema {
+        /// Optional output path for the generated JSON Schema (writes to stdout if omitted).
+        #[arg(short, long)]
+        output: Option<PathBuf>,
     },
 }
 
@@ -90,7 +151,204 @@ impl Args {
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     let args = Args::try_parse_with_env_from(std::env::args_os()).unwrap_or_else(|err| err.exit());
-    run(args).await
+    if let Err(err) = run(args).await {
+        if err.is::<ValidationFailed>() {
+            std::process::exit(1);
+        }
+        return Err(err);
+    }
+    Ok(())
+}
+
+fn execute_validate(
+    config_path: &Path,
+    format: ValidateFormat,
+    out: &mut dyn Write,
+    err_out: &mut dyn Write,
+) -> anyhow::Result<bool> {
+    let report = ConfigLoader::validate_file(config_path);
+    match format {
+        ValidateFormat::Json => {
+            let json = serde_json::to_string_pretty(&report)?;
+            writeln!(out, "{json}")?;
+        }
+        ValidateFormat::Text => {
+            if report.valid {
+                if report.openapi_spec_count > 0 {
+                    writeln!(
+                        out,
+                        "Config valid: {} ({} endpoint(s), {} OpenAPI spec(s))",
+                        report.config_path, report.endpoint_count, report.openapi_spec_count
+                    )?;
+                } else {
+                    writeln!(
+                        out,
+                        "Config valid: {} ({} endpoint(s))",
+                        report.config_path, report.endpoint_count
+                    )?;
+                }
+            } else {
+                writeln!(err_out, "Config invalid: {}", report.config_path)?;
+                for diag in &report.errors {
+                    writeln!(err_out, "  - [{}] {}", diag.stage, diag.message)?;
+                }
+            }
+        }
+    }
+    Ok(report.valid)
+}
+
+fn format_route_constraints(route: &RouteSummary) -> String {
+    let mut parts = Vec::new();
+    if route.path_regex.is_some() {
+        parts.push("path_regex".to_string());
+    }
+    if !route.header_constraints.is_empty() {
+        parts.push(format!("headers({})", route.header_constraints.join(",")));
+    }
+    if !route.query_constraints.is_empty() {
+        parts.push(format!("query({})", route.query_constraints.join(",")));
+    }
+    if route.has_schema {
+        parts.push("schema".to_string());
+    }
+    if parts.is_empty() {
+        "-".to_string()
+    } else {
+        parts.join(" ")
+    }
+}
+
+fn format_proxy_mode(mode: Option<ProxyMode>) -> &'static str {
+    match mode {
+        Some(ProxyMode::Missing) => "missing",
+        Some(ProxyMode::All) => "all",
+        None => "-",
+    }
+}
+
+fn execute_routes(
+    config_path: &Path,
+    format: RoutesFormat,
+    out: &mut dyn Write,
+) -> anyhow::Result<()> {
+    let config = ConfigLoader::from_file(config_path)
+        .with_context(|| format!("Failed to load config from {}", config_path.display()))?;
+    let engine = RuleEngine::try_new(&config.endpoints)?;
+    let routes = engine.route_summaries();
+    let global_proxy_mode = config.proxy.as_ref().map(|p| p.mode);
+
+    match format {
+        RoutesFormat::Json => {
+            let report = RoutesReport {
+                config_path: config_path.display().to_string(),
+                global_proxy_mode,
+                routes,
+            };
+            let json = serde_json::to_string_pretty(&report)?;
+            writeln!(out, "{json}")?;
+        }
+        RoutesFormat::Table => {
+            if routes.is_empty() {
+                writeln!(out, "No routes configured in {}", config_path.display())?;
+                if let Some(mode) = global_proxy_mode {
+                    writeln!(out, "Global proxy mode: {}", format_proxy_mode(Some(mode)))?;
+                }
+                return Ok(());
+            }
+
+            let headers = [
+                "#",
+                "METHOD",
+                "PATH",
+                "NAME",
+                "CONSTRAINTS",
+                "STATEFUL",
+                "PROXY",
+                "RESPONSES",
+            ];
+            let rows: Vec<[String; 8]> = routes
+                .iter()
+                .map(|r| {
+                    [
+                        r.precedence.to_string(),
+                        r.method.clone(),
+                        r.path.clone(),
+                        r.name.clone(),
+                        format_route_constraints(r),
+                        if r.stateful { "yes" } else { "no" }.to_string(),
+                        format_proxy_mode(r.proxy_mode).to_string(),
+                        r.response_count.to_string(),
+                    ]
+                })
+                .collect();
+
+            let mut widths: [usize; 8] = headers.map(str::len);
+            for row in &rows {
+                for (i, cell) in row.iter().enumerate() {
+                    widths[i] = widths[i].max(cell.len());
+                }
+            }
+
+            writeln!(
+                out,
+                "{:<w0$}  {:<w1$}  {:<w2$}  {:<w3$}  {:<w4$}  {:<w5$}  {:<w6$}  {}",
+                headers[0],
+                headers[1],
+                headers[2],
+                headers[3],
+                headers[4],
+                headers[5],
+                headers[6],
+                headers[7],
+                w0 = widths[0],
+                w1 = widths[1],
+                w2 = widths[2],
+                w3 = widths[3],
+                w4 = widths[4],
+                w5 = widths[5],
+                w6 = widths[6],
+            )?;
+            for row in &rows {
+                writeln!(
+                    out,
+                    "{:<w0$}  {:<w1$}  {:<w2$}  {:<w3$}  {:<w4$}  {:<w5$}  {:<w6$}  {}",
+                    row[0],
+                    row[1],
+                    row[2],
+                    row[3],
+                    row[4],
+                    row[5],
+                    row[6],
+                    row[7],
+                    w0 = widths[0],
+                    w1 = widths[1],
+                    w2 = widths[2],
+                    w3 = widths[3],
+                    w4 = widths[4],
+                    w5 = widths[5],
+                    w6 = widths[6],
+                )?;
+            }
+            if let Some(mode) = global_proxy_mode {
+                writeln!(out, "Global proxy mode: {}", format_proxy_mode(Some(mode)))?;
+            }
+        }
+    }
+
+    Ok(())
+}
+
+fn execute_schema(output: Option<&Path>, out: &mut dyn Write) -> anyhow::Result<()> {
+    let schema = config_json_schema_pretty()?;
+    if let Some(path) = output {
+        std::fs::write(path, format!("{schema}\n"))
+            .with_context(|| format!("Failed to write JSON Schema to {}", path.display()))?;
+        writeln!(out, "Wrote Molock config JSON Schema to {}", path.display())?;
+    } else {
+        writeln!(out, "{schema}")?;
+    }
+    Ok(())
 }
 
 async fn run(args: Args) -> anyhow::Result<()> {
@@ -101,20 +359,45 @@ async fn run_with_shutdown<F>(args: Args, shutdown: F) -> anyhow::Result<()>
 where
     F: std::future::Future<Output = ()>,
 {
-    if let Some(Commands::Import { openapi, output }) = args.command {
-        let cfg = OpenApiImporter::import_to_yaml_file(&openapi, &output).with_context(|| {
-            format!(
-                "Failed to import OpenAPI specification from {}",
-                openapi.display()
-            )
-        })?;
-        println!(
-            "Imported {} endpoint(s) from {} to {}",
-            cfg.endpoints.len(),
-            openapi.display(),
-            output.display()
-        );
-        return Ok(());
+    match args.command {
+        Some(Commands::Import { openapi, output }) => {
+            let cfg =
+                OpenApiImporter::import_to_yaml_file(&openapi, &output).with_context(|| {
+                    format!(
+                        "Failed to import OpenAPI specification from {}",
+                        openapi.display()
+                    )
+                })?;
+            println!(
+                "Imported {} endpoint(s) from {} to {}",
+                cfg.endpoints.len(),
+                openapi.display(),
+                output.display()
+            );
+            return Ok(());
+        }
+        Some(Commands::Validate { config, format }) => {
+            let config_path = config.unwrap_or(args.config);
+            let mut stdout = std::io::stdout().lock();
+            let mut stderr = std::io::stderr().lock();
+            let valid = execute_validate(&config_path, format, &mut stdout, &mut stderr)?;
+            if !valid {
+                return Err(ValidationFailed.into());
+            }
+            return Ok(());
+        }
+        Some(Commands::Routes { config, format }) => {
+            let config_path = config.unwrap_or(args.config);
+            let mut stdout = std::io::stdout().lock();
+            execute_routes(&config_path, format, &mut stdout)?;
+            return Ok(());
+        }
+        Some(Commands::Schema { output }) => {
+            let mut stdout = std::io::stdout().lock();
+            execute_schema(output.as_deref(), &mut stdout)?;
+            return Ok(());
+        }
+        None => {}
     }
 
     let config = ConfigLoader::from_file(&args.config)
@@ -998,5 +1281,157 @@ endpoints:
             )
             .await
             .is_err());
+    }
+
+    #[test]
+    fn test_cli_diagnostics_subcommands_parsing_and_execution() {
+        // Subcommand --config and top-level --config both parse cleanly
+        let v_sub = Args::try_parse_with_env_from([
+            "molock", "validate", "--config", "a.yaml", "--format", "json",
+        ])
+        .unwrap();
+        match v_sub.command {
+            Some(Commands::Validate { config, format }) => {
+                assert_eq!(config, Some(PathBuf::from("a.yaml")));
+                assert_eq!(format, ValidateFormat::Json);
+            }
+            _ => panic!("expected Validate subcommand"),
+        }
+
+        let r_top = Args::try_parse_with_env_from([
+            "molock", "--config", "b.yaml", "routes", "--format", "json",
+        ])
+        .unwrap();
+        assert_eq!(r_top.config, PathBuf::from("b.yaml"));
+        match r_top.command {
+            Some(Commands::Routes { config, format }) => {
+                assert_eq!(config, None);
+                assert_eq!(format, RoutesFormat::Json);
+            }
+            _ => panic!("expected Routes subcommand"),
+        }
+
+        let s_cmd =
+            Args::try_parse_with_env_from(["molock", "schema", "--output", "schema.json"]).unwrap();
+        match s_cmd.command {
+            Some(Commands::Schema { output }) => {
+                assert_eq!(output, Some(PathBuf::from("schema.json")));
+            }
+            _ => panic!("expected Schema subcommand"),
+        }
+
+        // Valid config in text & JSON formats
+        let mut out = Vec::new();
+        let mut err = Vec::new();
+        let valid = execute_validate(
+            Path::new("config/molock-config.yaml"),
+            ValidateFormat::Text,
+            &mut out,
+            &mut err,
+        )
+        .unwrap();
+        assert!(valid);
+        assert!(String::from_utf8(out).unwrap().contains("Config valid:"));
+        assert!(err.is_empty());
+
+        let dir = tempdir().unwrap();
+        let bad_cfg = dir.path().join("bad.yaml");
+        std::fs::write(
+            &bad_cfg,
+            "endpoints:\n  - name: Bad\n    method: GET\n    path: /bad\n    responses:\n      - status: 999\n",
+        )
+        .unwrap();
+
+        let mut out = Vec::new();
+        let mut err = Vec::new();
+        let valid = execute_validate(&bad_cfg, ValidateFormat::Text, &mut out, &mut err).unwrap();
+        assert!(!valid);
+        assert!(out.is_empty());
+        assert!(String::from_utf8(err).unwrap().contains("[load]"));
+
+        let mut out = Vec::new();
+        let mut err = Vec::new();
+        let valid = execute_validate(&bad_cfg, ValidateFormat::Json, &mut out, &mut err).unwrap();
+        assert!(!valid);
+        assert!(err.is_empty());
+        let json_val: serde_json::Value = serde_json::from_slice(&out).unwrap();
+        assert_eq!(json_val["valid"], false);
+        assert!(!json_val["errors"].as_array().unwrap().is_empty());
+
+        // Routes table (empty + global proxy) and JSON
+        let empty_cfg = dir.path().join("empty.yaml");
+        std::fs::write(
+            &empty_cfg,
+            "proxy:\n  target_url: \"http://127.0.0.1:9000\"\n  mode: missing\nendpoints: []\n",
+        )
+        .unwrap();
+        let mut out = Vec::new();
+        execute_routes(&empty_cfg, RoutesFormat::Table, &mut out).unwrap();
+        let empty_table = String::from_utf8(out).unwrap();
+        assert!(empty_table.contains("No routes configured"));
+        assert!(empty_table.contains("Global proxy mode: missing"));
+
+        let multi_cfg = dir.path().join("multi.yaml");
+        std::fs::write(
+            &multi_cfg,
+            r#"
+endpoints:
+  - name: CatchAll
+    method: GET
+    path: "/*"
+    responses:
+      - status: 404
+  - name: UserById
+    method: GET
+    path: "/users/:id"
+    stateful: true
+    headers_regex:
+      accept: "json"
+    query_regex:
+      verbose: "true"
+    schema:
+      type: object
+    proxy:
+      target_url: "http://127.0.0.1:9000"
+      mode: all
+    responses:
+      - status: 200
+  - name: UserMe
+    method: GET
+    path: "/users/me"
+    responses:
+      - status: 200
+"#,
+        )
+        .unwrap();
+
+        let mut out = Vec::new();
+        execute_routes(&multi_cfg, RoutesFormat::Table, &mut out).unwrap();
+        let table = String::from_utf8(out).unwrap();
+        let pos_me = table.find("UserMe").unwrap();
+        let pos_id = table.find("UserById").unwrap();
+        let pos_all = table.find("CatchAll").unwrap();
+        assert!(pos_me < pos_id && pos_id < pos_all);
+        assert!(table.contains("headers(accept)"));
+        assert!(table.contains("query(verbose)"));
+        assert!(table.contains("schema"));
+        assert!(table.contains("yes"));
+        assert!(table.contains("all"));
+
+        // Schema stdout & file write
+        let mut out = Vec::new();
+        execute_schema(None, &mut out).unwrap();
+        let stdout_schema: serde_json::Value = serde_json::from_slice(&out).unwrap();
+        assert_eq!(stdout_schema["title"], "Molock Configuration");
+
+        let schema_path = dir.path().join("molock-config.schema.json");
+        let mut out = Vec::new();
+        execute_schema(Some(&schema_path), &mut out).unwrap();
+        assert!(String::from_utf8(out)
+            .unwrap()
+            .contains("Wrote Molock config JSON Schema"));
+        let disk_schema: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&schema_path).unwrap()).unwrap();
+        assert_eq!(disk_schema, stdout_schema);
     }
 }
