@@ -2,19 +2,74 @@
 name: Deploy Documentation
 
 on:
-  push:
+  pull_request:
     branches:
       - main
     paths:
-      - 'docs/book/**'
+      - 'site/**'
+      - 'docs/**'
       - 'CHANGELOG.md'
+      - 'BENCHMARKING.md'
+      - 'ROADMAP.md'
+      - 'scripts/build-docs.sh'
+      - 'scripts/postprocess-site.py'
+      - 'scripts/validate-site.py'
       - '.github/workflows/docs.yml'
+  push:
+    branches:
+      - main
+    tags:
+      - 'v*'
+    paths:
+      - 'site/**'
+      - 'docs/**'
+      - 'CHANGELOG.md'
+      - 'BENCHMARKING.md'
+      - 'ROADMAP.md'
+      - 'scripts/build-docs.sh'
+      - 'scripts/postprocess-site.py'
+      - 'scripts/validate-site.py'
+      - '.github/workflows/docs.yml'
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
+  build:
+    name: Build & Validate Static Portal
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup mdBook
+        uses: peaceiris/actions-mdbook@ee69d230fe19748b7abf22df32acaa93833fad08 # v2
+        with:
+          mdbook-version: '0.5.4'
+
+      - name: Install mdbook-mermaid
+        env:
+          MDBOOK_MERMAID_VERSION: v0.17.1
+          MDBOOK_MERMAID_SHA256: 9afcfa5b8463afe606d48595a7ae338564302903e626ea5b6edb8007d29393a5
+        run: |
+          mkdir -p bin
+          tmp_tar="$(mktemp -t mdbook-mermaid.XXXXXX.tar.gz)"
+          trap 'rm -f "$tmp_tar"' EXIT
+          curl -fLSs -o "$tmp_tar" "https://github.com/badboy/mdbook-mermaid/releases/download/${MDBOOK_MERMAID_VERSION}/mdbook-mermaid-${MDBOOK_MERMAID_VERSION}-x86_64-unknown-linux-gnu.tar.gz"
+          echo "${MDBOOK_MERMAID_SHA256}  ${tmp_tar}" | sha256sum -c -
+          tar -xzf "$tmp_tar" -C bin
+          echo "$(pwd)/bin" >> "$GITHUB_PATH"
+
+      - name: Build & validate static site and Diátaxis docs
+        run: ./scripts/build-docs.sh
+
   deploy:
+    name: Deploy to GitHub Pages
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -41,15 +96,12 @@ jobs:
           tar -xzf "$tmp_tar" -C bin
           echo "$(pwd)/bin" >> "$GITHUB_PATH"
 
-      - name: Build with mdBook
-        run: |
-          mdbook-mermaid install docs/book
-          mdbook build docs/book
-          python3 docs/book/scripts/postprocess_book.py docs/book/book
+      - name: Build & validate static site and Diátaxis docs
+        run: ./scripts/build-docs.sh
 
       - name: Deploy to GitHub Pages
         uses: peaceiris/actions-gh-pages@84c30a85c19949d7eee79c4ff27748b70285e453 # v4
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
-          publish_dir: ./docs/book/book
+          publish_dir: ./.site-dist
           publish_branch: gh-pages

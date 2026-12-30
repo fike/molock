@@ -111,7 +111,7 @@ Thumbs.db
 *.sqlite3
 
 # mdBook build output
-/docs/book/book/
+/.site-dist/
 
 # Gemini CLI
 .gemini/

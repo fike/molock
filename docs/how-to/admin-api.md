@@ -18,7 +18,7 @@ If `server.admin_port` is configured (for example `9091`), Molock also starts an
 | `POST /__molock/endpoints` | Register a new dynamic runtime stub (`201` created / `409` duplicate) |
 | `PUT /__molock/endpoints/{name}` | Create (`201`) or replace (`200`) a dynamic runtime stub |
 | `DELETE /__molock/endpoints/{name}` | Delete a dynamic stub and restore any shadowed base route |
-| `POST / GET / DELETE /__molock/mcp` | Native Streamable HTTP/SSE MCP server endpoint ([MCP Server & AI Agents](mcp.md)) |
+| `POST / GET / DELETE /__molock/mcp` | Native Streamable HTTP/SSE MCP server endpoint ([MCP Server & AI Agents](mcp-and-agents.md)) |
 | `GET /__molock/api-docs/openapi.json` | Generated OpenAPI 3.0 spec for the Molock API |
 | `GET /__molock/swagger-ui/` | Interactive Swagger UI |
 

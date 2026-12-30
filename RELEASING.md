@@ -21,7 +21,7 @@ Before tagging a release on `main` (via a merged release-prep PR):
    uirapia scan .
    actionlint
    shellcheck install.sh
-   mdbook build docs/book
+   ./scripts/build-docs.sh
    ```
 2. **Verify Main Branch CI:** Confirm all required status checks and OpenSSF Scorecard / CodeQL runs are green on `main`.
 
@@ -33,7 +33,7 @@ Update all version references in a release-preparation Pull Request (`chore/rele
 - [ ] [`CITATION.cff`](./CITATION.cff) (`version` and `date-released`)
 - [ ] [`deployment/molock/Chart.yaml`](./deployment/molock/Chart.yaml) (`appVersion` and chart `version` when Helm manifests changed)
 - [ ] [`CHANGELOG.md`](./CHANGELOG.md): promote items from `## [Unreleased]` into `## X.Y.Z - YYYY-MM-DD` inside `<!-- ANCHOR: entries -->`, add the compare link at the bottom, and reset `## [Unreleased]`
-- [ ] [`docs/book/src/releases.md`](./docs/book/src/releases.md): add `vX.Y.Z` to the Released Versions table and update SLSA verification example if needed
+- [ ] [`docs/reference/releases.md`](./docs/reference/releases.md): add `vX.Y.Z` to the Released Versions table and update SLSA verification example if needed
 - [ ] [`ROADMAP.md`](./ROADMAP.md) & [`SECURITY.md`](./SECURITY.md): mark shipped milestones and update Supported Versions if a new `minor` line was released
 
 ## 3. Creating & Pushing the Signed Tag
@@ -59,7 +59,7 @@ Pushing `vX.Y.Z` triggers the automated release workflows:
 | [`.github/workflows/release.yml`](./.github/workflows/release.yml) | Tag `v*` | Release tarballs (`molock-vX.Y.Z-x86_64-unknown-linux-gnu.tar.gz`, `molock-vX.Y.Z-aarch64-unknown-linux-gnu.tar.gz`), SPDX & CycloneDX SBOMs (`*.spdx.json`, `*.cdx.json`), combined `SHA256SUMS` + Cosign bundle (`SHA256SUMS.sigstore.json`), multi-subject SLSA Level 3 provenance (`*.intoto.jsonl`), and `crates.io` publication (OIDC Trusted Publishing with `CARGO_REGISTRY_TOKEN` fallback) |
 | [`.github/workflows/docker-publish.yml`](./.github/workflows/docker-publish.yml) | Tag `v*.*.*` | Multi-arch OCI images (`linux/amd64`, `linux/arm64`) at `ghcr.io/fike/molock` with BuildKit `provenance: mode=max`, `sbom: true`, and keyless Cosign signatures |
 | [`.github/workflows/slsa-verify.yml`](./.github/workflows/slsa-verify.yml) | After `Release` succeeds | Verifies both release tarballs (`x86_64` and `aarch64`) against their SLSA Level 3 `.intoto.jsonl` provenance |
-| [`.github/workflows/docs.yml`](./.github/workflows/docs.yml) | Push to `main` touching `docs/book/**` or `CHANGELOG.md` | Publishes updated User Guide and Release Notes to GitHub Pages |
+| [`.github/workflows/docs.yml`](./.github/workflows/docs.yml) | PR / push to `main` or tag `v*` touching `site/**`, `docs/**`, `CHANGELOG.md`, `BENCHMARKING.md`, or `ROADMAP.md` | Validates and publishes the Technical Dossier portal and Diátaxis documentation to GitHub Pages |
 
 ## 5. Post-Release Verification
 

@@ -1,0 +1,17 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<meta name="color-scheme" content="light dark">
+<link rel="preload" href="{{ path_to_root }}../assets/fonts/bricolage-grotesque-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="{{ path_to_root }}../assets/fonts/work-sans-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="{{ path_to_root }}../assets/fonts/jetbrains-mono-latin.woff2" as="font" type="font/woff2" crossorigin>
+<script>
+try {
+  const scheme = localStorage.getItem("color-scheme");
+  if (scheme === "light" || scheme === "dark") {
+    localStorage.setItem("mdbook-theme", scheme === "dark" ? "coal" : "light");
+  } else {
+    const saved = localStorage.getItem("mdbook-theme");
+    if (saved === "rust") localStorage.setItem("mdbook-theme", "light");
+    else if (saved === "navy" || saved === "ayu") localStorage.setItem("mdbook-theme", "coal");
+  }
+} catch {}
+</script>

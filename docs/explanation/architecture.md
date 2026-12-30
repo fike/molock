@@ -6,9 +6,9 @@ Molock is a high-performance HTTP mock server written in Rust with Actix-web, de
 
 Molock is built around three engineering principles:
 
-- **High Throughput Routing**: Built on Actix-web and a `matchit` radix-tree router with pre-compiled MiniJinja templates and conditions. On lightweight health/user endpoints it reaches over `500k req/s` with `<10 MiB` RAM under concurrency (see [Benchmarking](https://github.com/fike/molock/blob/main/BENCHMARKING.md) for hardware and payload methodology).
+- **High Throughput Routing**: Built on Actix-web and a `matchit` radix-tree router with pre-compiled MiniJinja templates and conditions. On lightweight health/user endpoints it reaches over `500k req/s` with `<10 MiB` RAM under concurrency (see [Benchmarks & Performance](../reference/benchmarks.md) for hardware and payload methodology).
 - **Native Observability**: OpenTelemetry is integrated out of the box with OTLP traces, cached metrics, structured JSON logs, and W3C `traceparent` propagation across reverse proxies and async webhooks.
-- **Supply Chain & Test Rigor**: Built with strict Test-Driven Development (TDD), `>80%` CI coverage enforcement, automated AppSec scanning, and [SLSA Level 3 provenance](releases.md) on release artifacts.
+- **Supply Chain & Test Rigor**: Built with strict Test-Driven Development (TDD), `>80%` CI coverage enforcement, automated AppSec scanning, and [SLSA Level 3 provenance](../reference/releases.md) on release artifacts.
 
 ## Architecture
 

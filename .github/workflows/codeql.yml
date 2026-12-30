@@ -43,7 +43,7 @@ jobs:
           build-mode: ${{ matrix.build-mode }}
           config: |
             paths-ignore:
-              - docs/book/book
+              - .site-dist
               - target
 
       - name: Perform CodeQL Analysis

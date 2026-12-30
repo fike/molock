@@ -29,4 +29,4 @@ slsa-verifier verify-artifact "molock-v0.4.0-${ARCH}-unknown-linux-gnu.tar.gz" \
 
 ## Detailed Release Notes
 
-{{#include ../../../CHANGELOG.md:entries}}
+{{#include ../../CHANGELOG.md:entries}}

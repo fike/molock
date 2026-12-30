@@ -1,0 +1,100 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <script src="/molock/scripts/theme-init.js"></script>
+  <title>404 — Route Not Found · Molock</title>
+  <meta name="robots" content="noindex">
+  <link rel="icon" type="image/svg+xml" href="/molock/assets/favicon.svg">
+  <link rel="preload" href="/molock/assets/fonts/bricolage-grotesque-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/molock/assets/fonts/work-sans-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/molock/assets/fonts/jetbrains-mono-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/molock/styles/main.css">
+  <script type="module" src="/molock/scripts/main.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to main content</a>
+
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="site-logo" href="/molock/">
+        <img src="/molock/assets/favicon.svg" alt="" width="28" height="28">
+        <span>Molock</span>
+        <span class="logo-version">v0.4.0</span>
+      </a>
+      <div class="header-controls">
+        <nav class="site-nav" aria-label="Primary">
+          <button
+            class="menu-button"
+            type="button"
+            popovertarget="site-menu"
+            popovertargetaction="toggle"
+            aria-controls="site-menu"
+            aria-expanded="false"
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" aria-hidden="true">
+              <path d="M4 7h16M4 12h16M4 17h16"/>
+            </svg>
+            <span>Menu</span>
+          </button>
+
+          <ul id="site-menu" class="site-menu" popover="auto">
+            <li><a href="/molock/">Home</a></li>
+            <li><a href="/molock/docs/">Docs</a></li>
+            <li><a href="https://github.com/fike/molock">GitHub</a></li>
+          </ul>
+        </nav>
+
+        <button id="theme-toggle" class="theme-toggle" type="button">
+          <span class="icon-to-dark">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>
+            </svg>
+            <span class="visually-hidden">Switch to dark color scheme</span>
+          </span>
+          <span class="icon-to-light">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="4"/>
+              <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l1.41-1.41M19.07 4.93l1.41 1.41"/>
+            </svg>
+            <span class="visually-hidden">Switch to light color scheme</span>
+          </span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main id="main-content" class="dossier-hero">
+    <div class="container">
+      <div class="calibration-plate">
+        <div class="plate-header">
+          <span class="plate-title">HTTP 404 · MOCK ROUTE UNMATCHED</span>
+          <span class="plate-status plate-status-signal">NO RULE FOUND</span>
+        </div>
+        <div class="not-found-body">
+          <h1>Page not found in this documentation portal.</h1>
+          <p>The requested path does not match any page or asset in Molock's static site. Return to the landing page or open the Di&aacute;taxis documentation hub.</p>
+          <div class="hero-actions">
+            <a class="btn-primary" href="/molock/">Return to Molock Home</a>
+            <a class="btn-secondary" href="/molock/docs/">Open Documentation Hub</a>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <p>Molock — Open-source under <a href="https://github.com/fike/molock/blob/main/LICENSE">Apache License 2.0</a>.</p>
+      <ul class="footer-links">
+        <li><a href="/molock/">Home</a></li>
+        <li><a href="/molock/docs/">Docs</a></li>
+        <li><a href="https://github.com/fike/molock">GitHub</a></li>
+      </ul>
+    </div>
+  </footer>
+</body>
+</html>

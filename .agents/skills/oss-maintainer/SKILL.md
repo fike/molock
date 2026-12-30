@@ -42,5 +42,5 @@ Follow the format in [docs/adr/README.md](../../../docs/adr/README.md).
 
 - Reference GitHub issues in Pull Requests using `Closes #<id>` (or `Refs #<id>` for partial phases).
 - Follow [Conventional Commits](https://www.conventionalcommits.org/) (`feat:`, `fix:`, `docs:`, `chore:`, `refactor:`, `test:`) with DCO sign-off (`git commit -s`).
-- Ensure `CHANGELOG.md`, `ROADMAP.md`, `docs/book/`, and `config/molock-config.yaml` stay aligned with shipped changes.
+- Ensure `CHANGELOG.md`, `ROADMAP.md`, `docs/`, `site/`, and `config/molock-config.yaml` stay aligned with shipped changes.
 - Verify supply-chain hygiene (`cargo deny check`, `cargo audit`, `uirapia scan .`) before tagging or merging releases.

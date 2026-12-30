@@ -81,7 +81,7 @@ High-leverage capabilities that close core gaps with industry mock servers while
 - [ ] **Rust Edition 2024 & Safety Lints**: Migrate `Cargo.toml` to `edition = "2024"` with explicit `rust-version` (MSRV), `unsafe_code = "forbid"`, and strict Clippy safety lints.
 - [x] **OpenSSF Scorecard, Supply-Chain Governance & Issue-First**: Add `GOVERNANCE.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md`, `NOTICE`, `deny.toml`, `.github/dependabot.yml`, `scorecard.yml`, `codeql.yml`, YAML Issue Forms, PR template, and 40-char SHA-pinned GitHub Actions while retiring `.beads/` tracking. *(Isolated `fuzz/` harness remains tracked under `#93`.)*
 - [x] **Coverage & Sumex Hybrid CI**: Migrate CI coverage from `cargo-tarpaulin` to `cargo-llvm-cov` and adopt hybrid `.sumex/pipeline.ts` inner-loop execution alongside thin GitHub OIDC attestation workflows.
-- [ ] **Distribution & Diátaxis Portal**: Add `cargo-binstall` metadata and static `site/` + `/docs/` Diátaxis documentation portal parity *(POSIX `install.sh` with `SHA256SUMS` shipped in `v0.4.0`)*.
+- [ ] **Distribution & Diátaxis Portal**: Add `cargo-binstall` metadata *(POSIX `install.sh` with `SHA256SUMS` and static `site/` + `/docs/` Diátaxis documentation portal shipped)*.
 
 ### Long-Term Exploration
 - [ ] **Inbound TLS / mTLS**: Native HTTPS termination (including ephemeral self-signed certs for local/browser E2E) and mutual TLS client certificate verification for mock listeners.
