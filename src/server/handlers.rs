@@ -2,10 +2,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use crate::config::types::{FaultConfig, ProxyConfig, ProxyMode};
-use crate::rules::{RuleError, RuleRequest};
+use crate::rules::{is_valid_session_id, RuleError, RuleRequest, SESSION_HEADER_NAME};
 use crate::server::app::AppState;
 use crate::server::journal::{
-    format_body_preview, JournalEntry, JournalFilter, VerifyRequest, VerifyResponse,
+    format_body_preview, JournalClearQuery, JournalEntry, JournalFilter, VerifyRequest,
+    VerifyResponse,
 };
 use crate::server::openapi::{
     HealthResponse, JournalClearResponse, JournalListResponse, StateResetRequest,
@@ -55,36 +56,106 @@ pub async fn metrics_handler() -> impl Responder {
         .body("# Metrics are exported via OpenTelemetry (OTLP) and exposed for Prometheus scraping on the OTel Collector (:8889/metrics)")
 }
 
+fn resolve_session_id(req: &HttpRequest) -> Option<String> {
+    req.headers()
+        .get(SESSION_HEADER_NAME)
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        .filter(|s| is_valid_session_id(s))
+        .map(str::to_string)
+}
+
+fn resolve_admin_session(
+    req: &HttpRequest,
+    explicit: Option<&str>,
+) -> Result<Option<String>, String> {
+    if let Some(raw) = explicit.map(str::trim).filter(|s| !s.is_empty()) {
+        if is_valid_session_id(raw) {
+            return Ok(Some(raw.to_string()));
+        }
+        return Err(format!(
+            "Invalid session identifier '{raw}': must be 1-{} ASCII alphanumeric or [-_.:] characters",
+            crate::rules::MAX_SESSION_ID_LEN
+        ));
+    }
+    if let Some(hdr) = req.headers().get(SESSION_HEADER_NAME) {
+        let raw = hdr
+            .to_str()
+            .map_err(|_| "Invalid X-Molock-Session header encoding".to_string())?
+            .trim();
+        if !raw.is_empty() {
+            if is_valid_session_id(raw) {
+                return Ok(Some(raw.to_string()));
+            }
+            return Err(format!(
+                "Invalid X-Molock-Session header '{raw}': must be 1-{} ASCII alphanumeric or [-_.:] characters",
+                crate::rules::MAX_SESSION_ID_LEN
+            ));
+        }
+    }
+    Ok(None)
+}
+
 /// Queries recorded HTTP requests from the bounded in-memory request journal.
 #[utoipa::path(
     get,
     path = "/__molock/requests",
-    params(JournalFilter),
+    params(
+        JournalFilter,
+        ("X-Molock-Session" = Option<String>, Header, description = "Optional session ID scoping the journal query")
+    ),
     responses(
-        (status = 200, description = "Recorded requests matching filters", body = JournalListResponse)
+        (status = 200, description = "Recorded requests matching filters", body = JournalListResponse),
+        (status = 400, description = "Invalid session identifier")
     )
 )]
 pub async fn list_requests_handler(
+    req: HttpRequest,
     query: web::Query<JournalFilter>,
     data: web::Data<AppState>,
 ) -> impl Responder {
-    let requests = data.journal.query(&query);
+    let mut filter = query.into_inner();
+    match resolve_admin_session(&req, filter.session.as_deref()) {
+        Ok(session) => filter.session = session,
+        Err(msg) => {
+            return HttpResponse::BadRequest().json(serde_json::json!({ "error": msg }));
+        }
+    }
+    let requests = data.journal.query(&filter);
     HttpResponse::Ok().json(JournalListResponse {
         total: requests.len(),
         requests,
     })
 }
 
-/// Clears all entries currently stored in the request journal.
+/// Clears all entries currently stored in the request journal, or only those matching the active session.
 #[utoipa::path(
     delete,
     path = "/__molock/requests",
+    params(
+        JournalClearQuery,
+        ("X-Molock-Session" = Option<String>, Header, description = "Optional session ID scoping journal clearing")
+    ),
     responses(
-        (status = 200, description = "Journal cleared", body = JournalClearResponse)
+        (status = 200, description = "Journal cleared", body = JournalClearResponse),
+        (status = 400, description = "Invalid session identifier")
     )
 )]
-pub async fn clear_requests_handler(data: web::Data<AppState>) -> impl Responder {
-    let cleared = data.journal.clear();
+pub async fn clear_requests_handler(
+    req: HttpRequest,
+    query: web::Query<JournalClearQuery>,
+    data: web::Data<AppState>,
+) -> impl Responder {
+    let session = match resolve_admin_session(&req, query.session.as_deref()) {
+        Ok(s) => s,
+        Err(msg) => {
+            return HttpResponse::BadRequest().json(serde_json::json!({ "error": msg }));
+        }
+    };
+    let cleared = match session {
+        Some(ref sess) => data.journal.clear_session(sess),
+        None => data.journal.clear(),
+    };
     HttpResponse::Ok().json(JournalClearResponse { cleared })
 }
 
@@ -92,18 +163,29 @@ pub async fn clear_requests_handler(data: web::Data<AppState>) -> impl Responder
 #[utoipa::path(
     post,
     path = "/__molock/requests/verify",
+    params(
+        ("X-Molock-Session" = Option<String>, Header, description = "Optional session ID scoping request verification")
+    ),
     request_body = VerifyRequest,
     responses(
         (status = 200, description = "Verification passed", body = VerifyResponse),
         (status = 409, description = "Verification assertion failed", body = VerifyResponse),
-        (status = 400, description = "Invalid verification request (e.g., bad path_regex)")
+        (status = 400, description = "Invalid verification request (e.g., bad path_regex or session identifier)")
     )
 )]
 pub async fn verify_requests_handler(
+    req: HttpRequest,
     payload: web::Json<VerifyRequest>,
     data: web::Data<AppState>,
 ) -> impl Responder {
-    match data.journal.verify(&payload) {
+    let mut verify_req = payload.into_inner();
+    match resolve_admin_session(&req, verify_req.session.as_deref()) {
+        Ok(session) => verify_req.session = session,
+        Err(msg) => {
+            return HttpResponse::BadRequest().json(serde_json::json!({ "error": msg }));
+        }
+    }
+    match data.journal.verify(&verify_req) {
         Ok(resp) if resp.verified => HttpResponse::Ok().json(resp),
         Ok(resp) => HttpResponse::Conflict().json(resp),
         Err(err) => HttpResponse::BadRequest().json(serde_json::json!({
@@ -112,23 +194,39 @@ pub async fn verify_requests_handler(
     }
 }
 
-/// Resets stateful mock counters globally or for a single state key.
+/// Resets stateful mock counters globally, for a session, or for a single state key.
 #[utoipa::path(
     post,
     path = "/__molock/state/reset",
+    params(
+        ("X-Molock-Session" = Option<String>, Header, description = "Optional session ID scoping stateful counter reset")
+    ),
     request_body = Option<StateResetRequest>,
     responses(
-        (status = 200, description = "State counters reset", body = StateResetResponse)
+        (status = 200, description = "State counters reset", body = StateResetResponse),
+        (status = 400, description = "Invalid session identifier")
     )
 )]
 pub async fn reset_state_handler(
+    req: HttpRequest,
     payload: Option<web::Json<StateResetRequest>>,
     data: web::Data<AppState>,
 ) -> impl Responder {
+    let body = payload.map(web::Json::into_inner).unwrap_or_default();
+    let session = match resolve_admin_session(&req, body.session.as_deref()) {
+        Ok(s) => s,
+        Err(msg) => {
+            return HttpResponse::BadRequest().json(serde_json::json!({ "error": msg }));
+        }
+    };
+    let key = body.key.filter(|k| !k.trim().is_empty());
+
     let state_manager = data.rule_engine.load().state_manager();
-    let cleared_keys = match payload.and_then(|p| p.into_inner().key) {
-        Some(key) if !key.trim().is_empty() => state_manager.reset_matching(&key),
-        _ => state_manager.reset_all(),
+    let cleared_keys = match (session.as_deref(), key.as_deref()) {
+        (Some(sess), Some(k)) => state_manager.reset_session_matching(sess, k),
+        (Some(sess), None) => state_manager.reset_session(sess),
+        (None, Some(k)) => state_manager.reset_matching(k),
+        (None, None) => state_manager.reset_all(),
     };
 
     HttpResponse::Ok().json(StateResetResponse {
@@ -139,6 +237,7 @@ pub async fn reset_state_handler(
 
 #[derive(Clone)]
 struct PendingJournalMeta {
+    session: Option<String>,
     method: String,
     path: String,
     query: String,
@@ -217,6 +316,7 @@ pub async fn request_handler(
             if let Some(meta) = journal_meta {
                 data.journal.record(JournalEntry {
                     id: request_id.clone(),
+                    session: meta.session,
                     timestamp: current_utc_rfc3339(),
                     method: meta.method,
                     path: meta.path,
@@ -256,6 +356,7 @@ pub async fn request_handler(
             if let Some(meta) = journal_meta {
                 data.journal.record(JournalEntry {
                     id: request_id.clone(),
+                    session: meta.session,
                     timestamp: current_utc_rfc3339(),
                     method: meta.method,
                     path: meta.path,
@@ -509,8 +610,10 @@ async fn process_request(
         .unwrap_or("unknown")
         .to_string();
 
+    let session = resolve_session_id(&req);
     let mut pending_meta = data.journal.is_enabled().then(|| {
         Box::new(PendingJournalMeta {
+            session,
             method: method.clone(),
             path: path.clone(),
             query: query.clone(),
@@ -1007,13 +1110,17 @@ mod tests {
             1
         );
 
-        let list_resp =
-            list_requests_handler(web::Query(JournalFilter::default()), app_state.clone())
-                .await
-                .respond_to(&test::TestRequest::default().to_http_request());
+        let list_resp = list_requests_handler(
+            test::TestRequest::default().to_http_request(),
+            web::Query(JournalFilter::default()),
+            app_state.clone(),
+        )
+        .await
+        .respond_to(&test::TestRequest::default().to_http_request());
         assert_eq!(list_resp.status(), 200);
 
         let ok_verify = verify_requests_handler(
+            test::TestRequest::default().to_http_request(),
             web::Json(VerifyRequest {
                 method: Some("POST".to_string()),
                 exact: Some(1),
@@ -1026,6 +1133,7 @@ mod tests {
         assert_eq!(ok_verify.status(), 200);
 
         let conflict_verify = verify_requests_handler(
+            test::TestRequest::default().to_http_request(),
             web::Json(VerifyRequest {
                 method: Some("POST".to_string()),
                 exact: Some(5),
@@ -1038,6 +1146,7 @@ mod tests {
         assert_eq!(conflict_verify.status(), 409);
 
         let bad_verify = verify_requests_handler(
+            test::TestRequest::default().to_http_request(),
             web::Json(VerifyRequest {
                 path_regex: Some("[bad".to_string()),
                 ..VerifyRequest::default()
@@ -1049,7 +1158,11 @@ mod tests {
         assert_eq!(bad_verify.status(), 400);
 
         let reset_resp = reset_state_handler(
-            Some(web::Json(StateResetRequest { key: None })),
+            test::TestRequest::default().to_http_request(),
+            Some(web::Json(StateResetRequest {
+                key: None,
+                session: None,
+            })),
             app_state.clone(),
         )
         .await
@@ -1064,9 +1177,13 @@ mod tests {
             0
         );
 
-        let clear_resp = clear_requests_handler(app_state.clone())
-            .await
-            .respond_to(&test::TestRequest::default().to_http_request());
+        let clear_resp = clear_requests_handler(
+            test::TestRequest::default().to_http_request(),
+            web::Query(JournalClearQuery::default()),
+            app_state.clone(),
+        )
+        .await
+        .respond_to(&test::TestRequest::default().to_http_request());
         assert_eq!(clear_resp.status(), 200);
         assert!(app_state.journal.is_empty());
     }

@@ -2,11 +2,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use crate::config::Endpoint;
+use crate::rules::rng::ChaosRng;
 use crate::rules::ExecutionContext;
 use anyhow::Context;
 use minijinja::value::{Enumerator, Object, ObjectRepr};
 use minijinja::{escape_formatter, Environment, Error, ErrorKind, State, Value};
-use rand::RngExt;
 use std::collections::{BTreeMap, HashMap};
 use std::fmt;
 use std::sync::{Arc, OnceLock};
@@ -31,7 +31,7 @@ pub fn validate_template(source: &str) -> anyhow::Result<()> {
     if !is_dynamic_template(source) {
         return Ok(());
     }
-    let mut env = build_base_environment();
+    let mut env = build_base_environment(ChaosRng::unseeded());
     env.add_template_owned("validation", source.to_string())
         .map_err(|e| anyhow::anyhow!("Invalid template syntax: {e}"))
 }
@@ -53,8 +53,14 @@ impl TemplateEngine {
     /// Creates an empty `TemplateEngine` (used by direct unit tests without pre-compilation).
     #[must_use]
     pub fn empty() -> Self {
+        Self::empty_with_rng(ChaosRng::unseeded())
+    }
+
+    /// Creates an empty `TemplateEngine` backed by the provided [`ChaosRng`].
+    #[must_use]
+    pub fn empty_with_rng(rng: ChaosRng) -> Self {
         Self {
-            env: build_base_environment(),
+            env: build_base_environment(rng),
             name_to_unique_idx: HashMap::new(),
         }
     }
@@ -65,7 +71,16 @@ impl TemplateEngine {
     ///
     /// Returns an error if any dynamic template contains invalid syntax.
     pub fn try_new(endpoints: &[Endpoint]) -> anyhow::Result<Self> {
-        let mut env = build_base_environment();
+        Self::try_new_with_rng(endpoints, ChaosRng::unseeded())
+    }
+
+    /// Compiles all dynamic `body` and `headers` templates across `endpoints` with the provided [`ChaosRng`].
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if any dynamic template contains invalid syntax.
+    pub fn try_new_with_rng(endpoints: &[Endpoint], rng: ChaosRng) -> anyhow::Result<Self> {
+        let mut env = build_base_environment(rng);
         let mut name_counts: HashMap<&str, usize> = HashMap::with_capacity(endpoints.len());
         for endpoint in endpoints {
             *name_counts.entry(endpoint.name.as_str()).or_insert(0) += 1;
@@ -463,7 +478,7 @@ fn format_utc_rfc3339(offset_secs: i64) -> Result<String, Error> {
     })
 }
 
-fn build_base_environment() -> Environment<'static> {
+fn build_base_environment(rng: ChaosRng) -> Environment<'static> {
     let mut env = Environment::new();
     env.set_formatter(|out, state, value| {
         escape_formatter(
@@ -496,9 +511,10 @@ fn build_base_environment() -> Environment<'static> {
             Ok(utc_with_offset(offset_secs.unwrap_or(0))?.unix_timestamp())
         },
     );
+    let rng_int = rng.clone();
     env.add_function(
         "random_int",
-        |min: Option<i64>, max: Option<i64>| -> Result<i64, Error> {
+        move |min: Option<i64>, max: Option<i64>| -> Result<i64, Error> {
             let lo = min.unwrap_or(0);
             let hi = max.unwrap_or(100);
             if lo > hi {
@@ -507,16 +523,15 @@ fn build_base_environment() -> Environment<'static> {
                     format!("random_int min ({lo}) cannot exceed max ({hi})"),
                 ));
             }
-            let mut rng = rand::rng();
-            Ok(rng.random_range(lo..=hi))
+            Ok(rng_int.random_i64_inclusive(lo, hi))
         },
     );
-    env.add_function("random_string", |len: Option<usize>| -> String {
+    let rng_str = rng;
+    env.add_function("random_string", move |len: Option<usize>| -> String {
         let target_len = len.unwrap_or(16).min(MAX_RANDOM_STRING_LEN);
-        let mut rng = rand::rng();
         let mut out = String::with_capacity(target_len);
         for _ in 0..target_len {
-            let idx = rng.random_range(0..ALPHANUMERIC.len());
+            let idx = rng_str.random_usize_below(ALPHANUMERIC.len());
             out.push(ALPHANUMERIC[idx] as char);
         }
         out
@@ -1045,5 +1060,28 @@ mod tests {
         assert!(engine
             .render_str("{{timestamp(999999999999999)}}", &ctx_val)
             .is_err());
+    }
+
+    #[test]
+    fn test_seeded_random_template_helpers_are_deterministic() {
+        let engine_a = TemplateEngine::empty_with_rng(ChaosRng::seeded(777));
+        let engine_b = TemplateEngine::empty_with_rng(ChaosRng::seeded(777));
+        let engine_c = TemplateEngine::empty_with_rng(ChaosRng::seeded(888));
+        let ctx = sample_ctx();
+        let ctx_val = RequestTemplateContext::into_value(&ctx, 1, "req-seed".to_string(), None);
+        let tpl = "{{random_int(1, 100000)}}|{{random_string(16)}}";
+
+        let seq_a: Vec<String> = (0..4)
+            .map(|_| engine_a.render_str(tpl, &ctx_val).unwrap())
+            .collect();
+        let seq_b: Vec<String> = (0..4)
+            .map(|_| engine_b.render_str(tpl, &ctx_val).unwrap())
+            .collect();
+        let seq_c: Vec<String> = (0..4)
+            .map(|_| engine_c.render_str(tpl, &ctx_val).unwrap())
+            .collect();
+
+        assert_eq!(seq_a, seq_b);
+        assert_ne!(seq_a, seq_c);
     }
 }

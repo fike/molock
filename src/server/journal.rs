@@ -39,6 +39,8 @@ pub fn format_body_preview(raw: &[u8]) -> Option<String> {
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct JournalEntry {
     pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<String>,
     pub timestamp: String,
     pub method: String,
     pub path: String,
@@ -62,6 +64,13 @@ pub struct JournalFilter {
     pub endpoint: Option<String>,
     pub matched: Option<bool>,
     pub limit: Option<usize>,
+    pub session: Option<String>,
+}
+
+/// Optional query parameters accepted by `DELETE /__molock/requests`.
+#[derive(Debug, Clone, Default, Deserialize, IntoParams, ToSchema)]
+pub struct JournalClearQuery {
+    pub session: Option<String>,
 }
 
 /// Request verification criteria accepted by `POST /__molock/requests/verify`.
@@ -81,6 +90,8 @@ pub struct VerifyRequest {
     pub headers: Option<HashMap<String, String>>,
     #[serde(default)]
     pub body_contains: Option<String>,
+    #[serde(default)]
+    pub session: Option<String>,
     #[serde(default)]
     pub exact: Option<usize>,
     #[serde(default)]
@@ -176,6 +187,12 @@ impl RequestJournal {
                     .is_none_or(|ep| entry.endpoint_name.as_deref() == Some(ep))
             })
             .filter(|entry| filter.matched.is_none_or(|m| entry.matched == m))
+            .filter(|entry| {
+                filter
+                    .session
+                    .as_deref()
+                    .is_none_or(|s| entry.session.as_deref() == Some(s))
+            })
             .cloned();
 
         match filter.limit {
@@ -208,7 +225,17 @@ impl RequestJournal {
                 .filter(|entry| entry_matches_verify(entry, req, compiled_regex.as_ref()))
                 .count();
 
-            let recent: Vec<JournalEntry> = guard.iter().rev().take(10).cloned().collect();
+            let recent: Vec<JournalEntry> = guard
+                .iter()
+                .rev()
+                .filter(|entry| {
+                    req.session
+                        .as_deref()
+                        .is_none_or(|s| entry.session.as_deref() == Some(s))
+                })
+                .take(10)
+                .cloned()
+                .collect();
             (matched_count, recent)
         };
 
@@ -248,6 +275,18 @@ impl RequestJournal {
             0
         }
     }
+
+    /// Removes all entries belonging to `session`, returning how many were cleared.
+    #[must_use]
+    pub fn clear_session(&self, session: &str) -> usize {
+        if let Ok(mut guard) = self.entries.lock() {
+            let before = guard.len();
+            guard.retain(|entry| entry.session.as_deref() != Some(session));
+            before - guard.len()
+        } else {
+            0
+        }
+    }
 }
 
 fn entry_matches_verify(
@@ -255,6 +294,14 @@ fn entry_matches_verify(
     req: &VerifyRequest,
     path_re: Option<&Regex>,
 ) -> bool {
+    if req
+        .session
+        .as_deref()
+        .is_some_and(|s| entry.session.as_deref() != Some(s))
+    {
+        return false;
+    }
+
     if req
         .method
         .as_deref()
@@ -340,6 +387,7 @@ mod tests {
     ) -> JournalEntry {
         JournalEntry {
             id: id.to_string(),
+            session: None,
             timestamp: "2026-12-07T00:00:00Z".to_string(),
             method: method.to_string(),
             path: path.to_string(),
@@ -482,5 +530,60 @@ mod tests {
                 ..VerifyRequest::default()
             })
             .is_err());
+    }
+
+    #[test]
+    fn test_journal_session_isolation_query_verify_and_clear() {
+        let journal = RequestJournal::new(10);
+
+        let mut e1 = sample_entry("1", "GET", "/orders", true, Some("Orders"));
+        e1.session = Some("sess-a".to_string());
+        let mut e2 = sample_entry("2", "GET", "/orders", true, Some("Orders"));
+        e2.session = Some("sess-b".to_string());
+        let e3 = sample_entry("3", "GET", "/orders", true, Some("Orders"));
+
+        journal.record(e1);
+        journal.record(e2);
+        journal.record(e3);
+
+        let q_a = journal.query(&JournalFilter {
+            session: Some("sess-a".to_string()),
+            ..JournalFilter::default()
+        });
+        assert_eq!(q_a.len(), 1);
+        assert_eq!(q_a[0].id, "1");
+
+        let v_a_fail = journal
+            .verify(&VerifyRequest {
+                session: Some("sess-a".to_string()),
+                exact: Some(2),
+                ..VerifyRequest::default()
+            })
+            .unwrap();
+        assert!(!v_a_fail.verified);
+        assert_eq!(v_a_fail.matched_count, 1);
+        assert_eq!(v_a_fail.recent_requests.len(), 1);
+        assert_eq!(
+            v_a_fail.recent_requests[0].session.as_deref(),
+            Some("sess-a")
+        );
+
+        assert_eq!(journal.clear_session("sess-a"), 1);
+        assert_eq!(journal.len(), 2);
+        assert!(journal
+            .query(&JournalFilter {
+                session: Some("sess-a".to_string()),
+                ..JournalFilter::default()
+            })
+            .is_empty());
+        assert_eq!(
+            journal
+                .query(&JournalFilter {
+                    session: Some("sess-b".to_string()),
+                    ..JournalFilter::default()
+                })
+                .len(),
+            1
+        );
     }
 }
