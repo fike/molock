@@ -73,6 +73,7 @@ html.light {
   --icons-hover: #0f6b64;
   --inline-code-color: #1c1916;
   --quote-border: #cbc4b8;
+  --control-border: #71685e;
   --table-border-color: #cbc4b8;
   --table-header-bg: #eae6de;
   --table-alternate-bg: #f2efe9;
@@ -89,6 +90,7 @@ html.coal {
   --icons-hover: #2dd4bf;
   --inline-code-color: #f0eee9;
   --quote-border: #282e39;
+  --control-border: #6b7280;
   --table-border-color: #282e39;
   --table-header-bg: #1b1f27;
   --table-alternate-bg: #14161b;
@@ -144,8 +146,8 @@ html {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 36px;
-  min-height: 36px;
+  min-width: 40px;
+  min-height: 40px;
   padding: 6px;
   border-radius: 6px;
   box-sizing: border-box;
@@ -156,9 +158,10 @@ html {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  min-height: 40px;
   padding: 4px 10px;
   margin-inline-end: 6px;
-  border: 1px solid var(--quote-border);
+  border: 1px solid var(--control-border);
   border-radius: 6px;
   font-family: var(--mono-font);
   font-size: 0.78rem;
@@ -166,6 +169,18 @@ html {
   color: var(--fg);
   text-decoration: none;
   white-space: nowrap;
+}
+
+.sidebar .chapter li a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  padding-block: 3px;
+  line-height: 1.35;
+}
+
+.sidebar .chapter li.chapter-item {
+  margin-block-start: 0.35em;
 }
 
 .molock-home-link:hover {
@@ -199,10 +214,39 @@ html {
   border-radius: 8px;
 }
 
+/* WCAG AA contrast overrides for mdBook syntax-highlighting palettes */
+html.coal .hljs-variable,
+html.coal .hljs-attribute,
+html.coal .hljs-attr,
+html.coal .hljs-tag,
+html.coal .hljs-regexp {
+  color: #e07b7b;
+}
+
+html.coal .hljs-addition {
+  color: #a3c253;
+}
+
+html.coal .hljs-deletion {
+  color: #ee8282;
+}
+
+html.light .hljs-addition {
+  color: #1b6f2e;
+}
+
 /* Mermaid click-to-zoom card & native modal lightbox */
 .mermaid .labelBkg {
   padding: 4px 8px !important;
   border-radius: 4px;
+}
+
+html.coal .mermaid .labelBkg,
+html.coal .mermaid .edgeLabel,
+html.coal .mermaid .edgeLabel p,
+html.coal .mermaid .edgeLabel span {
+  background-color: #14161b !important;
+  color: #f0eee9 !important;
 }
 
 .mermaid-card {
@@ -230,11 +274,11 @@ html {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  min-height: 36px;
-  min-width: 36px;
+  min-height: 40px;
+  min-width: 40px;
   padding: 6px 12px;
   border-radius: 6px;
-  border: 1px solid var(--quote-border);
+  border: 1px solid var(--control-border);
   background: var(--bg);
   color: var(--fg);
   font: inherit;
@@ -242,6 +286,17 @@ html {
   font-weight: 500;
   line-height: 1;
   cursor: pointer;
+}
+
+@media (pointer: coarse) {
+  #mdbook-menu-bar .icon-button,
+  #mdbook-menu-bar .right-buttons a,
+  .molock-home-link,
+  .mermaid-zoom-btn,
+  .mermaid-lightbox-close {
+    min-width: 44px;
+    min-height: 44px;
+  }
 }
 
 .mermaid-zoom-btn:hover,
