@@ -14,6 +14,10 @@ If `server.admin_port` is configured (for example `9091`), Molock also starts an
 | `DELETE /__molock/requests` | Clear entries globally, or for one session (`?session=...` / `X-Molock-Session`) |
 | `POST /__molock/requests/verify` | Assert expected call counts and request attributes (`200` pass / `409` fail; supports `session` / `X-Molock-Session`) |
 | `POST /__molock/state/reset` | Reset stateful counters globally (`{}`), by `key`, or by `session` / `X-Molock-Session` |
+| `GET /__molock/endpoints` | List active base and dynamic endpoints in effective precedence order |
+| `POST /__molock/endpoints` | Register a new dynamic runtime stub (`201` created / `409` duplicate) |
+| `PUT /__molock/endpoints/{name}` | Create (`201`) or replace (`200`) a dynamic runtime stub |
+| `DELETE /__molock/endpoints/{name}` | Delete a dynamic stub and restore any shadowed base route |
 | `GET /__molock/api-docs/openapi.json` | Generated OpenAPI 3.0 spec for the Molock API |
 | `GET /__molock/swagger-ui/` | Interactive Swagger UI |
 
@@ -70,3 +74,38 @@ Parallel test workers and AI-agent loops sharing a single Molock instance can pa
 - Invalid session identifiers passed to Admin endpoints return `400 Bad Request` without modifying any stored state or journal entries.
 - Verification failure diffs (`recent_requests` on `409 Conflict`) are scoped to the requested session.
 - **Eviction & Observability note**: The journal uses a single bounded `VecDeque` capped by `server.max_journal_entries` (default `1000`), so a noisy session can evict older entries from other sessions. Session IDs are never emitted as OpenTelemetry metric labels.
+
+## Dynamic Runtime Stubs (`/__molock/endpoints`)
+
+Register, replace, or delete ephemeral route overrides over HTTP without editing YAML on disk or waiting for hot-reload debouncing (capped at `1000` concurrent dynamic stubs; payloads bounded by `server.max_request_size`):
+
+```bash
+# List effective base + dynamic routes in precedence order
+curl http://localhost:8080/__molock/endpoints
+
+# Register a dynamic stub (201 Created; 409 Conflict if name already exists dynamically)
+curl -X POST http://localhost:8080/__molock/endpoints \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "TempOverride",
+    "method": "GET",
+    "path": "/users/42",
+    "responses": [{ "status": 503, "body": "{\"error\":\"maintenance\"}", "default": true }]
+  }'
+
+# Upsert (create or replace) by name
+curl -X PUT http://localhost:8080/__molock/endpoints/TempOverride \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "TempOverride",
+    "method": "GET",
+    "path": "/users/42",
+    "responses": [{ "status": 200, "body": "{\"id\":\"42\",\"ok\":true}", "default": true }]
+  }'
+
+# Remove dynamic stub (restores any shadowed base YAML endpoint)
+curl -X DELETE http://localhost:8080/__molock/endpoints/TempOverride
+```
+
+- **Hot-reload layering**: Dynamic stubs are stored separately from YAML base endpoints (`DynamicStubStore`). Disk reloads preserve dynamic stubs, `StateManager` counters, and the active `--seed`.
+- **Security boundary (`CWE-22`)**: HTTP-submitted stubs reject `schema_file`, response `body_file`, and callback `body_file` with `400 Bad Request` (use inline `schema` and `body`). Configure `server.admin_port` to isolate control-plane mutations from mock data-plane clients.

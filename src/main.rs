@@ -7,8 +7,8 @@ use clap::{CommandFactory, FromArgMatches, Parser, Subcommand, ValueEnum};
 use molock::config::{
     config_json_schema_pretty, Config, ConfigLoader, OpenApiImporter, ProxyConfig, ProxyMode,
 };
-use molock::rules::{RouteSummary, RuleEngine};
-use molock::server::app::{run_servers_with_swaps, serve_until_shutdown};
+use molock::rules::{DynamicStubStore, RouteSummary, RuleEngine};
+use molock::server::app::{run_servers_with_swaps_and_stubs, serve_until_shutdown};
 use molock::server::proxy::TrafficRecorder;
 use molock::telemetry::{init_telemetry, shutdown_telemetry};
 use molock::utils::shutdown_signal;
@@ -415,6 +415,7 @@ where
     let rule_engine = Arc::new(RuleEngine::try_new_with_seed(&config.endpoints, args.seed)?);
     let rule_engine_swap = Arc::new(ArcSwap::from(rule_engine.clone()));
     let proxy_swap = Arc::new(ArcSwap::from_pointee(config.proxy.clone()));
+    let stub_store = Arc::new(DynamicStubStore::new(config.endpoints.clone()));
 
     if args.hot_reload {
         start_hot_reload(
@@ -422,6 +423,7 @@ where
             &config,
             rule_engine_swap.clone(),
             proxy_swap.clone(),
+            stub_store.clone(),
         );
     }
 
@@ -432,7 +434,14 @@ where
         .transpose()?
         .map(Arc::new);
 
-    let servers = run_servers_with_swaps(config, rule_engine_swap, proxy_swap, recorder).await?;
+    let servers = run_servers_with_swaps_and_stubs(
+        config,
+        rule_engine_swap,
+        proxy_swap,
+        stub_store,
+        recorder,
+    )
+    .await?;
 
     info!("Molock server is running on {}", servers.mock_addr);
     if let Some(admin_addr) = servers.admin_addr {
@@ -535,11 +544,18 @@ fn collect_watch_dirs(files: &HashSet<PathBuf>) -> HashSet<PathBuf> {
 }
 
 #[cfg(feature = "hot-reload")]
+struct HotReloadTargets {
+    files: HashSet<PathBuf>,
+    dirs: HashSet<PathBuf>,
+}
+
+#[cfg(feature = "hot-reload")]
 fn start_hot_reload(
     config_path: &Path,
     initial_config: &Config,
     rule_engine_swap: Arc<ArcSwap<RuleEngine>>,
     proxy_swap: Arc<ArcSwap<Option<ProxyConfig>>>,
+    stub_store: Arc<DynamicStubStore>,
 ) {
     use notify::{RecommendedWatcher, RecursiveMode, Watcher};
     use std::sync::mpsc;
@@ -590,8 +606,11 @@ fn start_hot_reload(
                 &config_path,
                 &rule_engine_swap,
                 Some(&proxy_swap),
-                watched_files,
-                watched_dirs,
+                Some(&stub_store),
+                HotReloadTargets {
+                    files: watched_files,
+                    dirs: watched_dirs,
+                },
             );
         })
     {
@@ -606,8 +625,8 @@ fn run_hot_reload_loop_with_watcher<W: notify::Watcher>(
     config_path: &Path,
     rule_engine_swap: &ArcSwap<RuleEngine>,
     proxy_swap: Option<&ArcSwap<Option<ProxyConfig>>>,
-    mut watched_files: HashSet<PathBuf>,
-    mut watched_dirs: HashSet<PathBuf>,
+    stub_store: Option<&DynamicStubStore>,
+    mut watched: HotReloadTargets,
 ) {
     use notify::RecursiveMode;
 
@@ -634,7 +653,7 @@ fn run_hot_reload_loop_with_watcher<W: notify::Watcher>(
         let matches_target = event
             .paths
             .iter()
-            .any(|p| watched_files.contains(&canonicalize_path(p)));
+            .any(|p| watched.files.contains(&canonicalize_path(p)));
         if !matches_target {
             continue;
         }
@@ -649,26 +668,27 @@ fn run_hot_reload_loop_with_watcher<W: notify::Watcher>(
         }
 
         info!("Configuration or referenced file modified, reloading...");
-        match molock::rules::reload_rules_and_proxy_from_file(
+        match molock::rules::reload_rules_and_proxy_from_file_with_stubs(
             config_path,
             rule_engine_swap,
             proxy_swap,
+            stub_store,
         ) {
             Ok(new_config) => {
                 let new_files = collect_watched_files(config_path, &new_config);
                 let new_dirs = collect_watch_dirs(&new_files);
                 if let Some(ref mut w) = watcher {
-                    for dir in new_dirs.difference(&watched_dirs) {
+                    for dir in new_dirs.difference(&watched.dirs) {
                         if let Err(e) = w.watch(dir, RecursiveMode::NonRecursive) {
                             tracing::warn!("Failed to watch {} for hot-reload: {e}", dir.display());
                         }
                     }
-                    for dir in watched_dirs.difference(&new_dirs) {
+                    for dir in watched.dirs.difference(&new_dirs) {
                         let _ = w.unwatch(dir);
                     }
                 }
-                watched_files = new_files;
-                watched_dirs = new_dirs;
+                watched.files = new_files;
+                watched.dirs = new_dirs;
                 info!("Configuration reloaded successfully");
             }
             Err(e) => tracing::error!("Failed to reload configuration: {e}"),
@@ -691,8 +711,11 @@ fn run_hot_reload_loop(
         config_path,
         rule_engine_swap,
         None,
-        watched_files,
-        watched_dirs,
+        None,
+        HotReloadTargets {
+            files: watched_files,
+            dirs: watched_dirs,
+        },
     );
 }
 
@@ -702,6 +725,7 @@ fn start_hot_reload(
     _initial_config: &Config,
     _rule_engine_swap: Arc<ArcSwap<RuleEngine>>,
     _proxy_swap: Arc<ArcSwap<Option<ProxyConfig>>>,
+    _stub_store: Arc<DynamicStubStore>,
 ) {
     tracing::warn!(
         "--hot-reload requested, but molock was compiled without the 'hot-reload' feature"
@@ -885,12 +909,14 @@ mod tests {
         let rule_engine = Arc::new(RuleEngine::new(&[]));
         let rule_engine_swap = Arc::new(ArcSwap::from(rule_engine));
         let proxy_swap = Arc::new(ArcSwap::from_pointee(None));
+        let stub_store = Arc::new(DynamicStubStore::new(initial_config.endpoints.clone()));
 
         start_hot_reload(
             &config_path,
             &initial_config,
             rule_engine_swap.clone(),
             proxy_swap,
+            stub_store,
         );
 
         // Give watcher thread time to start
@@ -1043,12 +1069,14 @@ endpoints:
         let rule_engine = Arc::new(RuleEngine::try_new(&initial_config.endpoints).unwrap());
         let rule_engine_swap = Arc::new(ArcSwap::from(rule_engine));
         let proxy_swap = Arc::new(ArcSwap::from_pointee(initial_config.proxy.clone()));
+        let stub_store = Arc::new(DynamicStubStore::new(initial_config.endpoints.clone()));
 
         start_hot_reload(
             &config_path,
             &initial_config,
             rule_engine_swap.clone(),
             proxy_swap.clone(),
+            stub_store,
         );
         tokio::time::sleep(tokio::time::Duration::from_millis(200)).await;
 
@@ -1273,12 +1301,14 @@ endpoints:
         let rule_engine = Arc::new(RuleEngine::new(&[]));
         let rule_engine_swap = Arc::new(ArcSwap::from(rule_engine));
         let proxy_swap = Arc::new(ArcSwap::from_pointee(None));
+        let stub_store = Arc::new(DynamicStubStore::new(initial_config.endpoints.clone()));
 
         start_hot_reload(
             &config_path,
             &initial_config,
             rule_engine_swap.clone(),
             proxy_swap,
+            stub_store,
         );
         assert!(rule_engine_swap
             .load()

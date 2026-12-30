@@ -6,6 +6,7 @@ pub mod executor;
 pub mod matcher;
 pub mod rng;
 pub mod state;
+pub mod stubs;
 pub mod template;
 
 use crate::config::Endpoint;
@@ -14,6 +15,7 @@ pub use crate::rules::matcher::RouteSummary;
 use crate::rules::matcher::RuleMatcher;
 pub use crate::rules::rng::ChaosRng;
 use crate::rules::state::StateManager;
+pub use crate::rules::stubs::{DynamicStubStore, StubError, DEFAULT_MAX_DYNAMIC_STUBS};
 use anyhow::Context;
 use jsonschema::Validator;
 use serde::{Deserialize, Serialize};
@@ -516,13 +518,37 @@ pub fn reload_rules_and_proxy_from_file(
     rule_engine_swap: &arc_swap::ArcSwap<RuleEngine>,
     proxy_swap: Option<&arc_swap::ArcSwap<Option<crate::config::ProxyConfig>>>,
 ) -> anyhow::Result<crate::config::Config> {
+    reload_rules_and_proxy_from_file_with_stubs(config_path, rule_engine_swap, proxy_swap, None)
+}
+
+/// Reloads configuration from `config_path` into `rule_engine_swap` and optional `proxy_swap`,
+/// layering preserved runtime stubs from `stub_store` when provided and keeping `StateManager`
+/// counters and `ChaosRng` seed intact.
+///
+/// # Errors
+///
+/// Returns an error if reading, validating, or compiling the updated configuration fails;
+/// on failure, `rule_engine_swap`, `proxy_swap`, and `stub_store` remain unchanged.
+pub fn reload_rules_and_proxy_from_file_with_stubs(
+    config_path: &std::path::Path,
+    rule_engine_swap: &arc_swap::ArcSwap<RuleEngine>,
+    proxy_swap: Option<&arc_swap::ArcSwap<Option<crate::config::ProxyConfig>>>,
+    stub_store: Option<&DynamicStubStore>,
+) -> anyhow::Result<crate::config::Config> {
     let new_config = crate::config::ConfigLoader::from_file(config_path)?;
-    let current = rule_engine_swap.load();
-    let current_state = current.state_manager();
-    let current_rng = current.chaos_rng();
-    let new_engine =
-        RuleEngine::try_new_with_state_and_rng(&new_config.endpoints, current_state, current_rng)?;
-    rule_engine_swap.store(Arc::new(new_engine));
+    if let Some(store) = stub_store {
+        store.replace_base_endpoints(new_config.endpoints.clone(), rule_engine_swap)?;
+    } else {
+        let current = rule_engine_swap.load();
+        let current_state = current.state_manager();
+        let current_rng = current.chaos_rng();
+        let new_engine = RuleEngine::try_new_with_state_and_rng(
+            &new_config.endpoints,
+            current_state,
+            current_rng,
+        )?;
+        rule_engine_swap.store(Arc::new(new_engine));
+    }
     if let Some(swap) = proxy_swap {
         swap.store(Arc::new(new_config.proxy.clone()));
     }

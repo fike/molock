@@ -59,3 +59,4 @@ Chosen option: [Option X], because [justification].
 *   [0002-radix-tree-routing-and-yaml-parser.md](0002-radix-tree-routing-and-yaml-parser.md)
 *   [0003-control-plane-isolation-and-admin-journal.md](0003-control-plane-isolation-and-admin-journal.md)
 *   [0004-templating-proxy-recording-and-openapi-mocking.md](0004-templating-proxy-recording-and-openapi-mocking.md)
+*   [0005-dynamic-runtime-stubs-and-hot-reload-layering.md](0005-dynamic-runtime-stubs-and-hot-reload-layering.md)

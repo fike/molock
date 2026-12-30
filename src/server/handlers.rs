@@ -1,15 +1,16 @@
 // SPDX-FileCopyrightText: 2026 Molock Team
 // SPDX-License-Identifier: Apache-2.0
 
-use crate::config::types::{FaultConfig, ProxyConfig, ProxyMode};
-use crate::rules::{is_valid_session_id, RuleError, RuleRequest, SESSION_HEADER_NAME};
+use crate::config::types::{Endpoint, FaultConfig, ProxyConfig, ProxyMode};
+use crate::rules::{is_valid_session_id, RuleError, RuleRequest, StubError, SESSION_HEADER_NAME};
 use crate::server::app::AppState;
 use crate::server::journal::{
     format_body_preview, JournalClearQuery, JournalEntry, JournalFilter, VerifyRequest,
     VerifyResponse,
 };
 use crate::server::openapi::{
-    HealthResponse, JournalClearResponse, JournalListResponse, StateResetRequest,
+    DynamicStubDeleteResponse, DynamicStubResponse, EndpointListResponse, HealthResponse,
+    JournalClearResponse, JournalListResponse, ManagedEndpointInfo, StateResetRequest,
     StateResetResponse,
 };
 use crate::telemetry::metrics::{
@@ -233,6 +234,177 @@ pub async fn reset_state_handler(
         reset: true,
         cleared_keys,
     })
+}
+
+fn stub_error_response(err: StubError) -> HttpResponse {
+    match err {
+        StubError::Validation(msg) => {
+            HttpResponse::BadRequest().json(serde_json::json!({ "error": msg }))
+        }
+        StubError::Conflict(name) => HttpResponse::Conflict().json(serde_json::json!({
+            "error": format!("Dynamic stub '{name}' already exists; use PUT to replace it")
+        })),
+        StubError::NotFound(name) => HttpResponse::NotFound()
+            .json(serde_json::json!({ "error": format!("Dynamic stub '{name}' not found") })),
+        StubError::CapacityExceeded { max } => HttpResponse::TooManyRequests().json(
+            serde_json::json!({ "error": format!("Dynamic stub limit reached (max {max})") }),
+        ),
+    }
+}
+
+/// Lists all active base and dynamic mock endpoints in effective matching precedence order.
+#[utoipa::path(
+    get,
+    path = "/__molock/endpoints",
+    responses(
+        (status = 200, description = "Active endpoints ordered by precedence", body = EndpointListResponse)
+    )
+)]
+pub async fn list_endpoints_handler(data: web::Data<AppState>) -> impl Responder {
+    let dynamic_names = data.stub_store.dynamic_stub_names();
+    let (base_count, dynamic_count) = data.stub_store.counts();
+    let summaries = data.rule_engine.load().route_summaries();
+    let endpoints: Vec<ManagedEndpointInfo> = summaries
+        .into_iter()
+        .map(|r| {
+            let source = if dynamic_names.contains(&r.name) {
+                "dynamic"
+            } else {
+                "base"
+            };
+            let proxy_mode = r.proxy_mode.map(|m| match m {
+                ProxyMode::Missing => "missing".to_string(),
+                ProxyMode::All => "all".to_string(),
+            });
+            ManagedEndpointInfo {
+                precedence: r.precedence,
+                name: r.name,
+                method: r.method,
+                path: r.path,
+                source: source.to_string(),
+                stateful: r.stateful,
+                has_schema: r.has_schema,
+                response_count: r.response_count,
+                path_regex: r.path_regex,
+                header_constraints: r.header_constraints,
+                query_constraints: r.query_constraints,
+                proxy_mode,
+            }
+        })
+        .collect();
+
+    HttpResponse::Ok().json(EndpointListResponse {
+        total: endpoints.len(),
+        base_count,
+        dynamic_count,
+        endpoints,
+    })
+}
+
+/// Creates a new dynamic runtime stub layered over base YAML endpoints.
+#[utoipa::path(
+    post,
+    path = "/__molock/endpoints",
+    request_body(
+        content = serde_json::Value,
+        description = "Mock Endpoint definition (same schema as endpoints[] in molock-config.yaml; body_file and schema_file are forbidden)"
+    ),
+    responses(
+        (status = 201, description = "Dynamic stub registered", body = DynamicStubResponse),
+        (status = 400, description = "Invalid stub definition or forbidden external file field"),
+        (status = 409, description = "Dynamic stub with the same name already exists"),
+        (status = 429, description = "Dynamic stub capacity limit reached")
+    )
+)]
+pub async fn create_endpoint_handler(
+    payload: web::Json<Endpoint>,
+    data: web::Data<AppState>,
+) -> impl Responder {
+    match data
+        .stub_store
+        .create(payload.into_inner(), &data.rule_engine)
+    {
+        Ok(ep) => HttpResponse::Created().json(DynamicStubResponse {
+            name: ep.name,
+            method: ep.method.to_ascii_uppercase(),
+            path: ep.path,
+            source: "dynamic".to_string(),
+            created: true,
+        }),
+        Err(err) => stub_error_response(err),
+    }
+}
+
+/// Creates or replaces a dynamic runtime stub identified by `{name}`.
+#[utoipa::path(
+    put,
+    path = "/__molock/endpoints/{name}",
+    params(
+        ("name" = String, Path, description = "Dynamic stub name")
+    ),
+    request_body(
+        content = serde_json::Value,
+        description = "Mock Endpoint definition (same schema as endpoints[] in molock-config.yaml; body_file and schema_file are forbidden)"
+    ),
+    responses(
+        (status = 200, description = "Dynamic stub replaced", body = DynamicStubResponse),
+        (status = 201, description = "Dynamic stub created", body = DynamicStubResponse),
+        (status = 400, description = "Invalid stub definition, name mismatch, or forbidden external file field"),
+        (status = 429, description = "Dynamic stub capacity limit reached")
+    )
+)]
+pub async fn upsert_endpoint_handler(
+    path: web::Path<String>,
+    payload: web::Json<Endpoint>,
+    data: web::Data<AppState>,
+) -> impl Responder {
+    let name = path.into_inner();
+    match data
+        .stub_store
+        .upsert(&name, payload.into_inner(), &data.rule_engine)
+    {
+        Ok((ep, created)) => {
+            let body = DynamicStubResponse {
+                name: ep.name,
+                method: ep.method.to_ascii_uppercase(),
+                path: ep.path,
+                source: "dynamic".to_string(),
+                created,
+            };
+            if created {
+                HttpResponse::Created().json(body)
+            } else {
+                HttpResponse::Ok().json(body)
+            }
+        }
+        Err(err) => stub_error_response(err),
+    }
+}
+
+/// Deletes a dynamic runtime stub and restores any shadowed base YAML endpoint.
+#[utoipa::path(
+    delete,
+    path = "/__molock/endpoints/{name}",
+    params(
+        ("name" = String, Path, description = "Dynamic stub name")
+    ),
+    responses(
+        (status = 200, description = "Dynamic stub deleted", body = DynamicStubDeleteResponse),
+        (status = 404, description = "Dynamic stub not found")
+    )
+)]
+pub async fn delete_endpoint_handler(
+    path: web::Path<String>,
+    data: web::Data<AppState>,
+) -> impl Responder {
+    let name = path.into_inner();
+    match data.stub_store.delete(&name, &data.rule_engine) {
+        Ok(()) => HttpResponse::Ok().json(DynamicStubDeleteResponse {
+            deleted: true,
+            name,
+        }),
+        Err(err) => stub_error_response(err),
+    }
 }
 
 #[derive(Clone)]
