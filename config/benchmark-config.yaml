@@ -10,7 +10,6 @@ server:
 telemetry:
   enabled: false  # Disable telemetry for benchmarks to reduce overhead
   service_name: "molock-benchmark"
-  service_version: "0.1.0"
   endpoint: "http://localhost:4317"
   protocol: "grpc"
   sampling_rate: 0.0  # No sampling for benchmarks

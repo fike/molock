@@ -590,9 +590,9 @@ where
 
 fn log_response_status(status: u16) {
     if (200..300).contains(&status) {
-        tracing::info!("Request successful");
+        tracing::debug!("Request successful");
     } else if (300..400).contains(&status) {
-        tracing::info!("Redirection");
+        tracing::debug!("Redirection");
     } else if (400..500).contains(&status) {
         tracing::warn!("Client error");
     } else if status >= 500 {

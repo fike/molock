@@ -19,7 +19,7 @@ use crate::telemetry::metrics::{
 use actix_web::{http::header, web, HttpMessage as _, HttpRequest, HttpResponse, Responder};
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
-use tracing::{info, Instrument, Span};
+use tracing::{debug, info, Instrument, Span};
 
 /// Bounded route label stored in request extensions by [`request_handler`] so
 /// tracing middleware can record a low-cardinality `http.route` attribute.
@@ -459,7 +459,7 @@ pub async fn request_handler(
     let request_id = resolve_request_id(&req);
     span.record("request.id", &request_id);
 
-    info!(
+    debug!(
         method = %req.method(),
         path = %req.uri().path(),
         request_id = %request_id,
@@ -507,6 +507,7 @@ pub async fn request_handler(
 
             info!(
                 request_id = %request_id,
+                method = %method,
                 route = %route_label,
                 status = status,
                 latency_ms = latency,
