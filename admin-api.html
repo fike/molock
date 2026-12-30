@@ -35,7 +35,7 @@
             const path_to_root = "";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-9e94a7f9.js";
+            window.path_to_searchindex_js = "searchindex-d27a087c.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="toc-9051d833.js"></script>
@@ -191,11 +191,11 @@
 </thead>
 <tbody>
 <tr><td style="text-align: left"><code>GET /__molock/health</code></td><td style="text-align: left">Unshadowed server health status (<code>{"status":"healthy"}</code>)</td></tr>
-<tr><td style="text-align: left"><code>GET /__molock/metrics</code></td><td style="text-align: left">Placeholder stub (Prometheus scraping runs on OTel Collector <code>:8889</code>; see <a href="https://github.com/fike/molock/issues/88">#88</a>)</td></tr>
-<tr><td style="text-align: left"><code>GET /__molock/requests</code></td><td style="text-align: left">Query captured requests (<code>method</code>, <code>path</code>, <code>endpoint</code>, <code>matched</code>, <code>limit</code>)</td></tr>
-<tr><td style="text-align: left"><code>DELETE /__molock/requests</code></td><td style="text-align: left">Clear all entries in the in-memory request journal</td></tr>
-<tr><td style="text-align: left"><code>POST /__molock/requests/verify</code></td><td style="text-align: left">Assert expected call counts and request attributes (<code>200</code> pass / <code>409</code> fail)</td></tr>
-<tr><td style="text-align: left"><code>POST /__molock/state/reset</code></td><td style="text-align: left">Reset all stateful counters (<code>{}</code>) or one key (<code>{"key":"..."}</code>)</td></tr>
+<tr><td style="text-align: left"><code>GET /__molock/metrics</code></td><td style="text-align: left">Metrics notice (Prometheus scraping runs on OTel Collector <code>:8889/metrics</code>)</td></tr>
+<tr><td style="text-align: left"><code>GET /__molock/requests</code></td><td style="text-align: left">Query captured requests (<code>method</code>, <code>path</code>, <code>endpoint</code>, <code>matched</code>, <code>limit</code>, <code>session</code> / <code>X-Molock-Session</code>)</td></tr>
+<tr><td style="text-align: left"><code>DELETE /__molock/requests</code></td><td style="text-align: left">Clear entries globally, or for one session (<code>?session=...</code> / <code>X-Molock-Session</code>)</td></tr>
+<tr><td style="text-align: left"><code>POST /__molock/requests/verify</code></td><td style="text-align: left">Assert expected call counts and request attributes (<code>200</code> pass / <code>409</code> fail; supports <code>session</code> / <code>X-Molock-Session</code>)</td></tr>
+<tr><td style="text-align: left"><code>POST /__molock/state/reset</code></td><td style="text-align: left">Reset stateful counters globally (<code>{}</code>), by <code>key</code>, or by <code>session</code> / <code>X-Molock-Session</code></td></tr>
 <tr><td style="text-align: left"><code>GET /__molock/api-docs/openapi.json</code></td><td style="text-align: left">Generated OpenAPI 3.0 spec for the Molock API</td></tr>
 <tr><td style="text-align: left"><code>GET /__molock/swagger-ui/</code></td><td style="text-align: left">Interactive Swagger UI</td></tr>
 </tbody>
@@ -233,6 +233,15 @@ curl -X POST http://localhost:8080/__molock/state/reset \
   -H "Content-Type: application/json" \
   -d '{"key": "127.0.0.1"}'
 </code></pre>
+<h2 id="session-isolation-x-molock-session"><a class="header" href="#session-isolation-x-molock-session">Session Isolation (<code>X-Molock-Session</code>)</a></h2>
+<p>Parallel test workers and AI-agent loops sharing a single Molock instance can pass the optional <code>X-Molock-Session</code> header (1–128 ASCII alphanumeric or <code>-</code>, <code>_</code>, <code>.</code>, <code>:</code> characters) to isolate both stateful counters and request journal entries:</p>
+<ul>
+<li><code>GET /__molock/requests</code>, <code>DELETE /__molock/requests</code>, <code>POST /__molock/requests/verify</code>, and <code>POST /__molock/state/reset</code> accept either the <code>X-Molock-Session</code> header or the <code>session</code> query/body field.</li>
+<li>When omitted, <code>DELETE /__molock/requests</code> and <code>POST /__molock/state/reset</code> clear/reset globally (preserving backward compatibility).</li>
+<li>Invalid session identifiers passed to Admin endpoints return <code>400 Bad Request</code> without modifying any stored state or journal entries.</li>
+<li>Verification failure diffs (<code>recent_requests</code> on <code>409 Conflict</code>) are scoped to the requested session.</li>
+<li><strong>Eviction &amp; Observability note</strong>: The journal uses a single bounded <code>VecDeque</code> capped by <code>server.max_journal_entries</code> (default <code>1000</code>), so a noisy session can evict older entries from other sessions. Session IDs are never emitted as OpenTelemetry metric labels.</li>
+</ul>
 
                     </main>
 

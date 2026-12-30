@@ -35,7 +35,7 @@
             const path_to_root = "";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-9e94a7f9.js";
+            window.path_to_searchindex_js = "searchindex-d27a087c.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="toc-9051d833.js"></script>
@@ -210,6 +210,15 @@
         body: '{"status": "Success", "after": "{{request_count}} attempts"}'
 </code></pre>
 <p>Reset stateful counters anytime during tests via <code>POST /__molock/state/reset</code>.</p>
+<h3 id="deterministic-chaos-seed---seed"><a class="header" href="#deterministic-chaos-seed---seed">Deterministic Chaos Seed (<code>--seed</code>)</a></h3>
+<p>Pass <code>--seed &lt;u64&gt;</code> when starting Molock to drive probabilistic response selection, randomized delay ranges (response, SSE event, and callback delays), and <code>random_int</code> / <code>random_string</code> template helpers from a seeded PRNG (<code>StdRng</code>):</p>
+<pre><code class="language-bash">molock --config config/molock-config.yaml --seed 42
+</code></pre>
+<ul>
+<li>When <code>--hot-reload</code> reloads rules from disk, the active seed and <code>StateManager</code> counters are preserved.</li>
+<li>With <code>server.workers &gt; 1</code> (default <code>4</code>), concurrent requests across worker threads interleave nondeterministically on the shared PRNG. Set <code>server.workers: 1</code> when you need strict cross-request sequence reproducibility.</li>
+<li><code>{{uuid}}</code> and generated <code>X-Request-ID</code> values continue to use OS-seeded UUID v4 entropy.</li>
+</ul>
 <h2 id="tcp--http-chaos-fault-injection"><a class="header" href="#tcp--http-chaos-fault-injection">TCP &amp; HTTP Chaos Fault Injection</a></h2>
 <p>Simulate low-level transport and read failures on any <code>Response</code> using <code>fault</code>:</p>
 <div class="table-wrapper" tabindex="0" role="region" aria-label="Scrollable table">
