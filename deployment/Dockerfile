@@ -23,6 +23,7 @@ COPY src ./src
 COPY benches ./benches
 COPY config ./config
 COPY tests ./tests
+COPY integrations ./integrations
 RUN touch src/lib.rs src/main.rs \
     && cargo build --release --features otel \
     && strip /app/target/release/molock
