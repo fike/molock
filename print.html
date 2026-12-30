@@ -36,7 +36,7 @@
             const path_to_root = "";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-21dda0ed.js";
+            window.path_to_searchindex_js = "searchindex-f64861de.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="toc-9051d833.js"></script>
@@ -272,7 +272,15 @@ cargo run --features otel -- --config config/molock-config.yaml
   admin_prefix: "/__molock"
   # admin_port: 9091        # Optional isolated port for admin/OpenAPI routes
   max_journal_entries: 1000   # 0 disables request journaling
+  # cors:                     # Optional CORS policy (disabled by default)
+  #   allow_origins: ["https://app.example.com"]
+  #   allow_methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]
+  #   allow_headers: ["Content-Type", "Authorization"]
+  #   expose_headers: ["X-Request-ID"]
+  #   allow_credentials: true
+  #   max_age: 600
 </code></pre>
+<p>When <code>server.cors</code> is configured, browser preflight <code>OPTIONS</code> requests (containing <code>Access-Control-Request-Method</code>) are answered directly by Molock’s CORS middleware (<code>204 No Content</code> when allowed, <code>403 Forbidden</code> when denied) without creating false <code>404</code>s or polluting <code>RequestJournal</code>. Combining <code>allow_origins: ["*"]</code> (or <code>expose_headers: ["*"]</code>) with <code>allow_credentials: true</code> is rejected during config validation.</p>
 <h2 id="telemetry-configuration"><a class="header" href="#telemetry-configuration">Telemetry Configuration</a></h2>
 <p>Configure OpenTelemetry trace/metric/log export in the <code>telemetry</code> block:</p>
 <pre><code class="language-yaml">telemetry:
