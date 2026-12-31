@@ -57,14 +57,14 @@ Pushing `vX.Y.Z` triggers the automated release workflows:
 
 | Workflow | Trigger | Published Outputs |
 | :--- | :--- | :--- |
-| [`.github/workflows/release.yml`](./.github/workflows/release.yml) | Tag `v*` | Prepares tarballs (`x86_64` and `aarch64`), SPDX/CycloneDX SBOMs, `SHA256SUMS`, Cosign bundle (`SHA256SUMS.sigstore.json`), and SLSA Level 3 provenance (`*.intoto.jsonl`), then creates a draft GitHub Release, uploads all verified assets (`sha256sum -c`), publishes atomically for GitHub Immutable Releases, and publishes to `crates.io` (OIDC Trusted Publishing with `CARGO_REGISTRY_TOKEN` fallback) |
+| [`.github/workflows/release.yml`](./.github/workflows/release.yml) | Tag `v*` or `workflow_dispatch` (`tag`) | Builds `x86_64`/`aarch64` tarballs, verifies `Cargo.toml` matches tag and `--version` smoke test, generates SPDX/CycloneDX SBOMs and `SHA256SUMS`, attests SLSA Build Level 3 provenance via `actions/attest-build-provenance`, signs `SHA256SUMS` with Cosign (`SHA256SUMS.sigstore.json`), publishes draft → upload → publish atomically for GitHub Immutable Releases, and publishes idempotently to `crates.io` (`cargo publish --locked`) |
 | [`.github/workflows/docker-publish.yml`](./.github/workflows/docker-publish.yml) | Tag `v*.*.*` | Multi-arch OCI images (`linux/amd64`, `linux/arm64`) at `ghcr.io/fike/molock` with BuildKit `provenance: mode=max`, `sbom: true`, and keyless Cosign signatures |
-| [`.github/workflows/slsa-verify.yml`](./.github/workflows/slsa-verify.yml) | After `Release` succeeds | Verifies both release tarballs (`x86_64` and `aarch64`) against their SLSA Level 3 `.intoto.jsonl` provenance |
+| [`.github/workflows/slsa-verify.yml`](./.github/workflows/slsa-verify.yml) | After `Release` succeeds or `workflow_dispatch` | Verifies `SHA256SUMS` checksums, Cosign bundle (`cosign verify-blob`), and GitHub Build Provenance Attestations (`gh attestation verify`) for both release tarballs |
 | [`.github/workflows/docs.yml`](./.github/workflows/docs.yml) | PR / push to `main` or tag `v*` touching `site/**`, `docs/**`, `CHANGELOG.md`, `BENCHMARKING.md`, or `ROADMAP.md` | Validates and publishes the Technical Dossier portal and Diátaxis documentation to GitHub Pages |
 
 ## 5. Post-Release Verification
 
-1. Confirm the GitHub Release contains both release tarballs (`x86_64` and `aarch64`), `.spdx.json`, `.cdx.json`, `SHA256SUMS`, `SHA256SUMS.sigstore.json`, and `.intoto.jsonl`, and that `SLSA Verify` passed.
+1. Confirm the GitHub Release contains both release tarballs (`x86_64` and `aarch64`), `.spdx.json`, `.cdx.json`, `SHA256SUMS`, and `SHA256SUMS.sigstore.json`, and that `SLSA Verify` passed (to re-run for an existing unpublished tag, trigger `gh workflow run release.yml -f tag=vX.Y.Z`).
 2. Verify `cargo install molock --version X.Y.Z` or the [`install.sh`](./install.sh) SHA-256 installation path against the new release.
 3. Verify `ghcr.io/fike/molock:X.Y.Z` signature and attestations:
    ```bash
