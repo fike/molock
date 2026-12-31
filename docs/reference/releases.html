@@ -51,7 +51,7 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "coal";
-            window.path_to_searchindex_js = "../searchindex-c5dd82ef.js";
+            window.path_to_searchindex_js = "../searchindex-02895658.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../toc-a86aa094.js"></script>
@@ -216,14 +216,25 @@
 </table>
 </div>
 <h2 id="verify-slsa-level-3-release-binaries"><a class="header" href="#verify-slsa-level-3-release-binaries">Verify SLSA Level 3 Release Binaries</a></h2>
-<p><code>v0.4.0+</code> releases publish both <code>x86_64-unknown-linux-gnu</code> and <code>aarch64-unknown-linux-gnu</code> tarballs verified against a multi-subject <code>multiple.intoto.jsonl</code> provenance file:</p>
+<p><code>v0.4.1+</code> releases publish both <code>x86_64-unknown-linux-gnu</code> and <code>aarch64-unknown-linux-gnu</code> tarballs attested via <strong>GitHub Build Provenance Attestations</strong> (<code>actions/attest-build-provenance</code>) and signed <code>SHA256SUMS</code>:</p>
 <pre><code tabindex="0" class="language-bash">ARCH=x86_64  # or aarch64
-curl -LO "https://github.com/fike/molock/releases/download/v0.4.1/molock-v0.4.1-${ARCH}-unknown-linux-gnu.tar.gz"
-curl -LO "https://github.com/fike/molock/releases/download/v0.4.1/multiple.intoto.jsonl"
-slsa-verifier verify-artifact "molock-v0.4.1-${ARCH}-unknown-linux-gnu.tar.gz" \
-  --provenance-path multiple.intoto.jsonl \
-  --source-uri github.com/fike/molock \
-  --tag-name v0.4.1
+TARBALL="molock-v0.4.1-${ARCH}-unknown-linux-gnu.tar.gz"
+curl -LO "https://github.com/fike/molock/releases/download/v0.4.1/${TARBALL}"
+curl -LO "https://github.com/fike/molock/releases/download/v0.4.1/SHA256SUMS"
+curl -LO "https://github.com/fike/molock/releases/download/v0.4.1/SHA256SUMS.sigstore.json"
+
+sha256sum --ignore-missing -c SHA256SUMS
+
+cosign verify-blob \
+  --bundle SHA256SUMS.sigstore.json \
+  --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+  --certificate-identity-regexp "^https://github\.com/fike/molock/\.github/workflows/release\.yml@refs/(tags/v|heads/main)" \
+  SHA256SUMS
+
+gh attestation verify "${TARBALL}" \
+  --repo fike/molock \
+  --signer-workflow fike/molock/.github/workflows/release.yml \
+  --deny-self-hosted-runners
 </code></pre>
 <h2 id="detailed-release-notes"><a class="header" href="#detailed-release-notes">Detailed Release Notes</a></h2>
 <h2 id="041---2026-12-30"><a class="header" href="#041---2026-12-30">0.4.1 - 2026-12-30</a></h2>
