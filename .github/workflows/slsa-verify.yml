@@ -5,100 +5,104 @@ on:
   workflow_run:
     workflows: ["Release"]
     types: [completed]
-    branches: [main]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to verify (defaults to latest published release)"
+        required: false
+        type: string
 
 permissions:
   contents: read
 
 jobs:
   verify:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
-    env:
-      GH_TOKEN: ${{ github.token }}
-    if: ${{ github.event.workflow_run.conclusion == 'success' }}
+      attestations: read
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Get latest release tag
-        id: latest_release
-        run: |
-          release=$(gh release list --limit 1 --repo "${GITHUB_REPOSITORY}" \
-            --json tagName --jq '.[0].tagName')
-          if [ -n "$release" ]; then
-            echo "tag=$release" >> "$GITHUB_OUTPUT"
-            echo "has_release=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "tag=" >> "$GITHUB_OUTPUT"
-            echo "has_release=false" >> "$GITHUB_OUTPUT"
-          fi
+      - name: Resolve release tag
+        id: target_release
         env:
           GH_TOKEN: ${{ github.token }}
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          if [ -n "${INPUT_TAG}" ]; then
+            if [[ ! "${INPUT_TAG}" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$ ]]; then
+              echo "::error::Invalid SemVer release tag: ${INPUT_TAG}" >&2
+              exit 1
+            fi
+            release="${INPUT_TAG}"
+          else
+            release=$(gh release list --limit 20 --repo "${GITHUB_REPOSITORY}" \
+              --json tagName,isDraft \
+              | jq -r 'first(.[] | select(.isDraft == false) | .tagName) // empty')
+          fi
+          if [ -n "${release}" ]; then
+            echo "tag=${release}" >> "${GITHUB_OUTPUT}"
+            echo "has_release=true" >> "${GITHUB_OUTPUT}"
+          else
+            echo "tag=" >> "${GITHUB_OUTPUT}"
+            echo "has_release=false" >> "${GITHUB_OUTPUT}"
+          fi
 
       - name: Download release artifacts
-        if: steps.latest_release.outputs.has_release == 'true'
+        if: steps.target_release.outputs.has_release == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ steps.latest_release.outputs.tag }}
+          RELEASE_TAG: ${{ steps.target_release.outputs.tag }}
         run: |
+          set -euo pipefail
+          mkdir -p ./artifacts
           gh release download "${RELEASE_TAG}" \
             --repo "${GITHUB_REPOSITORY}" \
             --pattern "*.tar.gz" \
+            --pattern "*.spdx.json" \
+            --pattern "*.cdx.json" \
+            --pattern "SHA256SUMS" \
+            --pattern "SHA256SUMS.sigstore.json" \
             --dir ./artifacts
 
-      - name: Download SLSA provenance
-        if: steps.latest_release.outputs.has_release == 'true'
+      - name: Verify SHA256SUMS
+        if: steps.target_release.outputs.has_release == 'true'
+        working-directory: ./artifacts
+        run: |
+          set -euo pipefail
+          sha256sum -c SHA256SUMS
+
+      - name: Install Sigstore Cosign
+        if: steps.target_release.outputs.has_release == 'true'
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      - name: Verify Cosign bundle for SHA256SUMS
+        if: steps.target_release.outputs.has_release == 'true'
+        run: |
+          set -euo pipefail
+          cosign verify-blob \
+            --bundle ./artifacts/SHA256SUMS.sigstore.json \
+            --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+            --certificate-identity-regexp "^https://github\.com/${GITHUB_REPOSITORY}/\.github/workflows/release\.yml@refs/(tags/v|heads/main)" \
+            ./artifacts/SHA256SUMS
+
+      - name: Verify GitHub SLSA Build Provenance Attestations
+        if: steps.target_release.outputs.has_release == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ steps.latest_release.outputs.tag }}
         run: |
-          gh release download "${RELEASE_TAG}" \
-            --repo "${GITHUB_REPOSITORY}" \
-            --pattern "*.intoto.jsonl" \
-            --dir ./artifacts
-
-      - name: Install SLSA verifier
-        uses: slsa-framework/slsa-verifier/actions/installer@ea584f4502babc6f60d9bc799dbbb13c1caa9ee6 # v2.7.1
-
-      - name: Verify SLSA provenance
-        if: steps.latest_release.outputs.has_release == 'true'
-        env:
-          RELEASE_TAG: ${{ steps.latest_release.outputs.tag }}
-        run: |
-          ls -la ./artifacts
+          set -euo pipefail
           shopt -s nullglob
           tarballs=(./artifacts/*.tar.gz)
-          provenances=(./artifacts/*.intoto.jsonl)
-
           if [ "${#tarballs[@]}" -eq 0 ]; then
             echo "::error::No *.tar.gz release artifacts found in ./artifacts" >&2
             exit 1
           fi
-
-          if [ "${#provenances[@]}" -eq 0 ]; then
-            echo "::error::No *.intoto.jsonl provenance files found in ./artifacts" >&2
-            exit 1
-          fi
-
           for tarball in "${tarballs[@]}"; do
-            provenance=""
-            if [ -f "${tarball}.intoto.jsonl" ]; then
-              provenance="${tarball}.intoto.jsonl"
-            elif [ -f "${tarball%.tar.gz}.intoto.jsonl" ]; then
-              provenance="${tarball%.tar.gz}.intoto.jsonl"
-            elif [ "${#provenances[@]}" -eq 1 ]; then
-              provenance="${provenances[0]}"
-            else
-              echo "::error::No matching provenance file found for ${tarball}" >&2
-              exit 1
-            fi
-
-            echo "Verifying ${tarball} using ${provenance}..."
-            slsa-verifier verify-artifact "$tarball" \
-              --provenance-path "$provenance" \
-              --source-uri "github.com/${GITHUB_REPOSITORY}" \
-              --tag-name "${RELEASE_TAG}"
+            echo "Verifying attestation for ${tarball}..."
+            gh attestation verify "${tarball}" \
+              --repo "${GITHUB_REPOSITORY}" \
+              --signer-workflow "${GITHUB_REPOSITORY}/.github/workflows/release.yml" \
+              --deny-self-hosted-runners
           done

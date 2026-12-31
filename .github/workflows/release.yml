@@ -5,6 +5,16 @@ on:
   push:
     tags:
       - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing release tag to build, attest, and publish (e.g. v0.4.1)"
+        required: true
+        type: string
+
+concurrency:
+  group: ${{ github.workflow }}-${{ inputs.tag || github.ref }}
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -24,9 +34,33 @@ jobs:
     permissions:
       contents: read
     steps:
+      - name: Validate release tag format
+        env:
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [[ ! "${RELEASE_TAG}" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Invalid SemVer release tag: ${RELEASE_TAG}" >&2
+            exit 1
+          fi
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.tag != '' && format('refs/tags/{0}', inputs.tag) || github.ref }}
           persist-credentials: false
+
+      - name: Verify Cargo.toml version matches tag
+        env:
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          expected_version="${RELEASE_TAG#v}"
+          pkg_version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["package"]["version"])')
+          if [ "${pkg_version}" != "${expected_version}" ]; then
+            echo "::error::Cargo.toml version (${pkg_version}) does not match tag ${RELEASE_TAG} (expected ${expected_version})" >&2
+            exit 1
+          fi
+          echo "Verified Cargo.toml version == ${pkg_version} for tag ${RELEASE_TAG}"
 
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
@@ -34,6 +68,9 @@ jobs:
 
       - name: Build release binary
         run: cargo build --release --locked
+
+      - name: Smoke-test release binary
+        run: ./target/release/molock --version
 
       - name: Create artifacts directory and copy binary
         run: |
@@ -43,7 +80,7 @@ jobs:
       - name: Create tarball
         working-directory: release
         env:
-          RELEASE_TAG: ${{ github.ref_name }}
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
           TARGET: ${{ matrix.target }}
         run: |
           tar -czf "molock-${RELEASE_TAG}-${TARGET}.tar.gz" molock
@@ -56,17 +93,27 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  prepare-release:
+  publish-release:
     needs: build
     runs-on: ubuntu-24.04
     permissions:
-      contents: read
+      contents: write
       id-token: write
-    outputs:
-      hashes: ${{ steps.hash.outputs.hashes }}
+      attestations: write
     steps:
+      - name: Validate release tag format
+        env:
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [[ ! "${RELEASE_TAG}" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Invalid SemVer release tag: ${RELEASE_TAG}" >&2
+            exit 1
+          fi
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.tag != '' && format('refs/tags/{0}', inputs.tag) || github.ref }}
           persist-credentials: false
 
       - name: Download release tarballs
@@ -81,7 +128,7 @@ jobs:
         with:
           path: "."
           format: spdx-json
-          output-file: release/molock-${{ github.ref_name }}.spdx.json
+          output-file: release/molock-${{ inputs.tag || github.ref_name }}.spdx.json
           upload-artifact: false
           upload-release-assets: false
 
@@ -90,31 +137,52 @@ jobs:
         with:
           path: "."
           format: cyclonedx-json
-          output-file: release/molock-${{ github.ref_name }}.cdx.json
+          output-file: release/molock-${{ inputs.tag || github.ref_name }}.cdx.json
           upload-artifact: false
           upload-release-assets: false
 
-      - name: Generate hashes and SHA256SUMS
-        id: hash
+      - name: Generate and verify SHA256SUMS
         working-directory: release
         run: |
+          set -euo pipefail
           export LC_ALL=C
           shopt -s nullglob
           tarballs=(*.tar.gz)
+          spdx=(*.spdx.json)
+          cdx=(*.cdx.json)
           if [ "${#tarballs[@]}" -ne 2 ]; then
             echo "::error::Expected 2 release tarballs (x86_64 and aarch64), found ${#tarballs[@]}" >&2
             ls -la >&2
             exit 1
           fi
-          sha256sum -- *.tar.gz *.spdx.json *.cdx.json > SHA256SUMS
-          echo "hashes=$(sha256sum -- *.tar.gz | base64 -w0)" >> "$GITHUB_OUTPUT"
+          if [ "${#spdx[@]}" -ne 1 ]; then
+            echo "::error::Expected 1 SPDX SBOM, found ${#spdx[@]}" >&2
+            exit 1
+          fi
+          if [ "${#cdx[@]}" -ne 1 ]; then
+            echo "::error::Expected 1 CycloneDX SBOM, found ${#cdx[@]}" >&2
+            exit 1
+          fi
+          sha256sum -- "${tarballs[@]}" "${spdx[@]}" "${cdx[@]}" > SHA256SUMS
+          sha256sum -c SHA256SUMS
+          cat SHA256SUMS
+
+      - name: Attest SLSA build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-checksums: release/SHA256SUMS
 
       - name: Install Sigstore Cosign
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
 
-      - name: Sign SHA256SUMS with Cosign
+      - name: Sign SHA256SUMS and publish immutable GitHub Release
         working-directory: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
         run: |
+          set -euo pipefail
           if ! cosign sign-blob --yes --bundle SHA256SUMS.sigstore.json SHA256SUMS; then
             echo "Default Rekor signing failed; failing over to Sigstore Rekor v2 + Timestamp Authority..." >&2
             SIGNING_CFG="${RUNNER_TEMP}/rekor-v2-signing-config.json"
@@ -160,85 +228,10 @@ jobs:
             cosign sign-blob --yes --signing-config "${SIGNING_CFG}" --bundle SHA256SUMS.sigstore.json SHA256SUMS
           fi
 
-      - name: Upload prepared release bundle
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: release-bundle
-          path: |
-            release/*.tar.gz
-            release/*.spdx.json
-            release/*.cdx.json
-            release/SHA256SUMS
-            release/SHA256SUMS.sigstore.json
-          if-no-files-found: error
-          retention-days: 1
-
-  provenance:
-    needs: [prepare-release]
-    uses: slsa-framework/slsa-github-generator/.github/workflows/generator_generic_slsa3.yml@f7dd8c54c2067bafc12ca7a55595d5ee9b75204a # v2.1.0
-    with:
-      base64-subjects: "${{ needs.prepare-release.outputs.hashes }}"
-      upload-assets: false
-    permissions:
-      contents: write
-      id-token: write
-      actions: read
-
-  publish-release:
-    needs: [prepare-release, provenance]
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: write
-    steps:
-      - name: Download prepared release bundle
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: release-bundle
-          path: release/
-
-      - name: Download SLSA provenance
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: ${{ needs.provenance.outputs.provenance-name }}
-          path: release/
-
-      - name: Verify bundle and publish immutable GitHub Release
-        working-directory: release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          RELEASE_TAG: ${{ github.ref_name }}
-          PROVENANCE_NAME: ${{ needs.provenance.outputs.provenance-name }}
-        run: |
-          set -euo pipefail
-          shopt -s nullglob
-          tarballs=(*.tar.gz)
-          spdx=(*.spdx.json)
-          cdx=(*.cdx.json)
-          provenances=(*.intoto.jsonl)
-
-          if [ "${#tarballs[@]}" -ne 2 ]; then
-            echo "::error::Expected 2 release tarballs, found ${#tarballs[@]}" >&2
+          if [ ! -s SHA256SUMS.sigstore.json ]; then
+            echo "::error::Missing non-empty SHA256SUMS.sigstore.json signature bundle" >&2
             exit 1
           fi
-          if [ "${#spdx[@]}" -ne 1 ]; then
-            echo "::error::Expected 1 SPDX SBOM, found ${#spdx[@]}" >&2
-            exit 1
-          fi
-          if [ "${#cdx[@]}" -ne 1 ]; then
-            echo "::error::Expected 1 CycloneDX SBOM, found ${#cdx[@]}" >&2
-            exit 1
-          fi
-          if [ "${#provenances[@]}" -ne 1 ] || [ ! -f "${PROVENANCE_NAME}" ]; then
-            echo "::error::Expected SLSA provenance file '${PROVENANCE_NAME}', found ${#provenances[@]} *.intoto.jsonl file(s)" >&2
-            exit 1
-          fi
-          if [ ! -f SHA256SUMS ] || [ ! -f SHA256SUMS.sigstore.json ]; then
-            echo "::error::Missing SHA256SUMS or SHA256SUMS.sigstore.json" >&2
-            exit 1
-          fi
-
-          sha256sum -c SHA256SUMS
 
           existing_draft=$(gh release list --repo "${GH_REPO}" --limit 20 --json tagName,isDraft \
             | jq -r --arg tag "${RELEASE_TAG}" 'first(.[] | select(.tagName == $tag) | .isDraft) // empty')
@@ -258,12 +251,11 @@ jobs:
 
           gh release upload "${RELEASE_TAG}" \
             --repo "${GH_REPO}" \
-            "${tarballs[@]}" \
-            "${spdx[@]}" \
-            "${cdx[@]}" \
+            ./*.tar.gz \
+            ./*.spdx.json \
+            ./*.cdx.json \
             SHA256SUMS \
             SHA256SUMS.sigstore.json \
-            "${PROVENANCE_NAME}" \
             --clobber
 
           gh release edit "${RELEASE_TAG}" \
@@ -277,17 +269,39 @@ jobs:
       contents: read
       id-token: write
     steps:
+      - name: Validate release tag format
+        env:
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [[ ! "${RELEASE_TAG}" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Invalid SemVer release tag: ${RELEASE_TAG}" >&2
+            exit 1
+          fi
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.tag != '' && format('refs/tags/{0}', inputs.tag) || github.ref }}
           persist-credentials: false
+
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           toolchain: stable
+
       - name: Authenticate with crates.io Trusted Publishing (OIDC)
         id: crates_oidc
         continue-on-error: true
         uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+
       - name: Publish to crates.io
-        run: cargo publish --locked
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.crates_oidc.outputs.token || secrets.CARGO_REGISTRY_TOKEN }}
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          version="${RELEASE_TAG#v}"
+          if curl -fsS -A "molock-release-ci" "https://crates.io/api/v1/crates/molock/${version}" >/dev/null 2>&1; then
+            echo "Already published on crates.io: molock@${version}"
+            exit 0
+          fi
+          cargo publish --locked

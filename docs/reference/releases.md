@@ -16,16 +16,27 @@ All official Molock releases ship with GitHub Release tarballs, SLSA Level 3 bui
 
 ## Verify SLSA Level 3 Release Binaries
 
-`v0.4.0+` releases publish both `x86_64-unknown-linux-gnu` and `aarch64-unknown-linux-gnu` tarballs verified against a multi-subject `multiple.intoto.jsonl` provenance file:
+`v0.4.1+` releases publish both `x86_64-unknown-linux-gnu` and `aarch64-unknown-linux-gnu` tarballs attested via **GitHub Build Provenance Attestations** (`actions/attest-build-provenance`) and signed `SHA256SUMS`:
 
 ```bash
 ARCH=x86_64  # or aarch64
-curl -LO "https://github.com/fike/molock/releases/download/v0.4.1/molock-v0.4.1-${ARCH}-unknown-linux-gnu.tar.gz"
-curl -LO "https://github.com/fike/molock/releases/download/v0.4.1/multiple.intoto.jsonl"
-slsa-verifier verify-artifact "molock-v0.4.1-${ARCH}-unknown-linux-gnu.tar.gz" \
-  --provenance-path multiple.intoto.jsonl \
-  --source-uri github.com/fike/molock \
-  --tag-name v0.4.1
+TARBALL="molock-v0.4.1-${ARCH}-unknown-linux-gnu.tar.gz"
+curl -LO "https://github.com/fike/molock/releases/download/v0.4.1/${TARBALL}"
+curl -LO "https://github.com/fike/molock/releases/download/v0.4.1/SHA256SUMS"
+curl -LO "https://github.com/fike/molock/releases/download/v0.4.1/SHA256SUMS.sigstore.json"
+
+sha256sum --ignore-missing -c SHA256SUMS
+
+cosign verify-blob \
+  --bundle SHA256SUMS.sigstore.json \
+  --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+  --certificate-identity-regexp "^https://github\.com/fike/molock/\.github/workflows/release\.yml@refs/(tags/v|heads/main)" \
+  SHA256SUMS
+
+gh attestation verify "${TARBALL}" \
+  --repo fike/molock \
+  --signer-workflow fike/molock/.github/workflows/release.yml \
+  --deny-self-hosted-runners
 ```
 
 ## Detailed Release Notes
